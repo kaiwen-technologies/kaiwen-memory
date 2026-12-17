@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { en } from '@kaiwen-technologies/i18n';
 import { previewEn } from '@kaiwen-technologies/i18n/preview';
+import { productEn } from '@kaiwen-technologies/i18n/product';
 import { SECTION_IDS, SYNTHETIC_ROW_COUNT } from '../src/preview/data';
 import { expectNoA11yViolations, mockLayout, renderApp } from './helpers';
 
@@ -246,6 +247,7 @@ describe('catalogue usage', () => {
     path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], {
       ...en,
       preview: previewEn,
+      product: productEn,
     }) !== undefined;
 
   it('every literal translation key used in the application exists in the English catalogue', () => {

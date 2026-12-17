@@ -1,0 +1,554 @@
+import { MAX_READ_RETRIES } from '@kaiwen-technologies/api-client';
+import type { Memory } from '@kaiwen-technologies/api-client';
+import {
+  MockPlatformAdapter,
+  type MockHandler,
+  type OperationCall,
+  type OperationResult,
+  type ThemeMode,
+} from '@kaiwen-technologies/platform';
+import { DEMO_NOW, OWNER_ID, READER_ID } from './fixtures';
+import {
+  LOADING_DELAY_MS,
+  REDACTED_PROJECT_ID,
+  RESTRICTED_HIDDEN_PROJECT_ID,
+  RESTRICTED_WORKSPACE_ID,
+  type ScenarioId,
+} from './scenarios';
+import { REDACTED_DIGEST, fail, notFound, ok, type DemoStore, type MemoryPatch } from './store';
+
+/**
+ * Operation ids served by the prototype adapter.
+ *
+ * - `CATALOGUE_OPERATIONS`: ids of contracts/api-catalogue.json (a test checks each exists there). The answers use
+ *   the SDK wire shapes (snake_case DTOs). Revision checks, idempotency and error codes follow the catalogue.
+ * - `PROTO_OPERATIONS`: ids prefixed `proto.`: concepts the API does not have (agent registry, branches, activity
+ *   feed, diagnostics ...). They are inventions of the prototype and are NOT part of any contract.
+ */
+export const CATALOGUE_OPERATIONS = [
+  'health',
+  'status',
+  'me',
+  'list_workspaces',
+  'list_projects',
+  'list_memories',
+  'get_memory',
+  'memory_history',
+  'list_evidence',
+  'list_relations',
+  'add_relation',
+  'search',
+  'list_commits',
+  'show_commit',
+  'diff_commit',
+  'diff_revisions',
+  'update_memory',
+  'create_memory',
+  'archive_memory',
+  'impact',
+  'list_sessions',
+  'get_session',
+  'create_session',
+  'end_session',
+  'list_checkpoints',
+  'get_checkpoint',
+  'create_checkpoint',
+  'compile_context',
+  'get_receipt',
+  'replay_context',
+  'list_consents',
+  'operation_status',
+  'backup',
+  'indexing_status',
+] as const;
+
+export const PROTO_OPERATIONS = [
+  'proto.list_principals',
+  'proto.list_activity',
+  'proto.list_operations',
+  'proto.reconcile_operation',
+  'proto.list_session_events',
+  'proto.list_receipts',
+  'proto.list_agents',
+  'proto.set_agent_connected',
+  'proto.list_branches',
+  'proto.list_conflicts',
+  'proto.resolve_conflict',
+  'proto.merge_branch',
+  'proto.list_backups',
+  'proto.verify_backup',
+  'proto.list_checks',
+  'proto.list_index_spaces',
+  'proto.get_settings',
+  'proto.set_settings',
+] as const;
+
+export const PROTOTYPE_OPERATION_IDS: readonly string[] = [
+  ...CATALOGUE_OPERATIONS,
+  ...PROTO_OPERATIONS,
+];
+
+type Kind = 'read' | 'write' | 'admin-read' | 'admin-write';
+
+/** Operation kinds that matter to scenarios (everything else is a plain workspace read). */
+const KIND: Record<string, Kind> = {
+  add_relation: 'write',
+  update_memory: 'write',
+  create_memory: 'write',
+  archive_memory: 'write',
+  create_session: 'write',
+  end_session: 'write',
+  create_checkpoint: 'write',
+  compile_context: 'write',
+  'proto.reconcile_operation': 'write',
+  'proto.resolve_conflict': 'write',
+  'proto.merge_branch': 'write',
+  backup: 'admin-write',
+  'proto.verify_backup': 'admin-write',
+  'proto.set_agent_connected': 'admin-write',
+  'proto.set_settings': 'admin-write',
+  list_consents: 'admin-read',
+  indexing_status: 'admin-read',
+  'proto.list_agents': 'admin-read',
+  'proto.list_backups': 'admin-read',
+  'proto.list_principals': 'admin-read',
+  'proto.list_checks': 'admin-read',
+  'proto.list_index_spaces': 'admin-read',
+  'proto.get_settings': 'admin-read',
+};
+/** Never failed by the "recoverable error" scenario: the shell needs them to stay usable. */
+const ERROR_EXEMPT = new Set(['list_workspaces', 'list_projects', 'me', 'health']);
+
+export interface PrototypeAdapterOptions {
+  /** Delay of every answer in the `loading` scenario (tests pass a small value). */
+  delayMs?: number;
+  systemTheme?: ThemeMode;
+  systemLocale?: string;
+}
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+const num = (v: unknown): number | undefined => {
+  if (v === undefined || v === '') return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+};
+const bool = (v: unknown): boolean | undefined =>
+  v === true || v === 'true' ? true : v === false || v === 'false' ? false : undefined;
+
+function sleep(ms: number, signal?: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve(false);
+    const t = setTimeout(() => resolve(true), ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(t);
+        resolve(false);
+      },
+      { once: true },
+    );
+  });
+}
+
+/**
+ * Builds a `MockPlatformAdapter` whose handlers serve the synthetic `DemoStore`, shaped by `scenario`. Nothing here
+ * performs a network request. Scenario state (failure budgets, the armed conflict) lives in this closure, so a new
+ * adapter (new scenario or reset) starts fresh.
+ */
+export function createPrototypeAdapter(
+  store: DemoStore,
+  scenario: ScenarioId,
+  options: PrototypeAdapterOptions = {},
+): MockPlatformAdapter {
+  const delayMs = options.delayMs ?? LOADING_DELAY_MS;
+  const readFailures = new Map<string, number>();
+  const writeFailed = new Set<string>();
+  let conflictArmed = scenario === 'conflict';
+
+  const restricted = scenario === 'restricted';
+  const isHiddenProject = (projectId: string | null | undefined): boolean =>
+    restricted && projectId === RESTRICTED_HIDDEN_PROJECT_ID;
+  /** Hidden memories behave as if they did not exist (never counted, never named). */
+  const hidden = (m: Memory): boolean => isHiddenProject(m.project_id);
+  const isRedacted = (m: Memory): boolean =>
+    store.data.redactedMemoryIds.includes(m.id) ||
+    (scenario === 'redacted' && m.project_id === REDACTED_PROJECT_ID);
+  const mask = (m: Memory): Memory =>
+    isRedacted(m)
+      ? {
+          ...m,
+          title: '',
+          content: '',
+          content_sha256: REDACTED_DIGEST,
+          evidence: [],
+          evidence_summary: {
+            total: 0,
+            asserted: 0,
+            integrity_checked: 0,
+            verified: 0,
+            user_approved: 0,
+            rejected: 0,
+            tool_verified: false,
+          },
+          validity_marks: [],
+        }
+      : m;
+  const hiddenMemoryId = (workspaceId: string, id: string): boolean => {
+    const m = store.data.memories.find((x) => x.id === id && x.workspace_id === workspaceId);
+    return !m || hidden(m);
+  };
+  const hiddenCommit = (ids: string[], workspaceId: string): boolean =>
+    ids.some((id) => hiddenMemoryId(workspaceId, id) && restricted);
+
+  const p = (c: OperationCall, name: string): string => c.path?.[name] ?? '';
+  const q = (c: OperationCall) => c.query ?? {};
+  const body = <T>(c: OperationCall): T => (c.body ?? {}) as T;
+
+  const guardMemory = (ws: string, id: string): OperationResult<never> | undefined => {
+    const m = store.data.memories.find((x) => x.id === id && x.workspace_id === ws);
+    if (!m || hidden(m)) return notFound('The memory');
+    if (isRedacted(m)) return fail(409, 'MEMORY_REDACTED', 'The record was redacted by its owner.');
+    return undefined;
+  };
+
+  const handlers: Record<string, (c: OperationCall) => OperationResult> = {
+    health: () => ok(store.data.health),
+    status: () => ok(store.data.storage),
+    me: () => {
+      const id = restricted ? READER_ID : OWNER_ID;
+      return ok(store.data.principals.find((x) => x.id === id));
+    },
+    list_workspaces: () => {
+      const all = store.listWorkspaces();
+      if (!restricted || !all.ok) return all;
+      return ok({ items: all.data.items.filter((w) => w.id === RESTRICTED_WORKSPACE_ID) });
+    },
+    list_projects: (c) => {
+      const r = store.listProjects(p(c, 'workspace_id'));
+      if (!restricted || !r.ok) return r;
+      return ok({ items: r.data.items.filter((x) => !isHiddenProject(x.id)) });
+    },
+    list_memories: (c) => {
+      const qq = q(c);
+      if (isHiddenProject(str(qq.project_id))) return notFound('The project');
+      const r = store.listMemories(
+        p(c, 'workspace_id'),
+        {
+          project_id: str(qq.project_id),
+          status: str(qq.status),
+          kind: str(qq.kind),
+          validity: str(qq.validity),
+          pinned: bool(qq.pinned),
+          text: str(qq.q),
+        },
+        { cursor: str(qq.cursor) ?? null, limit: num(qq.limit) ?? null },
+      );
+      if (!r.ok) return r;
+      return ok({
+        items: r.data.items.filter((m) => !hidden(m)).map(mask),
+        next_cursor: r.data.next_cursor,
+      });
+    },
+    get_memory: (c) => {
+      const ws = p(c, 'workspace_id');
+      const id = p(c, 'memory_id');
+      const m = store.data.memories.find((x) => x.id === id && x.workspace_id === ws);
+      if (m && hidden(m)) return notFound('The memory');
+      if (m && isRedacted(m))
+        return fail(409, 'MEMORY_REDACTED', 'The record was redacted by its owner.');
+      return store.getMemory(ws, id);
+    },
+    memory_history: (c) =>
+      guardMemory(p(c, 'workspace_id'), p(c, 'memory_id')) ??
+      store.memoryHistory(p(c, 'workspace_id'), p(c, 'memory_id')),
+    list_evidence: (c) =>
+      guardMemory(p(c, 'workspace_id'), p(c, 'memory_id')) ??
+      store.listEvidence(p(c, 'workspace_id'), p(c, 'memory_id')),
+    list_relations: (c) => {
+      const ws = p(c, 'workspace_id');
+      const r = store.listRelations(ws, { memoryId: str(q(c).memory_id) });
+      if (!r.ok || !restricted) return r;
+      return ok({
+        items: r.data.items.filter((x) => !hiddenMemoryId(ws, x.src) && !hiddenMemoryId(ws, x.dst)),
+      });
+    },
+    add_relation: (c) => {
+      const b = body<{ src: string; dst: string; kind: string }>(c);
+      return store.addRelation(p(c, 'workspace_id'), b, c.idempotencyKey);
+    },
+    search: (c) => store.search(p(c, 'workspace_id'), body(c), (m) => hidden(m) || isRedacted(m)),
+    list_commits: (c) => {
+      const ws = p(c, 'workspace_id');
+      const qq = q(c);
+      const r = store.listCommits(
+        ws,
+        { cursor: str(qq.cursor) ?? null, limit: num(qq.limit) ?? null },
+        str(qq.memory_id),
+      );
+      if (!r.ok || !restricted) return r;
+      return ok({
+        items: r.data.items.filter(
+          (x) =>
+            !hiddenCommit(
+              x.changes.map((ch) => ch.memory_id),
+              ws,
+            ),
+        ),
+        next_cursor: r.data.next_cursor,
+      });
+    },
+    show_commit: (c) => {
+      const r = store.showCommit(p(c, 'workspace_id'), p(c, 'commit_ref'));
+      if (
+        r.ok &&
+        hiddenCommit(
+          r.data.changes.map((ch) => ch.memory_id),
+          p(c, 'workspace_id'),
+        )
+      )
+        return notFound('The commit');
+      return r;
+    },
+    diff_commit: (c) => {
+      const r = store.diffCommit(p(c, 'workspace_id'), p(c, 'commit_ref'));
+      if (!r.ok) return r;
+      if (
+        hiddenCommit(
+          r.data.commit.changes.map((ch) => ch.memory_id),
+          p(c, 'workspace_id'),
+        )
+      )
+        return notFound('The commit');
+      // a redacted memory's diff is withheld, not blanked
+      return ok({
+        ...r.data,
+        memories: r.data.memories.filter((d) => {
+          const m = store.data.memories.find((x) => x.id === d.memory_id);
+          return !(m && isRedacted(m));
+        }),
+      });
+    },
+    diff_revisions: (c) => {
+      const g = guardMemory(p(c, 'workspace_id'), p(c, 'memory_id'));
+      if (g) return g;
+      return store.diffRevisions(
+        p(c, 'workspace_id'),
+        p(c, 'memory_id'),
+        num(q(c).from) ?? 1,
+        num(q(c).to) ?? 2,
+      );
+    },
+    update_memory: (c) => {
+      const ws = p(c, 'workspace_id');
+      const id = p(c, 'memory_id');
+      const g = guardMemory(ws, id);
+      if (g) return g;
+      const b = body<MemoryPatch & { expected_revision?: number }>(c);
+      if (typeof b.expected_revision !== 'number')
+        return fail(400, 'INVALID_ARGUMENT', 'expected_revision is required.', {
+          field: 'expected_revision',
+        });
+      if (conflictArmed) {
+        conflictArmed = false;
+        store.simulateConcurrentEdit(ws, id);
+      }
+      const { expected_revision, ...patch } = b;
+      return store.updateMemory(ws, id, expected_revision, patch, c.idempotencyKey);
+    },
+    create_memory: (c) => {
+      const b = body<MemoryPatch & { title: string; project_id?: string | null }>(c);
+      if (isHiddenProject(b.project_id)) return notFound('The project');
+      return store.createMemory(p(c, 'workspace_id'), b, c.idempotencyKey);
+    },
+    archive_memory: (c) => {
+      const ws = p(c, 'workspace_id');
+      const id = p(c, 'memory_id');
+      const g = guardMemory(ws, id);
+      if (g) return g;
+      const b = body<{ expected_revision?: number; message?: string | null }>(c);
+      if (typeof b.expected_revision !== 'number')
+        return fail(400, 'INVALID_ARGUMENT', 'expected_revision is required.', {
+          field: 'expected_revision',
+        });
+      if (conflictArmed) {
+        conflictArmed = false;
+        store.simulateConcurrentEdit(ws, id);
+      }
+      return store.archiveMemory(ws, id, b.expected_revision, b.message, c.idempotencyKey);
+    },
+    impact: (c) => {
+      const g = guardMemory(p(c, 'workspace_id'), p(c, 'memory_id'));
+      if (g) return g;
+      return store.impact(
+        p(c, 'workspace_id'),
+        p(c, 'memory_id'),
+        body<{ proposal?: string }>(c).proposal ?? 'update',
+      );
+    },
+    list_sessions: (c) => {
+      const r = store.listSessions(p(c, 'workspace_id'), { limit: num(q(c).limit) ?? null });
+      if (!r.ok || !restricted) return r;
+      return ok({ items: r.data.items.filter((s) => !isHiddenProject(s.project_id)) });
+    },
+    get_session: (c) => {
+      const r = store.getSession(p(c, 'workspace_id'), p(c, 'session_id'));
+      return r.ok && isHiddenProject(r.data.project_id) ? notFound('The session') : r;
+    },
+    create_session: (c) => store.createSession(p(c, 'workspace_id'), body(c)),
+    end_session: (c) => store.endSession(p(c, 'workspace_id'), p(c, 'session_id')),
+    list_checkpoints: (c) => {
+      const r = store.listCheckpoints(p(c, 'workspace_id'), str(q(c).session_id));
+      if (!r.ok || !restricted) return r;
+      return ok({ items: r.data.items.filter((x) => !isHiddenProject(x.project_id)) });
+    },
+    get_checkpoint: (c) => {
+      const r = store.getCheckpoint(p(c, 'workspace_id'), p(c, 'checkpoint_id'));
+      return r.ok && isHiddenProject(r.data.project_id) ? notFound('The checkpoint') : r;
+    },
+    create_checkpoint: (c) => store.createCheckpoint(p(c, 'workspace_id'), body(c)),
+    compile_context: (c) =>
+      store.compileContext(p(c, 'workspace_id'), body(c), (m) => hidden(m) || isRedacted(m)),
+    get_receipt: (c) => {
+      const r = store.getReceipt(p(c, 'workspace_id'), p(c, 'context_id'));
+      if (!r.ok) return r;
+      return isHiddenProject(r.data.receipt.project_id)
+        ? notFound('The context')
+        : ok(r.data.receipt);
+    },
+    replay_context: (c) => {
+      const r = store.getReceipt(p(c, 'workspace_id'), p(c, 'context_id'));
+      if (!r.ok) return r;
+      return isHiddenProject(r.data.receipt.project_id)
+        ? notFound('The context')
+        : ok({ context_id: r.data.receipt.context_id, text: r.data.text });
+    },
+    list_consents: () => store.listConsents(),
+    operation_status: (c) => store.operationStatus(p(c, 'workspace_id'), p(c, 'operation_id')),
+    backup: () => store.createBackup(),
+    indexing_status: () =>
+      ok({
+        enabled: true,
+        state: 'idle',
+        space_id: store.data.spaces[0]?.id ?? null,
+        model: store.data.spaces[0]?.model ?? null,
+        pending: 0,
+        claimed: 0,
+        failed: 0,
+        stored: store.data.memories.length,
+        obsolete: 0,
+        batches: 0,
+        loads: 0,
+        unloads: 0,
+        lease_lost: 0,
+        reasons: [],
+      }),
+
+    // ---- prototype-only
+    'proto.list_principals': () => ok({ items: store.data.principals }),
+    'proto.list_activity': (c) => {
+      const ws = p(c, 'workspace_id');
+      const qq = q(c);
+      const r = store.listActivity(ws, {
+        cursor: str(qq.cursor) ?? null,
+        limit: num(qq.limit) ?? null,
+      });
+      if (!r.ok || !restricted) return r;
+      return ok({
+        items: r.data.items.filter((a) => {
+          if (a.kind !== 'commit') return true;
+          const cm = store.data.commits.find((x) => x.commit.commit_id === a.subjectId);
+          return (
+            !cm ||
+            !hiddenCommit(
+              cm.changes.map((ch) => ch.memory_id),
+              ws,
+            )
+          );
+        }),
+        next_cursor: r.data.next_cursor,
+      });
+    },
+    'proto.list_operations': (c) => store.listOperations(p(c, 'workspace_id')),
+    'proto.reconcile_operation': (c) =>
+      store.reconcileOperation(p(c, 'workspace_id'), p(c, 'operation_id')),
+    'proto.list_session_events': (c) => store.listSessionEvents(p(c, 'session_id')),
+    'proto.list_receipts': (c) => {
+      const r = store.listReceipts(p(c, 'workspace_id'), str(q(c).session_id));
+      if (!r.ok || !restricted) return r;
+      return ok({ items: r.data.items.filter((x) => !isHiddenProject(x.project_id)) });
+    },
+    'proto.list_agents': () => ok({ items: store.data.agents }),
+    'proto.set_agent_connected': (c) =>
+      store.setAgentConnected(p(c, 'agent_id'), body<{ connected: boolean }>(c).connected),
+    'proto.list_branches': (c) =>
+      ok({ items: store.data.branches.filter((b) => b.workspaceId === p(c, 'workspace_id')) }),
+    'proto.list_conflicts': (c) =>
+      ok({ items: store.data.conflicts.filter((x) => x.workspaceId === p(c, 'workspace_id')) }),
+    'proto.resolve_conflict': (c) =>
+      store.resolveConflict(
+        p(c, 'conflict_id'),
+        body<{ resolution: 'main' | 'branch' }>(c).resolution,
+      ),
+    'proto.merge_branch': (c) => store.mergeBranch(p(c, 'branch_id')),
+    'proto.list_backups': () => ok({ items: store.data.backups }),
+    'proto.verify_backup': (c) => store.verifyBackup(p(c, 'backup_id')),
+    'proto.list_checks': () => ok({ items: store.data.checks }),
+    'proto.list_index_spaces': () => ok({ items: store.data.spaces }),
+    'proto.get_settings': () => ok(store.data.settings),
+    'proto.set_settings': (c) => store.setSettings(body(c)),
+  };
+
+  const wrap =
+    (operationId: string, run: (c: OperationCall) => OperationResult): MockHandler =>
+    async (call) => {
+      const kind: Kind = KIND[operationId] ?? 'read';
+      const isWrite = kind === 'write' || kind === 'admin-write';
+
+      if (scenario === 'loading') {
+        const completed = await sleep(delayMs, call.signal);
+        if (!completed) return fail(0, 'ABORTED', 'The request was cancelled.');
+      }
+
+      if (restricted) {
+        const ws = call.path?.workspace_id;
+        if (ws !== undefined && ws !== RESTRICTED_WORKSPACE_ID) return notFound('The workspace');
+        if (kind === 'admin-read' || kind === 'admin-write' || isWrite)
+          return fail(403, 'FORBIDDEN', 'You are not permitted to do this.');
+      }
+
+      if (scenario === 'error' && !ERROR_EXEMPT.has(operationId)) {
+        if (isWrite) {
+          if (!writeFailed.has(operationId)) {
+            writeFailed.add(operationId);
+            // outcome unknown by contract; in the demo nothing was applied, so a retry with the same key is safe
+            return fail(
+              504,
+              'TIMEOUT',
+              'No acknowledgement in time; the write may not have been applied.',
+            );
+          }
+        } else {
+          const n = readFailures.get(operationId) ?? 0;
+          if (n < MAX_READ_RETRIES + 1) {
+            readFailures.set(operationId, n + 1);
+            return fail(500, 'INTERNAL', 'An unexpected failure happened in the demo daemon.');
+          }
+        }
+      }
+      return run(call);
+    };
+
+  const wired: Record<string, MockHandler> = {};
+  for (const [id, fn] of Object.entries(handlers)) wired[id] = wrap(id, fn);
+
+  return new MockPlatformAdapter({
+    handlers: wired,
+    systemTheme: options.systemTheme ?? 'light',
+    systemLocale: options.systemLocale ?? 'en',
+    ...(scenario === 'disconnected'
+      ? { connection: { state: 'unavailable' as const, reason: 'not_running' as const } }
+      : {}),
+  });
+}
+
+export { DEMO_NOW };

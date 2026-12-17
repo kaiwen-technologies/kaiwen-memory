@@ -35,13 +35,38 @@ const PreviewPage =
     ? React.lazy(() => import('./preview/PreviewPage'))
     : null;
 
+/** Pure rule behind the prototype switch (tested); the build-time constant below inlines the same condition. */
+export function isPrototypeEnabled(env: {
+  DEV?: boolean;
+  VITE_KAIWEN_PROTOTYPE?: string;
+}): boolean {
+  return env.DEV === true || env.VITE_KAIWEN_PROTOTYPE === '1';
+}
+
+/**
+ * The product prototype (WP-06I, synthetic data only) under `/app/*`: same mechanism as the preview. The condition
+ * is inlined on `import.meta.env` so a default production build replaces it with `false` and drops the dynamic
+ * import, the prototype chunks and its strings (proven by `fe:check-bundle` and the bundle test).
+ */
+const PrototypeApp =
+  import.meta.env.DEV || import.meta.env.VITE_KAIWEN_PROTOTYPE === '1'
+    ? React.lazy(() => import('./prototype/PrototypeApp'))
+    : null;
+
+/** Mount point of the prototype's own router (it declares its screens below this path). */
+export const PROTOTYPE_ROUTE_PATH = '/app/*';
+
 export function routeMeta(id: RouteMeta['id']): RouteMeta {
   const meta = ROUTE_REGISTRY.find((r) => r.id === id);
   if (!meta) throw new Error(`Unknown route ${id}`);
   return meta;
 }
 
-export function createRoutes(options: { previewEnabled: boolean }): RouteObject[] {
+export function createRoutes(options: {
+  previewEnabled: boolean;
+  /** Mounts the product prototype under /app/*. Default false (the production route table). */
+  prototypeEnabled?: boolean;
+}): RouteObject[] {
   const routes: RouteObject[] = [{ path: routeMeta('home').path, element: <HomePage /> }];
   if (options.previewEnabled && PreviewPage) {
     routes.push({
@@ -53,10 +78,20 @@ export function createRoutes(options: { previewEnabled: boolean }): RouteObject[
       ),
     });
   }
+  if (options.prototypeEnabled && PrototypeApp) {
+    routes.push({
+      path: PROTOTYPE_ROUTE_PATH,
+      element: (
+        <React.Suspense fallback={<RouteFallback />}>
+          <PrototypeApp />
+        </React.Suspense>
+      ),
+    });
+  }
   routes.push({ path: routeMeta('not-found').path, element: <NotFoundPage /> });
   return routes;
 }
 
-/** Routes for the current build: the preview route exists in development or with VITE_KAIWEN_PREVIEW=1. */
+/** Routes for the current build: /preview exists in development or with VITE_KAIWEN_PREVIEW=1, /app/* in development or with VITE_KAIWEN_PROTOTYPE=1. */
 export const defaultRoutes = (): RouteObject[] =>
-  createRoutes({ previewEnabled: PreviewPage !== null });
+  createRoutes({ previewEnabled: PreviewPage !== null, prototypeEnabled: PrototypeApp !== null });

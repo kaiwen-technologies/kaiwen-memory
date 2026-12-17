@@ -2,6 +2,7 @@
 interface ImportMetaEnv {
   readonly DEV: boolean;
   readonly VITE_KAIWEN_PREVIEW?: string;
+  readonly VITE_KAIWEN_PROTOTYPE?: string;
 }
 interface ImportMeta {
   readonly env: ImportMetaEnv;

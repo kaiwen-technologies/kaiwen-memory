@@ -38,6 +38,11 @@ export interface OperationCall {
   readonly path?: Readonly<Record<string, string>>;
   readonly query?: Readonly<Record<string, string | number | boolean | undefined>>;
   readonly body?: unknown;
+  /**
+   * The `Idempotency-Key` of a write (a real adapter sends it as the header of that name; the synthetic prototype
+   * adapter uses it to replay a result). Reads never carry one.
+   */
+  readonly idempotencyKey?: string;
   /** Cancels a read when the component that wanted it goes away. A cancelled write has an unknown outcome. */
   readonly signal?: AbortSignal;
 }

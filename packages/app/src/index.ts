@@ -5,6 +5,8 @@ export {
   createRoutes,
   defaultRoutes,
   isPreviewEnabled,
+  isPrototypeEnabled,
+  PROTOTYPE_ROUTE_PATH,
   routeMeta,
   type RouteMeta,
 } from './routes';
