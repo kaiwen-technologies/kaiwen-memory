@@ -1,5 +1,5 @@
-import { EXPECTED_CONTRACT_VERSION } from "@kaiwen-technologies/platform";
-import { useTranslation } from "@kaiwen-technologies/i18n";
+import { EXPECTED_CONTRACT_VERSION } from '@kaiwen-technologies/platform';
+import { useTranslation } from '@kaiwen-technologies/i18n';
 import {
   Alert,
   AlertDescription,
@@ -25,17 +25,14 @@ import {
   TabsList,
   TabsTrigger,
   toast,
-} from "@kaiwen-technologies/ui";
-import { useQueryClient } from "@tanstack/react-query";
-import * as React from "react";
-import { Link } from "react-router";
-import { useLocale, useTheme } from "../../../state/appearance";
-import { useDaemonConnection } from "../../../state/platform";
-import {
-  isThemePreference,
-  THEME_PREFERENCES,
-} from "../../../state/preferences";
-import type { ProtoAgent, ProtoSettings } from "../../data";
+} from '@kaiwen-technologies/ui';
+import { useQueryClient } from '@tanstack/react-query';
+import * as React from 'react';
+import { Link } from 'react-router';
+import { useLocale, useTheme } from '../../../state/appearance';
+import { useDaemonConnection } from '../../../state/platform';
+import { isThemePreference, THEME_PREFERENCES } from '../../../state/preferences';
+import type { ProtoAgent, ProtoSettings } from '../../data';
 import {
   PageHeader,
   QueryBoundary,
@@ -46,12 +43,12 @@ import {
   useProtoMutation,
   useProtoQuery,
   useUnsavedChangesGuard,
-} from "../../shell";
-import { Facts, Section } from "./parts";
+} from '../../shell';
+import { Facts, Section } from './parts';
 
-const SETTINGS_CALL = { operationId: "proto.get_settings" } as const;
+const SETTINGS_CALL = { operationId: 'proto.get_settings' } as const;
 const LINK_CLASS =
-  "rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+  'rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50';
 
 function AppearancePanel() {
   const { t } = useTranslation();
@@ -59,19 +56,19 @@ function AppearancePanel() {
   return (
     <Section
       id="appearance"
-      title={t("product.settings.appearance.title")}
-      description={t("product.settings.appearance.description")}
+      title={t('product.settings.appearance.title')}
+      description={t('product.settings.appearance.description')}
     >
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-medium">
-          {t("product.settings.appearance.theme")}
+          {t('product.settings.appearance.theme')}
         </legend>
         <RadioGroup
           value={theme}
           onValueChange={(v) => {
             if (isThemePreference(v)) setTheme(v);
           }}
-          aria-label={t("product.settings.appearance.theme")}
+          aria-label={t('product.settings.appearance.theme')}
         >
           {THEME_PREFERENCES.map((id) => (
             <div key={id} className="flex items-center gap-2">
@@ -81,9 +78,7 @@ function AppearancePanel() {
           ))}
         </RadioGroup>
       </fieldset>
-      <p className="text-sm text-muted-foreground">
-        {t("product.settings.appearance.persisted")}
-      </p>
+      <p className="text-sm text-muted-foreground">{t('product.settings.appearance.persisted')}</p>
     </Section>
   );
 }
@@ -94,33 +89,27 @@ function LanguagePanel() {
   return (
     <Section
       id="language"
-      title={t("product.settings.language.title")}
-      description={t("product.settings.language.description")}
+      title={t('product.settings.language.title')}
+      description={t('product.settings.language.description')}
     >
       <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">
-          {t("product.settings.language.label")}
-        </legend>
+        <legend className="mb-1 text-sm font-medium">{t('product.settings.language.label')}</legend>
         <RadioGroup
           value={locale}
           onValueChange={(v) => {
-            if (v === "en" || v === "tr") setLocale(v);
+            if (v === 'en' || v === 'tr') setLocale(v);
           }}
-          aria-label={t("product.settings.language.label")}
+          aria-label={t('product.settings.language.label')}
         >
-          {(["en", "tr"] as const).map((id) => (
+          {(['en', 'tr'] as const).map((id) => (
             <div key={id} className="flex items-center gap-2">
               <RadioGroupItem value={id} id={`settings-locale-${id}`} />
-              <Label htmlFor={`settings-locale-${id}`}>
-                {t(`locale.${id}`)}
-              </Label>
+              <Label htmlFor={`settings-locale-${id}`}>{t(`locale.${id}`)}</Label>
             </div>
           ))}
         </RadioGroup>
       </fieldset>
-      <p className="text-sm text-muted-foreground">
-        {t("product.settings.appearance.persisted")}
-      </p>
+      <p className="text-sm text-muted-foreground">{t('product.settings.appearance.persisted')}</p>
     </Section>
   );
 }
@@ -131,19 +120,16 @@ function useSaveSettings(onSaved: () => void) {
   const queryClient = useQueryClient();
   const idem = useIdempotencyKey();
   const mutation = useProtoMutation<ProtoSettings, Partial<ProtoSettings>>({
-    name: "settings",
+    name: 'settings',
     invalidate: false,
     buildCall: (patch) => ({
-      operationId: "proto.set_settings",
+      operationId: 'proto.set_settings',
       body: patch,
       idempotencyKey: idem.current(),
     }),
     onSuccess: (data) => {
       idem.renew();
-      queryClient.setQueriesData(
-        { queryKey: protoQueryKey(SETTINGS_CALL) },
-        data,
-      );
+      queryClient.setQueriesData({ queryKey: protoQueryKey(SETTINGS_CALL) }, data);
       onSaved();
     },
   });
@@ -151,9 +137,9 @@ function useSaveSettings(onSaved: () => void) {
     mutation.mutate(patch, {
       onError: (error) =>
         toast.add({
-          title: t("product.settings.workspace.saveFailed"),
-          description: t("product.settings.workspace.saveFailedBody", {
-            code: asApiError(error)?.code ?? "UNKNOWN",
+          title: t('product.settings.workspace.saveFailed'),
+          description: t('product.settings.workspace.saveFailedBody', {
+            code: asApiError(error)?.code ?? 'UNKNOWN',
           }),
         }),
     });
@@ -179,19 +165,13 @@ function SaveBar({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button onClick={onSave} disabled={!dirty || disabled || pending}>
-        {pending ? t("product.settings.workspace.saving") : saveLabel}
+        {pending ? t('product.settings.workspace.saving') : saveLabel}
       </Button>
-      <Button
-        variant="outline"
-        onClick={onDiscard}
-        disabled={!dirty || pending}
-      >
-        {t("product.settings.workspace.discard")}
+      <Button variant="outline" onClick={onDiscard} disabled={!dirty || pending}>
+        {t('product.settings.workspace.discard')}
       </Button>
       <span role="status" className="text-sm text-muted-foreground">
-        {dirty
-          ? t("product.settings.workspace.unsaved")
-          : t("product.settings.workspace.clean")}
+        {dirty ? t('product.settings.workspace.unsaved') : t('product.settings.workspace.clean')}
       </span>
     </div>
   );
@@ -202,10 +182,7 @@ function SimulatedNote({ text }: { text: string }) {
   return (
     <Alert>
       <AlertDescription className="flex flex-wrap items-center gap-2">
-        <StatusIndicator
-          status="info"
-          label={t("product.settings.simulated")}
-        />
+        <StatusIndicator status="info" label={t('product.settings.simulated')} />
         {text}
       </AlertDescription>
     </Alert>
@@ -223,9 +200,7 @@ function parseDays(text: string): number | undefined {
 function WorkspaceForm({ settings }: { settings: ProtoSettings }) {
   const { t } = useTranslation();
   const [capture, setCapture] = React.useState(settings.capture.enabled);
-  const [days, setDays] = React.useState(
-    String(settings.retention.transcriptDays),
-  );
+  const [days, setDays] = React.useState(String(settings.retention.transcriptDays));
   const [density, setDensity] = React.useState(settings.density);
   const parsed = parseDays(days);
   const dirty =
@@ -234,7 +209,7 @@ function WorkspaceForm({ settings }: { settings: ProtoSettings }) {
     density !== settings.density;
   useUnsavedChangesGuard(dirty);
   const { save, pending } = useSaveSettings(() =>
-    toast.add({ title: t("product.settings.workspace.saved") }),
+    toast.add({ title: t('product.settings.workspace.saved') }),
   );
   const discard = () => {
     setCapture(settings.capture.enabled);
@@ -244,10 +219,10 @@ function WorkspaceForm({ settings }: { settings: ProtoSettings }) {
   return (
     <Section
       id="workspace"
-      title={t("product.settings.workspace.title")}
-      description={t("product.settings.workspace.description")}
+      title={t('product.settings.workspace.title')}
+      description={t('product.settings.workspace.description')}
     >
-      <SimulatedNote text={t("product.settings.workspace.note")} />
+      <SimulatedNote text={t('product.settings.workspace.note')} />
       <Field orientation="horizontal">
         <Switch
           id="settings-capture"
@@ -257,16 +232,16 @@ function WorkspaceForm({ settings }: { settings: ProtoSettings }) {
         />
         <div className="grid gap-1">
           <FieldLabel htmlFor="settings-capture">
-            {t("product.settings.workspace.captureLabel")}
+            {t('product.settings.workspace.captureLabel')}
           </FieldLabel>
           <FieldDescription id="settings-capture-help">
-            {t("product.settings.workspace.captureHelp")}
+            {t('product.settings.workspace.captureHelp')}
           </FieldDescription>
         </div>
       </Field>
       <Field data-invalid={parsed === undefined ? true : undefined}>
         <FieldLabel htmlFor="settings-retention">
-          {t("product.settings.workspace.retentionLabel")}
+          {t('product.settings.workspace.retentionLabel')}
         </FieldLabel>
         <Input
           id="settings-retention"
@@ -278,29 +253,27 @@ function WorkspaceForm({ settings }: { settings: ProtoSettings }) {
           aria-describedby="settings-retention-help"
         />
         <FieldDescription id="settings-retention-help">
-          {t("product.settings.workspace.retentionHelp")}
+          {t('product.settings.workspace.retentionHelp')}
         </FieldDescription>
         {parsed === undefined ? (
-          <FieldError>
-            {t("product.settings.workspace.retentionInvalid")}
-          </FieldError>
+          <FieldError>{t('product.settings.workspace.retentionInvalid')}</FieldError>
         ) : null}
       </Field>
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-medium">
-          {t("product.settings.workspace.densityLabel")}
+          {t('product.settings.workspace.densityLabel')}
         </legend>
         <p className="text-sm text-muted-foreground">
-          {t("product.settings.workspace.densityHelp")}
+          {t('product.settings.workspace.densityHelp')}
         </p>
         <RadioGroup
           value={density}
           onValueChange={(v) => {
-            if (v === "comfortable" || v === "compact") setDensity(v);
+            if (v === 'comfortable' || v === 'compact') setDensity(v);
           }}
-          aria-label={t("product.settings.workspace.densityLabel")}
+          aria-label={t('product.settings.workspace.densityLabel')}
         >
-          {(["comfortable", "compact"] as const).map((id) => (
+          {(['comfortable', 'compact'] as const).map((id) => (
             <div key={id} className="flex items-center gap-2">
               <RadioGroupItem value={id} id={`settings-density-${id}`} />
               <Label htmlFor={`settings-density-${id}`}>
@@ -314,7 +287,7 @@ function WorkspaceForm({ settings }: { settings: ProtoSettings }) {
         dirty={dirty}
         disabled={parsed === undefined}
         pending={pending}
-        saveLabel={t("product.settings.workspace.save")}
+        saveLabel={t('product.settings.workspace.save')}
         onDiscard={discard}
         onSave={() => {
           if (parsed === undefined) return;
@@ -333,36 +306,33 @@ function AdvancedForm({ settings }: { settings: ProtoSettings }) {
   const { t } = useTranslation();
   const [trust, setTrust] = React.useState(settings.capture.trust);
   const [confirm, setConfirm] = React.useState(settings.confirmDestructive);
-  const [pendingChange, setPendingChange] = React.useState<
-    "trust" | "confirm" | null
-  >(null);
-  const dirty =
-    trust !== settings.capture.trust || confirm !== settings.confirmDestructive;
+  const [pendingChange, setPendingChange] = React.useState<'trust' | 'confirm' | null>(null);
+  const dirty = trust !== settings.capture.trust || confirm !== settings.confirmDestructive;
   useUnsavedChangesGuard(dirty);
   const { save, pending } = useSaveSettings(() =>
-    toast.add({ title: t("product.settings.advanced.saved") }),
+    toast.add({ title: t('product.settings.advanced.saved') }),
   );
-  const trustItems = (["external", "trusted"] as const).map((id) => ({
+  const trustItems = (['external', 'trusted'] as const).map((id) => ({
     value: id,
     label: t(`product.settings.advanced.trust.${id}`),
   }));
   return (
     <Section
       id="advanced"
-      title={t("product.settings.advanced.title")}
-      description={t("product.settings.advanced.description")}
+      title={t('product.settings.advanced.title')}
+      description={t('product.settings.advanced.description')}
     >
-      <SimulatedNote text={t("product.settings.advanced.note")} />
+      <SimulatedNote text={t('product.settings.advanced.note')} />
       <Field>
         <FieldLabel htmlFor="settings-trust">
-          {t("product.settings.advanced.trustLabel")}
+          {t('product.settings.advanced.trustLabel')}
         </FieldLabel>
         <Select
           items={trustItems}
           value={trust}
           onValueChange={(v) => {
-            if (v === "external") setTrust(v);
-            else if (v === "trusted") setPendingChange("trust");
+            if (v === 'external') setTrust(v);
+            else if (v === 'trusted') setPendingChange('trust');
           }}
         >
           <SelectTrigger id="settings-trust" className="w-full max-w-xs">
@@ -376,9 +346,7 @@ function AdvancedForm({ settings }: { settings: ProtoSettings }) {
             ))}
           </SelectContent>
         </Select>
-        <FieldDescription>
-          {t("product.settings.advanced.trustHelp")}
-        </FieldDescription>
+        <FieldDescription>{t('product.settings.advanced.trustHelp')}</FieldDescription>
       </Field>
       <Field orientation="horizontal">
         <Switch
@@ -386,32 +354,28 @@ function AdvancedForm({ settings }: { settings: ProtoSettings }) {
           checked={confirm}
           onCheckedChange={(v) => {
             if (v) setConfirm(true);
-            else setPendingChange("confirm");
+            else setPendingChange('confirm');
           }}
           aria-describedby="settings-confirm-help"
         />
         <div className="grid gap-1">
           <FieldLabel htmlFor="settings-confirm">
-            {t("product.settings.advanced.confirmLabel")}
+            {t('product.settings.advanced.confirmLabel')}
           </FieldLabel>
           <FieldDescription id="settings-confirm-help">
-            {t("product.settings.advanced.confirmHelp")}
+            {t('product.settings.advanced.confirmHelp')}
           </FieldDescription>
         </div>
       </Field>
       <div className="grid gap-1 text-sm">
-        <p className="font-medium">
-          {t("product.settings.advanced.experimental")}
-        </p>
-        <p className="text-muted-foreground">
-          {t("product.settings.advanced.experimentalBody")}
-        </p>
+        <p className="font-medium">{t('product.settings.advanced.experimental')}</p>
+        <p className="text-muted-foreground">{t('product.settings.advanced.experimentalBody')}</p>
       </div>
       <SaveBar
         dirty={dirty}
         disabled={false}
         pending={pending}
-        saveLabel={t("product.settings.advanced.save")}
+        saveLabel={t('product.settings.advanced.save')}
         onDiscard={() => {
           setTrust(settings.capture.trust);
           setConfirm(settings.confirmDestructive);
@@ -428,18 +392,18 @@ function AdvancedForm({ settings }: { settings: ProtoSettings }) {
         onOpenChange={(open) => {
           if (!open) setPendingChange(null);
         }}
-        title={t("product.settings.advanced.confirmTitle")}
+        title={t('product.settings.advanced.confirmTitle')}
         description={
-          pendingChange === "trust"
-            ? t("product.settings.advanced.confirmTrustBody")
-            : t("product.settings.advanced.confirmDestructiveBody")
+          pendingChange === 'trust'
+            ? t('product.settings.advanced.confirmTrustBody')
+            : t('product.settings.advanced.confirmDestructiveBody')
         }
-        confirmLabel={t("product.settings.advanced.confirmAction")}
-        cancelLabel={t("common.cancel")}
+        confirmLabel={t('product.settings.advanced.confirmAction')}
+        cancelLabel={t('common.cancel')}
         destructive
         onConfirm={() => {
-          if (pendingChange === "trust") setTrust("trusted");
-          if (pendingChange === "confirm") setConfirm(false);
+          if (pendingChange === 'trust') setTrust('trusted');
+          if (pendingChange === 'confirm') setConfirm(false);
           setPendingChange(null);
         }}
       />
@@ -447,16 +411,12 @@ function AdvancedForm({ settings }: { settings: ProtoSettings }) {
   );
 }
 
-function SettingsPanel({ kind }: { kind: "workspace" | "advanced" }) {
+function SettingsPanel({ kind }: { kind: 'workspace' | 'advanced' }) {
   const settings = useProtoQuery<ProtoSettings>(SETTINGS_CALL);
   return (
     <QueryBoundary query={settings}>
       {(data) =>
-        kind === "workspace" ? (
-          <WorkspaceForm settings={data} />
-        ) : (
-          <AdvancedForm settings={data} />
-        )
+        kind === 'workspace' ? <WorkspaceForm settings={data} /> : <AdvancedForm settings={data} />
       }
     </QueryBoundary>
   );
@@ -465,53 +425,43 @@ function SettingsPanel({ kind }: { kind: "workspace" | "advanced" }) {
 function AgentsPanel() {
   const { t } = useTranslation();
   const agents = useProtoQuery<{ items: ProtoAgent[] }>({
-    operationId: "proto.list_agents",
+    operationId: 'proto.list_agents',
   });
   return (
     <Section
       id="agents"
-      title={t("product.settings.agents.title")}
-      description={t("product.settings.agents.description")}
+      title={t('product.settings.agents.title')}
+      description={t('product.settings.agents.description')}
     >
-      <p className="text-sm text-muted-foreground">
-        {t("product.settings.agents.cli")}
-      </p>
+      <p className="text-sm text-muted-foreground">{t('product.settings.agents.cli')}</p>
       <QueryBoundary
         query={agents}
         isEmpty={(d) => d.items.length === 0}
-        empty={<p className="text-sm">{t("product.settings.agents.empty")}</p>}
+        empty={<p className="text-sm">{t('product.settings.agents.empty')}</p>}
       >
         {(data) => (
-          <ul
-            aria-label={t("product.settings.agents.listLabel")}
-            className="grid gap-2"
-          >
+          <ul aria-label={t('product.settings.agents.listLabel')} className="grid gap-2">
             {data.items.map((a) => (
-              <li
-                key={a.id}
-                className="flex flex-wrap items-center gap-2 text-sm"
-              >
+              <li key={a.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-medium">{a.name}</span>
                 <StatusIndicator
-                  status={a.integration === "supported" ? "success" : "neutral"}
+                  status={a.integration === 'supported' ? 'success' : 'neutral'}
                   label={t(`product.shell.enums.integration.${a.integration}`)}
                 />
                 <span className="text-muted-foreground">
                   {a.connected
-                    ? t("product.settings.agents.connected")
-                    : t("product.settings.agents.disconnected")}
+                    ? t('product.settings.agents.connected')
+                    : t('product.settings.agents.disconnected')}
                 </span>
               </li>
             ))}
           </ul>
         )}
       </QueryBoundary>
-      <p className="text-sm text-muted-foreground">
-        {t("product.settings.agents.verified")}
-      </p>
+      <p className="text-sm text-muted-foreground">{t('product.settings.agents.verified')}</p>
       <p className="text-sm">
         <Link to="/app/agents" className={LINK_CLASS}>
-          {t("product.settings.agents.open")}
+          {t('product.settings.agents.open')}
         </Link>
       </p>
     </Section>
@@ -522,43 +472,41 @@ function ConnectionPanel() {
   const { t } = useTranslation();
   const connection = useDaemonConnection();
   const state =
-    connection.state === "connected"
-      ? t("product.settings.connection.stateConnected")
-      : connection.state === "connecting"
-        ? t("product.settings.connection.stateConnecting")
-        : t("product.settings.connection.stateUnavailable", {
-            reason: t(
-              `product.settings.connection.reasons.${connection.reason}`,
-            ),
+    connection.state === 'connected'
+      ? t('product.settings.connection.stateConnected')
+      : connection.state === 'connecting'
+        ? t('product.settings.connection.stateConnecting')
+        : t('product.settings.connection.stateUnavailable', {
+            reason: t(`product.settings.connection.reasons.${connection.reason}`),
           });
   return (
     <Section
       id="connection"
-      title={t("product.settings.connection.title")}
-      description={t("product.settings.connection.description")}
+      title={t('product.settings.connection.title')}
+      description={t('product.settings.connection.description')}
     >
       <Facts
         items={[
           {
-            term: t("product.settings.connection.environment"),
-            value: t("product.settings.connection.environmentValue"),
+            term: t('product.settings.connection.environment'),
+            value: t('product.settings.connection.environmentValue'),
           },
-          { term: t("product.settings.connection.state"), value: state },
+          { term: t('product.settings.connection.state'), value: state },
           {
-            term: t("product.settings.connection.apiVersion"),
+            term: t('product.settings.connection.apiVersion'),
             value:
-              connection.state === "connected"
+              connection.state === 'connected'
                 ? connection.apiVersion
-                : t("product.settings.connection.apiVersionUnknown"),
+                : t('product.settings.connection.apiVersionUnknown'),
           },
           {
-            term: t("product.settings.connection.expectedContract"),
+            term: t('product.settings.connection.expectedContract'),
             value: <code>{EXPECTED_CONTRACT_VERSION}</code>,
-            hint: t("product.settings.connection.expectedContractHelp"),
+            hint: t('product.settings.connection.expectedContractHelp'),
           },
           {
-            term: t("product.settings.connection.remoteContract"),
-            value: t("product.settings.connection.remoteContractValue"),
+            term: t('product.settings.connection.remoteContract'),
+            value: t('product.settings.connection.remoteContractValue'),
           },
         ]}
       />
@@ -571,15 +519,13 @@ function PrivacyPanel() {
   return (
     <Section
       id="privacy"
-      title={t("product.settings.privacy.title")}
-      description={t("product.settings.privacy.description")}
+      title={t('product.settings.privacy.title')}
+      description={t('product.settings.privacy.description')}
     >
-      <p className="text-sm text-muted-foreground">
-        {t("product.settings.privacy.note")}
-      </p>
+      <p className="text-sm text-muted-foreground">{t('product.settings.privacy.note')}</p>
       <p className="text-sm">
         <Link to="/app/privacy" className={LINK_CLASS}>
-          {t("product.settings.privacy.open")}
+          {t('product.settings.privacy.open')}
         </Link>
       </p>
     </Section>
@@ -593,19 +539,16 @@ export default function Page() {
     <div className="flex flex-col" data-screen="settings">
       <PageHeader screen="settings" />
       <Tabs defaultValue="appearance" className="gap-4">
-        <TabsList
-          aria-label={t("product.settings.tabs.label")}
-          className="h-auto flex-wrap"
-        >
+        <TabsList aria-label={t('product.settings.tabs.label')} className="h-auto flex-wrap">
           {(
             [
-              "appearance",
-              "language",
-              "workspace",
-              "agents",
-              "connection",
-              "privacy",
-              "advanced",
+              'appearance',
+              'language',
+              'workspace',
+              'agents',
+              'connection',
+              'privacy',
+              'advanced',
             ] as const
           ).map((id) => (
             <TabsTrigger key={id} value={id}>

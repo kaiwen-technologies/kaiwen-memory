@@ -1,11 +1,5 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@kaiwen-technologies/ui";
-import * as React from "react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@kaiwen-technologies/ui';
+import * as React from 'react';
 
 /** A titled card whose title is a level-2 heading (the page's h1 is the PageHeader). */
 export function Section({
@@ -45,9 +39,7 @@ export function Facts({
           <dt className="font-medium">{i.term}</dt>
           <dd className="min-w-0 wrap-break-word text-muted-foreground">
             {i.value}
-            {i.hint ? (
-              <span className="mt-1 block text-xs">{i.hint}</span>
-            ) : null}
+            {i.hint ? <span className="mt-1 block text-xs">{i.hint}</span> : null}
           </dd>
         </div>
       ))}
