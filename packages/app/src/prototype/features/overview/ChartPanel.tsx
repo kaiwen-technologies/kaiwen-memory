@@ -1,4 +1,4 @@
-import { useTranslation } from "@kaiwen-technologies/i18n";
+import { useTranslation } from '@kaiwen-technologies/i18n';
 import {
   Card,
   CardAction,
@@ -16,12 +16,12 @@ import {
   TableRow,
   ToggleGroup,
   ToggleGroupItem,
-} from "@kaiwen-technologies/ui";
-import * as React from "react";
-import type { ChartDatum } from "./BarChartView";
+} from '@kaiwen-technologies/ui';
+import * as React from 'react';
+import type { ChartDatum } from './BarChartView';
 
 // Recharts is only fetched when a chart is actually shown (never for the table view).
-const BarChartView = React.lazy(() => import("./BarChartView"));
+const BarChartView = React.lazy(() => import('./BarChartView'));
 
 export interface ChartPanelProps {
   id: string;
@@ -49,7 +49,7 @@ export function ChartPanel({
   vertical,
 }: ChartPanelProps) {
   const { t } = useTranslation();
-  const [view, setView] = React.useState<"chart" | "table">("chart");
+  const [view, setView] = React.useState<'chart' | 'table'>('chart');
   const titleId = `${id}-title`;
   const descId = `${id}-desc`;
   return (
@@ -63,31 +63,22 @@ export function ChartPanel({
           <ToggleGroup
             variant="outline"
             size="sm"
-            aria-label={t("product.overview.chart.view")}
+            aria-label={t('product.overview.chart.view')}
             value={[view]}
             onValueChange={(v) => {
               const next = v[0];
-              if (next === "chart" || next === "table") setView(next);
+              if (next === 'chart' || next === 'table') setView(next);
             }}
           >
-            <ToggleGroupItem value="chart">
-              {t("product.overview.chart.asChart")}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="table">
-              {t("product.overview.chart.asTable")}
-            </ToggleGroupItem>
+            <ToggleGroupItem value="chart">{t('product.overview.chart.asChart')}</ToggleGroupItem>
+            <ToggleGroupItem value="table">{t('product.overview.chart.asTable')}</ToggleGroupItem>
           </ToggleGroup>
         </CardAction>
       </CardHeader>
       <CardContent>
-        {view === "chart" ? (
+        {view === 'chart' ? (
           <React.Suspense
-            fallback={
-              <LoadingState
-                label={t("product.overview.chart.loading")}
-                rows={2}
-              />
-            }
+            fallback={<LoadingState label={t('product.overview.chart.loading')} rows={2} />}
           >
             <BarChartView
               data={data}
@@ -113,9 +104,7 @@ export function ChartPanel({
                 {data.map((d) => (
                   <TableRow key={d.key}>
                     <TableCell>{d.label}</TableCell>
-                    <TableCell className="text-end">
-                      {formatValue(d.value)}
-                    </TableCell>
+                    <TableCell className="text-end">{formatValue(d.value)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

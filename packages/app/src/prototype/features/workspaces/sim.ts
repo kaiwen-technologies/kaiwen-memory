@@ -1,6 +1,6 @@
-import * as React from "react";
-import { DEMO_NOW, type DemoStore } from "../../data";
-import { useDemo } from "../../shell";
+import * as React from 'react';
+import { DEMO_NOW, type DemoStore } from '../../data';
+import { useDemo } from '../../shell';
 
 /**
  * SIMULATED workspace creation and editing. The daemon API has no operation to create or rename a workspace and the
@@ -24,7 +24,7 @@ interface SimState {
   edits: Readonly<Record<string, SimEdit>>;
 }
 
-export const SIM_PREFIX = "sim_ws_";
+export const SIM_PREFIX = 'sim_ws_';
 export const isSimulatedId = (id: string): boolean => id.startsWith(SIM_PREFIX);
 
 const states = new WeakMap<DemoStore, SimState>();
@@ -86,21 +86,17 @@ export function useSimWorkspaces(): SimApi {
   );
 }
 
-export type NameError = "required" | "tooShort" | "tooLong" | "duplicate";
+export type NameError = 'required' | 'tooShort' | 'tooLong' | 'duplicate';
 export const NAME_MIN = 2;
 export const NAME_MAX = 60;
 export const DESCRIPTION_MAX = 200;
 
 /** Validation of the simulated form (names are compared case-insensitively against every other workspace). */
-export function validateName(
-  name: string,
-  others: readonly string[],
-): NameError | null {
+export function validateName(name: string, others: readonly string[]): NameError | null {
   const v = name.trim();
-  if (v === "") return "required";
-  if (v.length < NAME_MIN) return "tooShort";
-  if (v.length > NAME_MAX) return "tooLong";
-  if (others.some((o) => o.trim().toLowerCase() === v.toLowerCase()))
-    return "duplicate";
+  if (v === '') return 'required';
+  if (v.length < NAME_MIN) return 'tooShort';
+  if (v.length > NAME_MAX) return 'tooLong';
+  if (others.some((o) => o.trim().toLowerCase() === v.toLowerCase())) return 'duplicate';
   return null;
 }

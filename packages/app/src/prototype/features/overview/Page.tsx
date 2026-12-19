@@ -1,27 +1,18 @@
-import type {
-  Memory,
-  Project,
-  Workspace,
-} from "@kaiwen-technologies/api-client";
+import type { Memory, Project, Workspace } from '@kaiwen-technologies/api-client';
 import {
   formatDate,
   formatNumber,
   tKey,
   useTranslation,
   type ParseKeys,
-} from "@kaiwen-technologies/i18n";
-import {
-  Alert,
-  AlertDescription,
-  Badge,
-  EmptyState,
-} from "@kaiwen-technologies/ui";
-import * as React from "react";
-import { Link } from "react-router";
-import { useLocale } from "../../../state/appearance";
-import type { ProtoActivity } from "../../data";
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from "../../shell";
-import type { ChartDatum } from "./BarChartView";
+} from '@kaiwen-technologies/i18n';
+import { Alert, AlertDescription, Badge, EmptyState } from '@kaiwen-technologies/ui';
+import * as React from 'react';
+import { Link } from 'react-router';
+import { useLocale } from '../../../state/appearance';
+import type { ProtoActivity } from '../../data';
+import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import type { ChartDatum } from './BarChartView';
 import {
   AgentActivity,
   IndexingCard,
@@ -31,8 +22,8 @@ import {
   Stat,
   StorageCard,
   SystemCard,
-} from "./Cards";
-import { ChartPanel } from "./ChartPanel";
+} from './Cards';
+import { ChartPanel } from './ChartPanel';
 
 const PAGE_LIMIT = 200;
 const DAYS = 14;
@@ -40,13 +31,13 @@ type Memories = { items: Memory[]; next_cursor: string | null };
 type Activity = { items: ProtoActivity[]; next_cursor: string | null };
 
 const KIND_ORDER = [
-  "decision",
-  "preference",
-  "observation",
-  "proposal",
-  "verified_result",
-  "note",
-  "reference",
+  'decision',
+  'preference',
+  'observation',
+  'proposal',
+  'verified_result',
+  'note',
+  'reference',
 ];
 
 /** `/app`: a synthetic summary of the active workspace. Every number comes from the demo handlers. */
@@ -56,14 +47,14 @@ export default function Page() {
   const { workspaceId, projectId } = useDemo();
   const n = (v: number) => formatNumber(locale, v);
   const workspaces = useProtoQuery<{ items: Workspace[] }>({
-    operationId: "list_workspaces",
+    operationId: 'list_workspaces',
   });
   const projects = useProtoQuery<{ items: Project[] }>({
-    operationId: "list_projects",
+    operationId: 'list_projects',
     path: { workspace_id: workspaceId },
   });
   const memories = useProtoQuery<Memories>({
-    operationId: "list_memories",
+    operationId: 'list_memories',
     path: { workspace_id: workspaceId },
     query: {
       limit: PAGE_LIMIT,
@@ -71,40 +62,30 @@ export default function Page() {
     },
   });
   const activity = useProtoQuery<Activity>({
-    operationId: "proto.list_activity",
+    operationId: 'proto.list_activity',
     path: { workspace_id: workspaceId },
     query: { limit: 50 },
   });
-  const wsName =
-    workspaces.data?.items.find((w) => w.id === workspaceId)?.name ??
-    workspaceId;
+  const wsName = workspaces.data?.items.find((w) => w.id === workspaceId)?.name ?? workspaceId;
   const projectName = projectId
     ? (projects.data?.items.find((p) => p.id === projectId)?.name ?? projectId)
-    : t("product.shell.context.allProjects");
+    : t('product.shell.context.allProjects');
 
   return (
     <div className="flex flex-col" data-screen="overview">
       <PageHeader
         screen="overview"
-        actions={
-          <Badge variant="outline">
-            {t("product.overview.syntheticBadge")}
-          </Badge>
-        }
+        actions={<Badge variant="outline">{t('product.overview.syntheticBadge')}</Badge>}
       />
       <div className="flex flex-col gap-4">
         <Alert>
-          <AlertDescription>
-            {t("product.overview.syntheticNote")}
-          </AlertDescription>
+          <AlertDescription>{t('product.overview.syntheticNote')}</AlertDescription>
         </Alert>
 
-        <Section id="ov-context" title={t("product.overview.context.title")}>
+        <Section id="ov-context" title={t('product.overview.context.title')}>
           <dl className="grid gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-0.5">
-              <dt className="text-muted-foreground">
-                {t("product.shell.context.workspace")}
-              </dt>
+              <dt className="text-muted-foreground">{t('product.shell.context.workspace')}</dt>
               <dd className="font-medium">
                 <Link
                   className="underline-offset-4 hover:underline"
@@ -115,9 +96,7 @@ export default function Page() {
               </dd>
             </div>
             <div className="flex flex-col gap-0.5">
-              <dt className="text-muted-foreground">
-                {t("product.shell.context.project")}
-              </dt>
+              <dt className="text-muted-foreground">{t('product.shell.context.project')}</dt>
               <dd className="font-medium">
                 {projectId ? (
                   <Link
@@ -132,13 +111,9 @@ export default function Page() {
               </dd>
             </div>
             <div className="flex flex-col gap-0.5">
-              <dt className="text-muted-foreground">
-                {t("product.overview.context.projects")}
-              </dt>
+              <dt className="text-muted-foreground">{t('product.overview.context.projects')}</dt>
               <dd className="font-medium">
-                {projects.data
-                  ? n(projects.data.items.length)
-                  : t("product.overview.unknown")}
+                {projects.data ? n(projects.data.items.length) : t('product.overview.unknown')}
               </dd>
             </div>
           </dl>
@@ -149,8 +124,8 @@ export default function Page() {
           isEmpty={(d) => d.items.length === 0}
           empty={
             <EmptyState
-              title={t("product.overview.noMemoriesTitle")}
-              description={t("product.overview.noMemoriesBody")}
+              title={t('product.overview.noMemoriesTitle')}
+              description={t('product.overview.noMemoriesBody')}
             />
           }
         >
@@ -158,47 +133,38 @@ export default function Page() {
             const items = data.items;
             const partial = data.next_cursor !== null;
             const byKind = new Map<string, number>();
-            for (const m of items)
-              byKind.set(m.kind, (byKind.get(m.kind) ?? 0) + 1);
+            for (const m of items) byKind.set(m.kind, (byKind.get(m.kind) ?? 0) + 1);
             const kindData: ChartDatum[] = [...byKind.entries()]
-              .sort(
-                (a, b) => KIND_ORDER.indexOf(a[0]) - KIND_ORDER.indexOf(b[0]),
-              )
+              .sort((a, b) => KIND_ORDER.indexOf(a[0]) - KIND_ORDER.indexOf(b[0]))
               .map(([k, v]) => ({
                 key: k,
                 label: tKey(t, `product.shell.enums.kind.${k}` as ParseKeys),
                 value: v,
               }));
-            const active = items.filter((m) => m.status === "active").length;
+            const active = items.filter((m) => m.status === 'active').length;
             return (
               <>
                 {partial ? (
                   <Alert>
                     <AlertDescription>
-                      {t("product.overview.partial", { count: PAGE_LIMIT })}
+                      {t('product.overview.partial', { count: PAGE_LIMIT })}
                     </AlertDescription>
                   </Alert>
                 ) : null}
                 <Section
                   id="ov-counts"
-                  title={t("product.overview.counts.title")}
-                  description={t("product.overview.counts.description")}
+                  title={t('product.overview.counts.title')}
+                  description={t('product.overview.counts.description')}
                 >
                   <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <Stat label={t('product.overview.counts.total')} value={n(items.length)} />
+                    <Stat label={t('product.shell.enums.status.active')} value={n(active)} />
                     <Stat
-                      label={t("product.overview.counts.total")}
-                      value={n(items.length)}
-                    />
-                    <Stat
-                      label={t("product.shell.enums.status.active")}
-                      value={n(active)}
-                    />
-                    <Stat
-                      label={t("product.shell.enums.status.archived")}
+                      label={t('product.shell.enums.status.archived')}
                       value={n(items.length - active)}
                     />
                     <Stat
-                      label={t("product.overview.counts.pinned")}
+                      label={t('product.overview.counts.pinned')}
                       value={n(items.filter((m) => m.pinned).length)}
                     />
                   </dl>
@@ -206,28 +172,25 @@ export default function Page() {
                 <div className="grid gap-4 lg:grid-cols-2">
                   <ChartPanel
                     id="ov-kind"
-                    title={t("product.overview.kindChart.title")}
-                    description={t("product.overview.kindChart.description", {
+                    title={t('product.overview.kindChart.title')}
+                    description={t('product.overview.kindChart.description', {
                       workspace: wsName,
                       project: projectName,
                     })}
-                    seriesLabel={t("product.overview.kindChart.series")}
-                    categoryLabel={t("product.overview.kindChart.category")}
+                    seriesLabel={t('product.overview.kindChart.series')}
+                    categoryLabel={t('product.overview.kindChart.category')}
                     data={kindData}
                     formatValue={n}
                     vertical
                   />
                   <Section
                     id="ov-recent"
-                    title={t("product.overview.recent.title")}
-                    description={t("product.overview.recent.description")}
+                    title={t('product.overview.recent.title')}
+                    description={t('product.overview.recent.description')}
                   >
                     <RecentChanges memories={items} />
-                    <Link
-                      className="text-sm underline underline-offset-4"
-                      to="/app/memories"
-                    >
-                      {t("product.overview.recent.open")}
+                    <Link className="text-sm underline underline-offset-4" to="/app/memories">
+                      {t('product.overview.recent.open')}
                     </Link>
                   </Section>
                 </div>
@@ -241,8 +204,8 @@ export default function Page() {
           isEmpty={(d) => d.items.length === 0}
           empty={
             <EmptyState
-              title={t("product.overview.noActivityTitle")}
-              description={t("product.overview.noActivityBody")}
+              title={t('product.overview.noActivityTitle')}
+              description={t('product.overview.noActivityBody')}
             />
           }
         >
@@ -258,21 +221,21 @@ export default function Page() {
               .map(([day, v]) => ({
                 key: day,
                 label: formatDate(locale, `${day}T00:00:00Z`, {
-                  month: "short",
-                  day: "numeric",
-                  timeZone: "UTC",
+                  month: 'short',
+                  day: 'numeric',
+                  timeZone: 'UTC',
                 }),
                 value: v,
               }));
             return (
               <ChartPanel
                 id="ov-activity"
-                title={t("product.overview.activityChart.title")}
-                description={t("product.overview.activityChart.description", {
+                title={t('product.overview.activityChart.title')}
+                description={t('product.overview.activityChart.description', {
                   count: data.items.length,
                 })}
-                seriesLabel={t("product.overview.activityChart.series")}
-                categoryLabel={t("product.overview.activityChart.category")}
+                seriesLabel={t('product.overview.activityChart.series')}
+                categoryLabel={t('product.overview.activityChart.category')}
                 data={days}
                 formatValue={n}
               />

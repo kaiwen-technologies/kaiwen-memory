@@ -3,15 +3,8 @@ import {
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
-} from "@kaiwen-technologies/ui";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  LabelList,
-  XAxis,
-  YAxis,
-} from "recharts";
+} from '@kaiwen-technologies/ui';
+import { Bar, BarChart, CartesianGrid, LabelList, XAxis, YAxis } from 'recharts';
 
 export interface ChartDatum {
   key: string;
@@ -42,7 +35,7 @@ export default function BarChartView({
   describedBy,
 }: BarChartViewProps) {
   const config = {
-    value: { label: seriesLabel, color: "var(--primary)" },
+    value: { label: seriesLabel, color: 'var(--primary)' },
   } satisfies ChartConfig;
   return (
     <ChartContainer
@@ -56,7 +49,7 @@ export default function BarChartView({
       <BarChart
         accessibilityLayer
         data={data}
-        layout={vertical ? "vertical" : "horizontal"}
+        layout={vertical ? 'vertical' : 'horizontal'}
         margin={{ left: 4, right: 28, top: 20 }}
       >
         <CartesianGrid horizontal={!vertical} vertical={vertical} />
@@ -84,19 +77,11 @@ export default function BarChartView({
             <YAxis hide />
           </>
         )}
-        <ChartTooltip
-          cursor={false}
-          content={<ChartTooltipContent hideIndicator />}
-        />
-        <Bar
-          dataKey="value"
-          name={seriesLabel}
-          fill="var(--color-value)"
-          radius={4}
-        >
+        <ChartTooltip cursor={false} content={<ChartTooltipContent hideIndicator />} />
+        <Bar dataKey="value" name={seriesLabel} fill="var(--color-value)" radius={4}>
           <LabelList
             dataKey="value"
-            position={vertical ? "right" : "top"}
+            position={vertical ? 'right' : 'top'}
             className="fill-foreground"
             fontSize={12}
           />

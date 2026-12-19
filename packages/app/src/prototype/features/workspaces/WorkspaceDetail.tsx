@@ -1,4 +1,4 @@
-import type { Memory } from "@kaiwen-technologies/api-client";
+import type { Memory } from '@kaiwen-technologies/api-client';
 import {
   formatDate,
   formatNumber,
@@ -6,7 +6,7 @@ import {
   useTranslation,
   type Locale,
   type ParseKeys,
-} from "@kaiwen-technologies/i18n";
+} from '@kaiwen-technologies/i18n';
 import {
   Alert,
   AlertDescription,
@@ -26,54 +26,43 @@ import {
   TableHeader,
   TableRow,
   toast,
-} from "@kaiwen-technologies/ui";
-import { ArrowLeftIcon, PencilIcon } from "lucide-react";
-import * as React from "react";
-import { Link } from "react-router";
-import { useLocale } from "../../../state/appearance";
-import type { ProtoAgent } from "../../data";
-import { buildPath } from "../../routes";
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from "../../shell";
+} from '@kaiwen-technologies/ui';
+import { ArrowLeftIcon, PencilIcon } from 'lucide-react';
+import * as React from 'react';
+import { Link } from 'react-router';
+import { useLocale } from '../../../state/appearance';
+import type { ProtoAgent } from '../../data';
+import { buildPath } from '../../routes';
+import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
 import {
   mergeRows,
   type PrincipalsAnswer,
   type ProjectsAnswer,
   type WorkspaceRow,
   type WorkspacesAnswer,
-} from "./rows";
-import { isSimulatedId, useSimWorkspaces } from "./sim";
-import { WorkspaceDialog } from "./WorkspaceDialog";
+} from './rows';
+import { isSimulatedId, useSimWorkspaces } from './sim';
+import { WorkspaceDialog } from './WorkspaceDialog';
 
 const PAGE_LIMIT = 200;
 type MemoriesAnswer = { items: Memory[]; next_cursor: string | null };
 type AgentsAnswer = { items: ProtoAgent[] };
 
-function count(
-  items: readonly Memory[],
-  pick: (m: Memory) => string,
-): [string, number][] {
+function count(items: readonly Memory[], pick: (m: Memory) => string): [string, number][] {
   const map = new Map<string, number>();
   for (const m of items) map.set(pick(m), (map.get(pick(m)) ?? 0) + 1);
-  return [...map.entries()].sort(
-    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
-  );
+  return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
-function Counts({
-  workspaceId,
-  locale,
-}: {
-  workspaceId: string;
-  locale: Locale;
-}) {
+function Counts({ workspaceId, locale }: { workspaceId: string; locale: Locale }) {
   const { t } = useTranslation();
   const memories = useProtoQuery<MemoriesAnswer>({
-    operationId: "list_memories",
+    operationId: 'list_memories',
     path: { workspace_id: workspaceId },
     query: { limit: PAGE_LIMIT },
   });
   const projects = useProtoQuery<ProjectsAnswer>({
-    operationId: "list_projects",
+    operationId: 'list_projects',
     path: { workspace_id: workspaceId },
   });
   const n = (v: number) => formatNumber(locale, v);
@@ -81,24 +70,22 @@ function Counts({
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>{t("product.workspaces.detail.associations")}</h2>
+          <h2>{t('product.workspaces.detail.associations')}</h2>
         </CardTitle>
-        <CardDescription>
-          {t("product.workspaces.detail.associationsBody")}
-        </CardDescription>
+        <CardDescription>{t('product.workspaces.detail.associationsBody')}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <QueryBoundary query={memories} isEmpty={(d) => d.items.length === 0}>
           {(data) => {
             const projectName = (id: string) =>
               projects.data?.items.find((p) => p.id === id)?.name ?? id;
-            const byProject = count(data.items, (m) => m.project_id ?? "");
+            const byProject = count(data.items, (m) => m.project_id ?? '');
             return (
               <>
                 {data.next_cursor ? (
                   <Alert>
                     <AlertDescription>
-                      {t("product.workspaces.detail.truncated", {
+                      {t('product.workspaces.detail.truncated', {
                         count: PAGE_LIMIT,
                       })}
                     </AlertDescription>
@@ -107,13 +94,11 @@ function Counts({
                 <dl className="grid gap-4 text-sm sm:grid-cols-3">
                   <div>
                     <dt className="text-muted-foreground">
-                      {t("product.workspaces.detail.total")}
+                      {t('product.workspaces.detail.total')}
                     </dt>
-                    <dd className="text-lg font-semibold">
-                      {n(data.items.length)}
-                    </dd>
+                    <dd className="text-lg font-semibold">{n(data.items.length)}</dd>
                   </div>
-                  {(["active", "archived"] as const).map((s) => (
+                  {(['active', 'archived'] as const).map((s) => (
                     <div key={s}>
                       <dt className="text-muted-foreground">
                         {t(`product.shell.enums.status.${s}`)}
@@ -131,15 +116,13 @@ function Counts({
                   >
                     <Table>
                       <TableCaption id="ws-by-kind" className="sr-only">
-                        {t("product.workspaces.detail.byKind")}
+                        {t('product.workspaces.detail.byKind')}
                       </TableCaption>
                       <TableHeader>
                         <TableRow>
+                          <TableHead scope="col">{t('product.workspaces.detail.kind')}</TableHead>
                           <TableHead scope="col">
-                            {t("product.workspaces.detail.kind")}
-                          </TableHead>
-                          <TableHead scope="col">
-                            {t("product.workspaces.detail.memories")}
+                            {t('product.workspaces.detail.memories')}
                           </TableHead>
                         </TableRow>
                       </TableHeader>
@@ -147,10 +130,7 @@ function Counts({
                         {count(data.items, (m) => m.kind).map(([k, c]) => (
                           <TableRow key={k}>
                             <TableCell>
-                              {tKey(
-                                t,
-                                `product.shell.enums.kind.${k}` as ParseKeys,
-                              )}
+                              {tKey(t, `product.shell.enums.kind.${k}` as ParseKeys)}
                             </TableCell>
                             <TableCell>{n(c)}</TableCell>
                           </TableRow>
@@ -164,15 +144,15 @@ function Counts({
                   >
                     <Table>
                       <TableCaption id="ws-by-project" className="sr-only">
-                        {t("product.workspaces.detail.byProject")}
+                        {t('product.workspaces.detail.byProject')}
                       </TableCaption>
                       <TableHeader>
                         <TableRow>
                           <TableHead scope="col">
-                            {t("product.workspaces.detail.project")}
+                            {t('product.workspaces.detail.project')}
                           </TableHead>
                           <TableHead scope="col">
-                            {t("product.workspaces.detail.memories")}
+                            {t('product.workspaces.detail.memories')}
                           </TableHead>
                         </TableRow>
                       </TableHeader>
@@ -180,12 +160,12 @@ function Counts({
                         {byProject.map(([p, c]) => (
                           <TableRow key={p}>
                             <TableCell>
-                              {p === "" ? (
-                                t("product.workspaces.detail.noProject")
+                              {p === '' ? (
+                                t('product.workspaces.detail.noProject')
                               ) : (
                                 <Link
                                   className="underline-offset-4 hover:underline"
-                                  to={`${buildPath("/app/projects/:projectId", { projectId: p })}?workspace=${encodeURIComponent(workspaceId)}`}
+                                  to={`${buildPath('/app/projects/:projectId', { projectId: p })}?workspace=${encodeURIComponent(workspaceId)}`}
                                 >
                                   {projectName(p)}
                                 </Link>
@@ -198,11 +178,8 @@ function Counts({
                     </Table>
                   </section>
                 </div>
-                <Link
-                  className="text-sm underline underline-offset-4"
-                  to="/app/memories"
-                >
-                  {t("product.workspaces.detail.openMemories")}
+                <Link className="text-sm underline underline-offset-4" to="/app/memories">
+                  {t('product.workspaces.detail.openMemories')}
                 </Link>
               </>
             );
@@ -216,14 +193,14 @@ function Counts({
 function ProjectsCard({ workspaceId }: { workspaceId: string }) {
   const { t } = useTranslation();
   const projects = useProtoQuery<ProjectsAnswer>({
-    operationId: "list_projects",
+    operationId: 'list_projects',
     path: { workspace_id: workspaceId },
   });
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>{t("product.workspaces.detail.projects")}</h2>
+          <h2>{t('product.workspaces.detail.projects')}</h2>
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -234,7 +211,7 @@ function ProjectsCard({ workspaceId }: { workspaceId: string }) {
                 <li key={p.id}>
                   <Link
                     className="underline-offset-4 hover:underline"
-                    to={`${buildPath("/app/projects/:projectId", { projectId: p.id })}?workspace=${encodeURIComponent(workspaceId)}`}
+                    to={`${buildPath('/app/projects/:projectId', { projectId: p.id })}?workspace=${encodeURIComponent(workspaceId)}`}
                   >
                     {p.name}
                   </Link>
@@ -248,47 +225,35 @@ function ProjectsCard({ workspaceId }: { workspaceId: string }) {
   );
 }
 
-function Principals({
-  workspaceId,
-  createdBy,
-}: {
-  workspaceId: string;
-  createdBy: string | null;
-}) {
+function Principals({ workspaceId, createdBy }: { workspaceId: string; createdBy: string | null }) {
   const { t } = useTranslation();
   const principals = useProtoQuery<PrincipalsAnswer>({
-    operationId: "proto.list_principals",
+    operationId: 'proto.list_principals',
   });
   const agents = useProtoQuery<AgentsAnswer>({
-    operationId: "proto.list_agents",
+    operationId: 'proto.list_agents',
   });
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>{t("product.workspaces.detail.members")}</h2>
+          <h2>{t('product.workspaces.detail.members')}</h2>
         </CardTitle>
-        <CardDescription>
-          {t("product.workspaces.detail.membersBody")}
-        </CardDescription>
+        <CardDescription>{t('product.workspaces.detail.membersBody')}</CardDescription>
       </CardHeader>
       <CardContent>
         <QueryBoundary query={principals} isEmpty={(d) => d.items.length === 0}>
           {(data) => {
             const granted = new Set(
               (agents.data?.items ?? [])
-                .filter((a) =>
-                  a.grants.some((g) => g.workspaceId === workspaceId),
-                )
+                .filter((a) => a.grants.some((g) => g.workspaceId === workspaceId))
                 .map((a) => a.principalId),
             );
-            const shown = data.items.filter(
-              (p) => p.id === createdBy || granted.has(p.id),
-            );
+            const shown = data.items.filter((p) => p.id === createdBy || granted.has(p.id));
             if (shown.length === 0)
               return (
                 <p className="text-sm text-muted-foreground">
-                  {t("product.workspaces.detail.noMembers")}
+                  {t('product.workspaces.detail.noMembers')}
                 </p>
               );
             return (
@@ -297,14 +262,12 @@ function Principals({
                   <li key={p.id} className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{p.name}</span>
                     <Badge variant="outline">
-                      {p.kind === "agent"
-                        ? t("product.shell.enums.authorKind.agent")
-                        : t("product.shell.enums.authorKind.user")}
+                      {p.kind === 'agent'
+                        ? t('product.shell.enums.authorKind.agent')
+                        : t('product.shell.enums.authorKind.user')}
                     </Badge>
                     {p.id === createdBy ? (
-                      <Badge variant="secondary">
-                        {t("product.workspaces.detail.owner")}
-                      </Badge>
+                      <Badge variant="secondary">{t('product.workspaces.detail.owner')}</Badge>
                     ) : null}
                   </li>
                 ))}
@@ -323,10 +286,10 @@ export function WorkspaceDetail({ workspaceId: id }: { workspaceId: string }) {
   const { workspaceId: activeId, setWorkspaceId } = useDemo();
   const sim = useSimWorkspaces();
   const workspaces = useProtoQuery<WorkspacesAnswer>({
-    operationId: "list_workspaces",
+    operationId: 'list_workspaces',
   });
   const principals = useProtoQuery<PrincipalsAnswer>({
-    operationId: "proto.list_principals",
+    operationId: 'proto.list_principals',
   });
   const [editing, setEditing] = React.useState(false);
   const rows = React.useMemo(
@@ -336,9 +299,8 @@ export function WorkspaceDetail({ workspaceId: id }: { workspaceId: string }) {
   const row: WorkspaceRow | undefined = rows.find((r) => r.id === id);
   const creator =
     row?.createdBy == null
-      ? t("product.workspaces.simulatedCreator")
-      : (principals.data?.items.find((p) => p.id === row.createdBy)?.name ??
-        row.createdBy);
+      ? t('product.workspaces.simulatedCreator')
+      : (principals.data?.items.find((p) => p.id === row.createdBy)?.name ?? row.createdBy);
 
   return (
     <div className="flex flex-col" data-screen="workspaces">
@@ -351,29 +313,29 @@ export function WorkspaceDetail({ workspaceId: id }: { workspaceId: string }) {
               to="/app/workspaces"
             >
               <ArrowLeftIcon aria-hidden="true" className="size-4" />
-              {t("product.workspaces.backToList")}
+              {t('product.workspaces.backToList')}
             </Link>
             {row ? (
               <>
                 <Button variant="outline" onClick={() => setEditing(true)}>
                   <PencilIcon aria-hidden="true" />
-                  {t("product.workspaces.edit", { name: row.name })}
+                  {t('product.workspaces.edit', { name: row.name })}
                 </Button>
                 <Button
                   disabled={row.id === activeId || isSimulatedId(row.id)}
                   onClick={() => {
                     setWorkspaceId(row.id);
                     toast.add({
-                      title: t("product.workspaces.toast.activated", {
+                      title: t('product.workspaces.toast.activated', {
                         name: row.name,
                       }),
-                      description: t("product.workspaces.toast.activatedBody"),
+                      description: t('product.workspaces.toast.activatedBody'),
                     });
                   }}
                 >
                   {row.id === activeId
-                    ? t("product.workspaces.isActive")
-                    : t("product.workspaces.select", { name: row.name })}
+                    ? t('product.workspaces.isActive')
+                    : t('product.workspaces.select', { name: row.name })}
                 </Button>
               </>
             ) : null}
@@ -385,8 +347,8 @@ export function WorkspaceDetail({ workspaceId: id }: { workspaceId: string }) {
         isEmpty={() => !row}
         empty={
           <EmptyState
-            title={t("product.shell.states.notFoundTitle")}
-            description={t("product.shell.states.notFoundBody")}
+            title={t('product.shell.states.notFoundTitle')}
+            description={t('product.shell.states.notFoundBody')}
           />
         }
       >
@@ -399,58 +361,48 @@ export function WorkspaceDetail({ workspaceId: id }: { workspaceId: string }) {
                     <h2>{row.name}</h2>
                   </CardTitle>
                   <CardDescription>
-                    {row.simulated
-                      ? t("product.workspaces.detail.simulatedBody")
-                      : row.description}
+                    {row.simulated ? t('product.workspaces.detail.simulatedBody') : row.description}
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
                   <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                     <div>
-                      <dt className="text-muted-foreground">
-                        {t("product.workspaces.col.id")}
-                      </dt>
+                      <dt className="text-muted-foreground">{t('product.workspaces.col.id')}</dt>
                       <dd className="font-mono text-xs">{row.id}</dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground">
-                        {t("product.workspaces.col.created")}
+                        {t('product.workspaces.col.created')}
                       </dt>
                       <dd>
                         {formatDate(locale, row.createdAt, {
-                          dateStyle: "medium",
-                          timeZone: "UTC",
+                          dateStyle: 'medium',
+                          timeZone: 'UTC',
                         })}
                       </dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground">
-                        {t("product.workspaces.col.createdBy")}
+                        {t('product.workspaces.col.createdBy')}
                       </dt>
                       <dd>{creator}</dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground">
-                        {t("product.workspaces.detail.status")}
+                        {t('product.workspaces.detail.status')}
                       </dt>
                       <dd className="flex flex-wrap gap-1.5">
                         {row.id === activeId ? (
-                          <Badge>{t("product.workspaces.active")}</Badge>
+                          <Badge>{t('product.workspaces.active')}</Badge>
                         ) : null}
                         {row.simulated ? (
-                          <Badge variant="outline">
-                            {t("product.workspaces.simulatedBadge")}
-                          </Badge>
+                          <Badge variant="outline">{t('product.workspaces.simulatedBadge')}</Badge>
                         ) : null}
                         {row.edited ? (
-                          <Badge variant="outline">
-                            {t("product.workspaces.editedBadge")}
-                          </Badge>
+                          <Badge variant="outline">{t('product.workspaces.editedBadge')}</Badge>
                         ) : null}
-                        {row.id !== activeId &&
-                        !row.simulated &&
-                        !row.edited ? (
-                          <span>{t("product.workspaces.notActive")}</span>
+                        {row.id !== activeId && !row.simulated && !row.edited ? (
+                          <span>{t('product.workspaces.notActive')}</span>
                         ) : null}
                       </dd>
                     </div>
@@ -472,15 +424,13 @@ export function WorkspaceDetail({ workspaceId: id }: { workspaceId: string }) {
         mode="edit"
         open={editing}
         onOpenChange={setEditing}
-        {...(row
-          ? { initial: { name: row.name, description: row.description } }
-          : {})}
+        {...(row ? { initial: { name: row.name, description: row.description } } : {})}
         otherNames={rows.filter((r) => r.id !== id).map((r) => r.name)}
         onSubmit={(v) => {
           sim.edit(id, v);
           toast.add({
-            title: t("product.workspaces.toast.edited", { name: v.name }),
-            description: t("product.workspaces.toast.simulated"),
+            title: t('product.workspaces.toast.edited', { name: v.name }),
+            description: t('product.workspaces.toast.simulated'),
           });
         }}
       />

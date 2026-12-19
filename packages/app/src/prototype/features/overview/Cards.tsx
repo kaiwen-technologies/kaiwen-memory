@@ -1,8 +1,4 @@
-import type {
-  Health,
-  Memory,
-  StorageStatus,
-} from "@kaiwen-technologies/api-client";
+import type { Health, Memory, StorageStatus } from '@kaiwen-technologies/api-client';
 import {
   formatDate,
   formatNumber,
@@ -10,7 +6,7 @@ import {
   tKey,
   useTranslation,
   type ParseKeys,
-} from "@kaiwen-technologies/i18n";
+} from '@kaiwen-technologies/i18n';
 import {
   Card,
   CardContent,
@@ -18,10 +14,10 @@ import {
   CardHeader,
   CardTitle,
   StatusIndicator,
-} from "@kaiwen-technologies/ui";
-import * as React from "react";
-import { Link } from "react-router";
-import { useLocale } from "../../../state/appearance";
+} from '@kaiwen-technologies/ui';
+import * as React from 'react';
+import { Link } from 'react-router';
+import { useLocale } from '../../../state/appearance';
 import {
   DEMO_NOW,
   type CheckStatus,
@@ -29,9 +25,9 @@ import {
   type ProtoAgent,
   type ProtoCheck,
   type ProtoIndexSpace,
-} from "../../data";
-import { buildPath } from "../../routes";
-import { QueryBoundary, useDemo, useProtoQuery } from "../../shell";
+} from '../../data';
+import { buildPath } from '../../routes';
+import { QueryBoundary, useDemo, useProtoQuery } from '../../shell';
 
 type Items<T> = { items: T[] };
 type OperationRow = {
@@ -90,25 +86,20 @@ export function RecentChanges({ memories }: { memories: Memory[] }) {
   return (
     <ul className="flex flex-col gap-2">
       {memories.slice(0, 5).map((m) => (
-        <li
-          key={m.id}
-          className="flex flex-wrap items-center justify-between gap-2"
-        >
-          {m.title === "" && m.content === "" ? (
-            <span className="text-muted-foreground">
-              {t("product.overview.redactedTitle")}
-            </span>
+        <li key={m.id} className="flex flex-wrap items-center justify-between gap-2">
+          {m.title === '' && m.content === '' ? (
+            <span className="text-muted-foreground">{t('product.overview.redactedTitle')}</span>
           ) : (
             <Link
               className="underline-offset-4 hover:underline"
-              to={buildPath("/app/memories/:memoryId", { memoryId: m.id })}
+              to={buildPath('/app/memories/:memoryId', { memoryId: m.id })}
             >
               {m.title}
             </Link>
           )}
           <span className="text-xs text-muted-foreground">
             {tKey(t, `product.shell.enums.kind.${m.kind}` as ParseKeys)}
-            {" · "}
+            {' · '}
             {formatRelativeTime(locale, m.updated_at, DEMO_NOW)}
           </span>
         </li>
@@ -117,21 +108,17 @@ export function RecentChanges({ memories }: { memories: Memory[] }) {
   );
 }
 
-export function AgentActivity({
-  activity,
-}: {
-  activity: ProtoActivity[] | undefined;
-}) {
+export function AgentActivity({ activity }: { activity: ProtoActivity[] | undefined }) {
   const { t } = useTranslation();
   const { locale } = useLocale();
   const agents = useProtoQuery<Items<ProtoAgent>>({
-    operationId: "proto.list_agents",
+    operationId: 'proto.list_agents',
   });
   return (
     <Section
       id="ov-agents"
-      title={t("product.overview.agents.title")}
-      description={t("product.overview.agents.description")}
+      title={t('product.overview.agents.title')}
+      description={t('product.overview.agents.description')}
     >
       <QueryBoundary query={agents} isEmpty={(d) => d.items.length === 0}>
         {(data) => (
@@ -141,25 +128,20 @@ export function AgentActivity({
                 (e) => a.principalId !== null && e.actorId === a.principalId,
               ).length;
               return (
-                <li
-                  key={a.id}
-                  className="flex flex-wrap items-center justify-between gap-2"
-                >
+                <li key={a.id} className="flex flex-wrap items-center justify-between gap-2">
                   <Link
                     className="font-medium underline-offset-4 hover:underline"
-                    to={buildPath("/app/agents/:agentId", { agentId: a.id })}
+                    to={buildPath('/app/agents/:agentId', { agentId: a.id })}
                   >
                     {a.name}
                   </Link>
                   <span className="text-xs text-muted-foreground">
                     {t(`product.shell.enums.integration.${a.integration}`)}
-                    {" · "}
-                    {a.integration === "planned"
-                      ? t("product.overview.agents.noActivity")
-                      : t("product.overview.agents.events", { count: events })}
-                    {a.lastSeenAt
-                      ? ` · ${formatRelativeTime(locale, a.lastSeenAt, DEMO_NOW)}`
-                      : ""}
+                    {' · '}
+                    {a.integration === 'planned'
+                      ? t('product.overview.agents.noActivity')
+                      : t('product.overview.agents.events', { count: events })}
+                    {a.lastSeenAt ? ` · ${formatRelativeTime(locale, a.lastSeenAt, DEMO_NOW)}` : ''}
                   </span>
                 </li>
               );
@@ -175,50 +157,40 @@ export function StorageCard() {
   const { t } = useTranslation();
   const { locale } = useLocale();
   const { scenario } = useDemo();
-  const status = useProtoQuery<StorageStatus>({ operationId: "status" });
+  const status = useProtoQuery<StorageStatus>({ operationId: 'status' });
   const mb = (bytes: number) =>
     formatNumber(locale, bytes / 1_048_576, {
-      style: "unit",
-      unit: "megabyte",
+      style: 'unit',
+      unit: 'megabyte',
       maximumFractionDigits: 2,
     });
   return (
     <Section
       id="ov-storage"
-      title={t("product.overview.storage.title")}
-      description={t("product.overview.storage.description")}
+      title={t('product.overview.storage.title')}
+      description={t('product.overview.storage.description')}
     >
       <QueryBoundary query={status}>
         {(s) => (
           <dl className="grid grid-cols-2 gap-3">
+            <Stat label={t('product.overview.storage.database')} value={mb(s.database_bytes)} />
+            <Stat label={t('product.overview.storage.wal')} value={mb(s.wal_bytes)} />
             <Stat
-              label={t("product.overview.storage.database")}
-              value={mb(s.database_bytes)}
+              label={t('product.overview.storage.integrity')}
+              value={s.integrity === 'ok' ? t('product.overview.storage.integrityOk') : s.integrity}
             />
             <Stat
-              label={t("product.overview.storage.wal")}
-              value={mb(s.wal_bytes)}
-            />
-            <Stat
-              label={t("product.overview.storage.integrity")}
-              value={
-                s.integrity === "ok"
-                  ? t("product.overview.storage.integrityOk")
-                  : s.integrity
-              }
-            />
-            <Stat
-              label={t("product.overview.storage.schema")}
+              label={t('product.overview.storage.schema')}
               value={formatNumber(locale, s.schema_version)}
             />
-            {scenario === "restricted" ? null : (
+            {scenario === 'restricted' ? null : (
               <>
                 <Stat
-                  label={t("product.overview.storage.memories")}
+                  label={t('product.overview.storage.memories')}
                   value={formatNumber(locale, s.memories)}
                 />
                 <Stat
-                  label={t("product.overview.storage.commits")}
+                  label={t('product.overview.storage.commits')}
                   value={formatNumber(locale, s.commits)}
                 />
               </>
@@ -226,9 +198,9 @@ export function StorageCard() {
           </dl>
         )}
       </QueryBoundary>
-      {scenario === "restricted" ? (
+      {scenario === 'restricted' ? (
         <p className="text-xs text-muted-foreground">
-          {t("product.overview.storage.restrictedNote")}
+          {t('product.overview.storage.restrictedNote')}
         </p>
       ) : null}
     </Section>
@@ -238,35 +210,33 @@ export function StorageCard() {
 export function IndexingCard() {
   const { t } = useTranslation();
   const { locale } = useLocale();
-  const indexing = useProtoQuery<Indexing>({ operationId: "indexing_status" });
+  const indexing = useProtoQuery<Indexing>({ operationId: 'indexing_status' });
   const spaces = useProtoQuery<Items<ProtoIndexSpace>>({
-    operationId: "proto.list_index_spaces",
+    operationId: 'proto.list_index_spaces',
   });
   return (
     <Section
       id="ov-indexing"
-      title={t("product.overview.indexing.title")}
-      description={t("product.overview.indexing.description")}
+      title={t('product.overview.indexing.title')}
+      description={t('product.overview.indexing.description')}
     >
       <QueryBoundary query={indexing}>
         {(i) => (
           <dl className="grid grid-cols-2 gap-3">
             <Stat
-              label={t("product.overview.indexing.enabled")}
-              value={
-                i.enabled ? t("product.overview.yes") : t("product.overview.no")
-              }
+              label={t('product.overview.indexing.enabled')}
+              value={i.enabled ? t('product.overview.yes') : t('product.overview.no')}
             />
             <Stat
-              label={t("product.overview.indexing.pending")}
+              label={t('product.overview.indexing.pending')}
               value={formatNumber(locale, i.pending)}
             />
             <Stat
-              label={t("product.overview.indexing.failed")}
+              label={t('product.overview.indexing.failed')}
               value={formatNumber(locale, i.failed)}
             />
             <Stat
-              label={t("product.overview.indexing.stored")}
+              label={t('product.overview.indexing.stored')}
               value={formatNumber(locale, i.stored)}
             />
           </dl>
@@ -276,21 +246,14 @@ export function IndexingCard() {
         {(data) => (
           <ul className="flex flex-col gap-2">
             {data.items.map((s) => (
-              <li
-                key={s.id}
-                className="flex flex-wrap items-center justify-between gap-2"
-              >
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
                 <span>{s.model}</span>
                 <span className="text-xs text-muted-foreground">
                   {t(`product.overview.indexing.state.${s.state}`)}
-                  {" · "}
-                  {formatNumber(
-                    locale,
-                    s.expected === 0 ? 0 : s.indexed / s.expected,
-                    {
-                      style: "percent",
-                    },
-                  )}
+                  {' · '}
+                  {formatNumber(locale, s.expected === 0 ? 0 : s.indexed / s.expected, {
+                    style: 'percent',
+                  })}
                 </span>
               </li>
             ))}
@@ -306,14 +269,14 @@ export function OperationsCard() {
   const { locale } = useLocale();
   const { workspaceId } = useDemo();
   const ops = useProtoQuery<Items<OperationRow>>({
-    operationId: "proto.list_operations",
+    operationId: 'proto.list_operations',
     path: { workspace_id: workspaceId },
   });
   return (
     <Section
       id="ov-ops"
-      title={t("product.overview.operations.title")}
-      description={t("product.overview.operations.description")}
+      title={t('product.overview.operations.title')}
+      description={t('product.overview.operations.description')}
     >
       <QueryBoundary query={ops} isEmpty={(d) => d.items.length === 0}>
         {(data) => (
@@ -326,62 +289,56 @@ export function OperationsCard() {
                 <span className="font-mono text-xs">{o.operation_id}</span>
                 <span className="text-xs text-muted-foreground">
                   {o.state
-                    ? tKey(
-                        t,
-                        `product.shell.enums.operationState.${o.state}` as ParseKeys,
-                      )
-                    : t("product.overview.operations.unrecorded")}
+                    ? tKey(t, `product.shell.enums.operationState.${o.state}` as ParseKeys)
+                    : t('product.overview.operations.unrecorded')}
                   {o.committed_at
-                    ? ` · ${formatDate(locale, o.committed_at, { dateStyle: "medium", timeZone: "UTC" })}`
-                    : ""}
+                    ? ` · ${formatDate(locale, o.committed_at, { dateStyle: 'medium', timeZone: 'UTC' })}`
+                    : ''}
                 </span>
               </li>
             ))}
           </ul>
         )}
       </QueryBoundary>
-      <Link
-        className="text-sm underline underline-offset-4"
-        to="/app/operations"
-      >
-        {t("product.overview.operations.open")}
+      <Link className="text-sm underline underline-offset-4" to="/app/operations">
+        {t('product.overview.operations.open')}
       </Link>
     </Section>
   );
 }
 
 const CHECK_TONE = {
-  ok: "success",
-  warning: "warning",
-  failed: "danger",
-  unknown: "neutral",
+  ok: 'success',
+  warning: 'warning',
+  failed: 'danger',
+  unknown: 'neutral',
 } as const;
 
 export function SystemCard() {
   const { t } = useTranslation();
-  const health = useProtoQuery<Health>({ operationId: "health" });
+  const health = useProtoQuery<Health>({ operationId: 'health' });
   const checks = useProtoQuery<Items<ProtoCheck>>({
-    operationId: "proto.list_checks",
+    operationId: 'proto.list_checks',
   });
   return (
     <Section
       id="ov-system"
-      title={t("product.overview.system.title")}
-      description={t("product.overview.system.description")}
+      title={t('product.overview.system.title')}
+      description={t('product.overview.system.description')}
     >
       <QueryBoundary query={health}>
         {(h) => (
           <div className="flex flex-wrap items-center gap-2">
             <StatusIndicator
-              status={h.status === "ok" ? "success" : "warning"}
+              status={h.status === 'ok' ? 'success' : 'warning'}
               label={
-                h.status === "ok"
-                  ? t("product.overview.system.healthy")
-                  : t("product.overview.system.degraded")
+                h.status === 'ok'
+                  ? t('product.overview.system.healthy')
+                  : t('product.overview.system.degraded')
               }
             />
             <span className="text-xs text-muted-foreground">
-              {t("product.overview.system.versions", {
+              {t('product.overview.system.versions', {
                 api: h.api_version,
                 schema: h.schema_version,
               })}
@@ -391,12 +348,9 @@ export function SystemCard() {
       </QueryBoundary>
       <QueryBoundary query={checks} isEmpty={(d) => d.items.length === 0}>
         {(data) => {
-          const order: CheckStatus[] = ["ok", "warning", "failed", "unknown"];
+          const order: CheckStatus[] = ['ok', 'warning', 'failed', 'unknown'];
           return (
-            <ul
-              className="flex flex-wrap gap-2"
-              aria-label={t("product.overview.system.checks")}
-            >
+            <ul className="flex flex-wrap gap-2" aria-label={t('product.overview.system.checks')}>
               {order.map((s) => {
                 const n = data.items.filter((c) => c.status === s).length;
                 return n === 0 ? null : (
@@ -412,9 +366,7 @@ export function SystemCard() {
           );
         }}
       </QueryBoundary>
-      <p className="text-xs text-muted-foreground">
-        {t("product.overview.system.demoNote")}
-      </p>
+      <p className="text-xs text-muted-foreground">{t('product.overview.system.demoNote')}</p>
     </Section>
   );
 }

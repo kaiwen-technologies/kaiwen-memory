@@ -1,9 +1,5 @@
-import type {
-  Principal,
-  Project,
-  Workspace,
-} from "@kaiwen-technologies/api-client";
-import type { SimApi } from "./sim";
+import type { Principal, Project, Workspace } from '@kaiwen-technologies/api-client';
+import type { SimApi } from './sim';
 
 export type WorkspacesAnswer = { items: Workspace[] };
 export type ProjectsAnswer = { items: Project[] };
@@ -21,16 +17,13 @@ export interface WorkspaceRow {
 }
 
 /** Demo workspaces (with any simulated edit applied) followed by the simulated, session-only ones. */
-export function mergeRows(
-  items: readonly Workspace[],
-  sim: SimApi,
-): WorkspaceRow[] {
+export function mergeRows(items: readonly Workspace[], sim: SimApi): WorkspaceRow[] {
   const real = items.map<WorkspaceRow>((w) => {
     const e = sim.edits[w.id];
     return {
       id: w.id,
       name: e?.name ?? w.name,
-      description: e?.description ?? "",
+      description: e?.description ?? '',
       createdAt: w.created_at,
       createdBy: w.created_by,
       simulated: false,
