@@ -132,7 +132,11 @@ function PermissionsTab() {
                       return (
                         <TableRow key={pr.id}>
                           <TableCell className="font-medium">{pr.name}</TableCell>
-                          <TableCell>{t(`product.shell.enums.authorKind.${pr.kind}`)}</TableCell>
+                          <TableCell>
+                            {pr.kind === 'agent'
+                              ? t('product.shell.enums.authorKind.agent')
+                              : t('product.shell.enums.authorKind.user')}
+                          </TableCell>
                           <TableCell className="whitespace-normal">
                             {pr.kind === 'agent' ? (
                               agent && agent.grants.length > 0 ? (
