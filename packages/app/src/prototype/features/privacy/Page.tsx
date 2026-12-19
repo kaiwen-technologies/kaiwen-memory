@@ -1,5 +1,10 @@
 import type { Consent, Principal, Workspace } from '@kaiwen-technologies/api-client';
-import { formatDateTime, useTranslation, type Locale } from '@kaiwen-technologies/i18n';
+import {
+  formatDateTime,
+  useTranslation,
+  type Locale,
+  type TFunction,
+} from '@kaiwen-technologies/i18n';
 import {
   Button,
   Table,
@@ -77,10 +82,7 @@ function AccessTab() {
   );
 }
 
-function rightsText(
-  t: ReturnType<typeof useTranslation>['t'],
-  g: { read: boolean; write: boolean; capture: boolean },
-): string {
+function rightsText(t: TFunction, g: { read: boolean; write: boolean; capture: boolean }): string {
   const parts = [
     ...(g.read ? [t('product.privacy.permissions.read')] : []),
     ...(g.write ? [t('product.privacy.permissions.write')] : []),
