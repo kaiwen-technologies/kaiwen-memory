@@ -15,9 +15,13 @@ describe('impact screen', () => {
     await open();
     expect(screen.getByRole('heading', { level: 1, name: 'Impact analysis' })).toBeInTheDocument();
     expect(screen.getByText('Incomplete analysis')).toBeInTheDocument();
-    expect(screen.getByText(/Only depends_on and derived_from relations are followed/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Only depends_on and derived_from relations are followed/),
+    ).toBeInTheDocument();
     expect(screen.getByText('A partial analysis, never a guarantee')).toBeInTheDocument();
-    expect(screen.getByRole('table', { name: 'Relations of the selected memory' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('table', { name: 'Relations of the selected memory' }),
+    ).toBeInTheDocument();
     const dependents = screen.getByRole('table', { name: /Memories that would need review/ });
     expect(within(dependents).getAllByRole('row').length).toBeGreaterThan(1);
   });
@@ -28,7 +32,9 @@ describe('impact screen', () => {
     const buttons = await screen.findAllByRole('button', { name: /^Show evidence / });
     await user.click(buttons[0]!);
     expect(buttons[0]).toHaveAttribute('aria-pressed', 'true');
-    const detail = screen.getByRole('heading', { level: 3, name: 'Selected evidence' }).closest('[data-slot="card"]') as HTMLElement;
+    const detail = screen
+      .getByRole('heading', { level: 3, name: 'Selected evidence' })
+      .closest('[data-slot="card"]') as HTMLElement;
     expect(within(detail).getByText('Memory revision')).toBeInTheDocument();
   });
 
@@ -52,7 +58,9 @@ describe('impact screen', () => {
     await user.selectOptions(select, Array.from(select.options).at(-1)!.value);
     await screen.findByRole('heading', { level: 2, name: 'Summary' });
     await waitFor(() =>
-      expect(screen.getByText(/does not prove that nothing depends on this memory/)).toBeInTheDocument(),
+      expect(
+        screen.getByText(/does not prove that nothing depends on this memory/),
+      ).toBeInTheDocument(),
     );
   });
 
@@ -70,7 +78,9 @@ describe('impact screen', () => {
 
   it('renders the title in Turkish', async () => {
     renderPrototype({ path: '/app/impact', adapterOptions: { systemLocale: 'tr' } });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Etki analizi' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Etki analizi' }),
+    ).toBeInTheDocument();
   });
 
   it('has no axe violations', async () => {

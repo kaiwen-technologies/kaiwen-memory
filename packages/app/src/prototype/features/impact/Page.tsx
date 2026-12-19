@@ -162,7 +162,8 @@ function Dependents({ report, byId }: { report: ImpactReport; byId: Map<string, 
     byId.has(n.memory_id),
   );
   const change = new Map(report.proposed_validity_changes.map((c) => [c.memory_id, c.to] as const));
-  const yesNo = (v: boolean) => (v ? t('product.impact.dependents.yes') : t('product.impact.dependents.no'));
+  const yesNo = (v: boolean) =>
+    v ? t('product.impact.dependents.yes') : t('product.impact.dependents.no');
   return (
     <section aria-labelledby="imp-dep-title" className="flex flex-col gap-2">
       <h2 id="imp-dep-title" className="text-lg font-semibold">
@@ -195,8 +196,12 @@ function Dependents({ report, byId }: { report: ImpactReport; byId: Map<string, 
                       ? t('product.impact.dependents.direct')
                       : t('product.impact.dependents.indirect', { depth: n.depth })}
                   </TableCell>
-                  <TableCell>{n.path.map((id) => nameOf(t, byId, id) ?? '…').join(' → ')}</TableCell>
-                  <TableCell>{tk(t, `product.shell.enums.validity.${n.current_validity}`)}</TableCell>
+                  <TableCell>
+                    {n.path.map((id) => nameOf(t, byId, id) ?? '…').join(' → ')}
+                  </TableCell>
+                  <TableCell>
+                    {tk(t, `product.shell.enums.validity.${n.current_validity}`)}
+                  </TableCell>
                   <TableCell>
                     {after ? tk(t, `product.shell.enums.validity.${after}`) : '–'}
                   </TableCell>
@@ -293,7 +298,9 @@ function EvidenceSection({ evidence }: { evidence: EvidenceRecord[] }) {
                       : t('product.impact.evidence.notChecked')}
                     )
                   </dd>
-                  <dt className="text-muted-foreground">{t('product.impact.evidence.reference')}</dt>
+                  <dt className="text-muted-foreground">
+                    {t('product.impact.evidence.reference')}
+                  </dt>
                   <dd className="break-words">{current.reference}</dd>
                   <dt className="text-muted-foreground">{t('product.impact.evidence.author')}</dt>
                   <dd>{current.author}</dd>
@@ -367,7 +374,9 @@ function Analysis({
                 <dt className="text-muted-foreground">{t('product.impact.summary.evidence')}</dt>
                 <dd>{report.evidence.length}</dd>
               </dl>
-              <p className="text-xs text-muted-foreground">{t('product.impact.summary.simulated')}</p>
+              <p className="text-xs text-muted-foreground">
+                {t('product.impact.summary.simulated')}
+              </p>
             </section>
             <Related memoryId={memoryId} relations={relations} byId={byId} />
             <Dependents report={report} byId={byId} />
