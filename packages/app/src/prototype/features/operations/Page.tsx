@@ -1,5 +1,11 @@
 import type { OperationStatus } from '@kaiwen-technologies/api-client';
-import { formatDateTime, tKey, useTranslation, type ParseKeys, type TFunction } from '@kaiwen-technologies/i18n';
+import {
+  formatDateTime,
+  tKey,
+  useTranslation,
+  type ParseKeys,
+  type TFunction,
+} from '@kaiwen-technologies/i18n';
 import {
   Accordion,
   AccordionContent,
@@ -27,14 +33,26 @@ import {
   type Status,
 } from '@kaiwen-technologies/ui';
 import * as React from 'react';
-import { PageHeader, QueryBoundary, asApiError, useDemo, useIdempotencyKey, useProtoMutation, useProtoQuery } from '../../shell';
+import {
+  PageHeader,
+  QueryBoundary,
+  asApiError,
+  useDemo,
+  useIdempotencyKey,
+  useProtoMutation,
+  useProtoQuery,
+} from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
 const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
 
 type Op = OperationStatus & { workspaceId: string };
 
-const TONE: Record<string, Status> = { confirmed: 'success', dispatched: 'info', unknown: 'warning' };
+const TONE: Record<string, Status> = {
+  confirmed: 'success',
+  dispatched: 'info',
+  unknown: 'warning',
+};
 
 function OpState({ state }: { state: string }) {
   const { t } = useTranslation();
@@ -141,9 +159,9 @@ function CheckStatus({ op }: { op: Op }) {
 function Detail({ op }: { op: Op }) {
   const { t } = useTranslation();
   const { locale } = useLocale();
-  const yesNo = (v: boolean) => (v ? t('product.operations.detail.yes') : t('product.operations.detail.no'));
-  const changed =
-    op.generation && op.current_generation && op.generation !== op.current_generation;
+  const yesNo = (v: boolean) =>
+    v ? t('product.operations.detail.yes') : t('product.operations.detail.no');
+  const changed = op.generation && op.current_generation && op.generation !== op.current_generation;
   return (
     <Card className="min-w-0">
       <CardHeader>
@@ -321,7 +339,9 @@ export default function Page() {
       <QueryBoundary
         query={query}
         isEmpty={(d) => d.items.length === 0}
-        empty={<p className="text-sm text-muted-foreground">{t('product.operations.list.empty')}</p>}
+        empty={
+          <p className="text-sm text-muted-foreground">{t('product.operations.list.empty')}</p>
+        }
       >
         {(d) => <Body key={demo.workspaceId} ops={d.items} />}
       </QueryBoundary>

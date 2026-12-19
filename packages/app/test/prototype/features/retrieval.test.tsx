@@ -6,7 +6,11 @@ import { renderPrototype } from '../helpers';
 
 async function open(path = '/app/retrieval') {
   const view = renderPrototype({ path });
-  await screen.findByRole('table', { name: 'Retrieval capabilities and their status' }, { timeout: 8000 });
+  await screen.findByRole(
+    'table',
+    { name: 'Retrieval capabilities and their status' },
+    { timeout: 8000 },
+  );
   return view;
 }
 
@@ -25,7 +29,9 @@ describe('retrieval screen', () => {
 
   it('shows synthetic index spaces with progress', async () => {
     await open();
-    expect(await screen.findByRole('table', { name: 'Synthetic index spaces' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('table', { name: 'Synthetic index spaces' }),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole('progressbar').length).toBe(2);
     expect(screen.getByText('60 of 120 records indexed', { selector: 'span' })).toBeInTheDocument();
   });
@@ -34,7 +40,9 @@ describe('retrieval screen', () => {
     const user = userEvent.setup();
     await open();
     await user.click(screen.getByRole('button', { name: 'Explain this query' }));
-    expect(await screen.findByRole('table', { name: 'Lexical results for the sample query' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('table', { name: 'Lexical results for the sample query' }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Fusion of lexical and dense ranks: not run/)).toBeInTheDocument();
     expect(screen.getByText(/not a measured relevance or latency value/)).toBeInTheDocument();
   });
@@ -56,7 +64,9 @@ describe('retrieval screen', () => {
     const user = userEvent.setup();
     await open('/app/retrieval?scenario=redacted');
     await user.click(screen.getByRole('button', { name: 'Explain this query' }));
-    expect(await screen.findByRole('table', { name: 'Lexical results for the sample query' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('table', { name: 'Lexical results for the sample query' }),
+    ).toBeInTheDocument();
   });
 
   it('renders the title in Turkish', async () => {

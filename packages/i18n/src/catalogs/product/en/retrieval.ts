@@ -39,7 +39,8 @@ export const retrievalEn = {
     },
     graph: {
       name: 'Graph expansion',
-      summary: 'Would follow relations to widen results, bounded in depth and size. Opt-in and not implemented.',
+      summary:
+        'Would follow relations to widen results, bounded in depth and size. Opt-in and not implemented.',
       demo: 'Not available.',
     },
     statuses: {

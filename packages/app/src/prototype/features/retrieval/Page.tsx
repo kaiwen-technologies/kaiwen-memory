@@ -1,5 +1,11 @@
 import type { SearchHit } from '@kaiwen-technologies/api-client';
-import { formatNumber, tKey, useTranslation, type ParseKeys, type TFunction } from '@kaiwen-technologies/i18n';
+import {
+  formatNumber,
+  tKey,
+  useTranslation,
+  type ParseKeys,
+  type TFunction,
+} from '@kaiwen-technologies/i18n';
 import {
   Alert,
   AlertDescription,
@@ -25,14 +31,21 @@ import { useLocale } from '../../../state/appearance';
 
 const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
 
-const CAPABILITIES: { id: 'lexical' | 'prefix' | 'hybrid' | 'dense' | 'graph'; status: 'stable' | 'experimental' | 'planned' }[] = [
+const CAPABILITIES: {
+  id: 'lexical' | 'prefix' | 'hybrid' | 'dense' | 'graph';
+  status: 'stable' | 'experimental' | 'planned';
+}[] = [
   { id: 'lexical', status: 'stable' },
   { id: 'prefix', status: 'experimental' },
   { id: 'hybrid', status: 'planned' },
   { id: 'dense', status: 'planned' },
   { id: 'graph', status: 'planned' },
 ];
-const TONE: Record<string, Status> = { stable: 'success', experimental: 'warning', planned: 'neutral' };
+const TONE: Record<string, Status> = {
+  stable: 'success',
+  experimental: 'warning',
+  planned: 'neutral',
+};
 
 function Capabilities() {
   const { t } = useTranslation();
@@ -86,7 +99,9 @@ interface IndexingStatus {
 function Spaces() {
   const { t } = useTranslation();
   const { locale } = useLocale();
-  const spaces = useProtoQuery<{ items: ProtoIndexSpace[] }>({ operationId: 'proto.list_index_spaces' });
+  const spaces = useProtoQuery<{ items: ProtoIndexSpace[] }>({
+    operationId: 'proto.list_index_spaces',
+  });
   const status = useProtoQuery<IndexingStatus>({
     operationId: 'indexing_status',
     path: { workspace_id: useDemo().workspaceId },
@@ -100,7 +115,9 @@ function Spaces() {
       <QueryBoundary
         query={spaces}
         isEmpty={(d) => d.items.length === 0}
-        empty={<p className="text-sm text-muted-foreground">{t('product.retrieval.spaces.empty')}</p>}
+        empty={
+          <p className="text-sm text-muted-foreground">{t('product.retrieval.spaces.empty')}</p>
+        }
       >
         {(d) => (
           <Table>

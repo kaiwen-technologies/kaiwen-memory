@@ -56,9 +56,11 @@ export const operationsTr: DeepString<typeof operationsEn> = {
       why: 'Neden: istek istemciden çıktı ama onay yitirildi (örneğin zaman aşımı). Yazma işlenmiş olabilir de olmayabilir de. Bunu yalnızca hizmet bilir; tahmin asla güvenli değildir.',
       safeTitle: 'Güvenli olanlar',
       safe1: 'Bu işlemin durumunu denetleyin. Yalnızca okur.',
-      safe2: 'Durum bilinmez kalırsa aynı isteği aynı idempotency anahtarıyla yineleyin. Hizmet bunu en çok bir kez uygular.',
+      safe2:
+        'Durum bilinmez kalırsa aynı isteği aynı idempotency anahtarıyla yineleyin. Hizmet bunu en çok bir kez uygular.',
       unsafeTitle: 'Güvenli olmayanlar',
-      unsafe1: 'Değişikliği yeni bir idempotency anahtarıyla yeniden göndermek: iki kez uygulanabilir.',
+      unsafe1:
+        'Değişikliği yeni bir idempotency anahtarıyla yeniden göndermek: iki kez uygulanabilir.',
       unsafe2: 'Denetlemeden başarısız olduğunu ya da başarılı olduğunu varsaymak.',
       key: 'Özgün isteğin idempotency anahtarını onu gönderen istemci tutar. Bu ekran onu tutmaz; bu yüzden yalnızca durumu denetleyebilir.',
     },

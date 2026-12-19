@@ -36,7 +36,8 @@ export const operationsEn = {
     no: 'No',
     redactedTitle: 'Details redacted',
     redactedBody: 'The details of this operation were redacted. Only its state remains.',
-    generationChanged: 'The generation changed since this operation ran, so a retry could meet a different state.',
+    generationChanged:
+      'The generation changed since this operation ran, so a retry could meet a different state.',
   },
   explain: {
     confirmed: {
@@ -52,7 +53,8 @@ export const operationsEn = {
       why: 'Why: the request left the client, but the acknowledgement was lost (for example a timeout). The write may or may not have been committed. Only the daemon knows, and a guess is never safe.',
       safeTitle: 'What is safe',
       safe1: 'Check the status of this operation. It only reads.',
-      safe2: 'If the status stays unknown, repeat the same request with the same idempotency key. The daemon applies it at most once.',
+      safe2:
+        'If the status stays unknown, repeat the same request with the same idempotency key. The daemon applies it at most once.',
       unsafeTitle: 'What is not safe',
       unsafe1: 'Sending the change again with a new idempotency key: it could be applied twice.',
       unsafe2: 'Assuming it failed, or assuming it worked, without checking.',
@@ -68,8 +70,7 @@ export const operationsEn = {
       'No answer arrived, so the status check itself is unknown. It only reads state; you can safely check again.',
     errorForbidden:
       'You are not authorised to check or recover operations. Ask an owner; this screen offers no owner-only actions.',
-    errorConflict:
-      'The outcome of this operation is already known. Reload the list to see it.',
+    errorConflict: 'The outcome of this operation is already known. Reload the list to see it.',
     errorOther: 'The check failed ({{code}}). You can try again.',
     done: 'The status check finished.',
   },
