@@ -8,6 +8,7 @@ import {
   DemoStore,
   PROTOTYPE_OPERATION_IDS,
   PROTO_OPERATIONS,
+  REDACTED_COMMIT_MESSAGE,
   RESTRICTED_HIDDEN_PROJECT_ID,
   RESTRICTED_WORKSPACE_ID,
   WS,
@@ -510,6 +511,49 @@ describe('prototype adapter', () => {
         (normal.error.code === 'MEMORY_REDACTED' &&
           store.data.redactedMemoryIds.includes(redacted.id)),
     ).toBe(true);
+  });
+
+  it('redacted: no commit or activity answer carries the title of a redacted memory', async () => {
+    const store = new DemoStore();
+    // the prototype keeps every memory title in fixture commit messages ("update memory: <title>")
+    const touching = store.data.commits.filter((c) =>
+      c.changes.some((ch) => store.data.redactedMemoryIds.includes(ch.memory_id)),
+    );
+    expect(touching.length).toBeGreaterThan(0);
+    const titles = new Set<string>();
+    for (const c of touching) {
+      for (const ch of c.changes) {
+        const m = store.data.memories.find((x) => x.id === ch.memory_id);
+        if (m && store.data.redactedMemoryIds.includes(m.id)) {
+          const original = c.commit.message.replace(/^[^:]*:\s*/, '');
+          if (original) titles.add(original);
+        }
+      }
+    }
+    expect(titles.size).toBeGreaterThan(0);
+    for (const scenario of ['normal', 'redacted'] as const) {
+      const adapter = adapterFor(scenario, store);
+      const commits = await call(adapter, 'list_commits', { path: ws, query: { limit: 200 } });
+      const activity = await call(adapter, 'proto.list_activity', {
+        path: ws,
+        query: { limit: 200 },
+      });
+      expect(commits.ok && activity.ok).toBe(true);
+      const text = JSON.stringify([commits, activity]);
+      for (const title of titles) expect(text).not.toContain(title);
+      expect(text).toContain(REDACTED_COMMIT_MESSAGE);
+      const touchedId = touching[0]!.commit.commit_id;
+      const shown = await call(adapter, 'show_commit', {
+        path: { ...ws, commit_ref: touchedId },
+      });
+      const diffed = await call(adapter, 'diff_commit', {
+        path: { ...ws, commit_ref: touchedId },
+      });
+      for (const r of [shown, diffed]) {
+        const txt = JSON.stringify(r);
+        for (const title of titles) expect(txt).not.toContain(title);
+      }
+    }
   });
 
   it('loading: answers are delayed and a cancelled read ends as ABORTED', async () => {

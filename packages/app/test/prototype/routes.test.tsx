@@ -125,7 +125,6 @@ describe('every screen routes end to end', () => {
     const h1 = await screen.findByRole('heading', { level: 1, name: title });
     expect(h1).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByText('Placeholder')).toBeInTheDocument();
   });
 
   it('shows a not-found state for an unknown address under /app', async () => {

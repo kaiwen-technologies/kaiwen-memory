@@ -25,6 +25,9 @@ import { REDACTED_DIGEST, fail, notFound, ok, type DemoStore, type MemoryPatch }
  * - `PROTO_OPERATIONS`: ids prefixed `proto.`: concepts the API does not have (agent registry, branches, activity
  *   feed, diagnostics ...). They are inventions of the prototype and are NOT part of any contract.
  */
+/** Shown instead of a commit message that would name a redacted memory's title (prototype fixture text, English). */
+export const REDACTED_COMMIT_MESSAGE = 'Change to a redacted memory (details withheld)';
+
 export const CATALOGUE_OPERATIONS = [
   'health',
   'status',
@@ -200,6 +203,32 @@ export function createPrototypeAdapter(
   const hiddenCommit = (ids: string[], workspaceId: string): boolean =>
     ids.some((id) => hiddenMemoryId(workspaceId, id) && restricted);
 
+  /** A commit message names the memory title ("update memory: <title>"): for a redacted memory it is withheld. */
+  const touchesRedacted = (changes: readonly { memory_id: string }[]): boolean =>
+    changes.some((ch) => {
+      const m = store.data.memories.find((x) => x.id === ch.memory_id);
+      return m !== undefined && isRedacted(m);
+    });
+  const maskCommitMessage = <
+    T extends {
+      commit: { message: string };
+      changes: { memory_id: string; title?: string }[];
+    },
+  >(
+    cm: T,
+  ): T =>
+    touchesRedacted(cm.changes)
+      ? {
+          ...cm,
+          commit: { ...cm.commit, message: REDACTED_COMMIT_MESSAGE },
+          // a change to a redacted memory keeps its id and operation but loses the title, like the memory itself
+          changes: cm.changes.map((ch) => {
+            const m = store.data.memories.find((x) => x.id === ch.memory_id);
+            return m !== undefined && isRedacted(m) ? { ...ch, title: '' } : ch;
+          }),
+        }
+      : cm;
+
   const p = (c: OperationCall, name: string): string => c.path?.[name] ?? '';
   const q = (c: OperationCall) => c.query ?? {};
   const body = <T>(c: OperationCall): T => (c.body ?? {}) as T;
@@ -285,17 +314,17 @@ export function createPrototypeAdapter(
         { cursor: str(qq.cursor) ?? null, limit: num(qq.limit) ?? null },
         str(qq.memory_id),
       );
-      if (!r.ok || !restricted) return r;
-      return ok({
-        items: r.data.items.filter(
-          (x) =>
-            !hiddenCommit(
-              x.changes.map((ch) => ch.memory_id),
-              ws,
-            ),
-        ),
-        next_cursor: r.data.next_cursor,
-      });
+      if (!r.ok) return r;
+      const visible = restricted
+        ? r.data.items.filter(
+            (x) =>
+              !hiddenCommit(
+                x.changes.map((ch) => ch.memory_id),
+                ws,
+              ),
+          )
+        : r.data.items;
+      return ok({ items: visible.map(maskCommitMessage), next_cursor: r.data.next_cursor });
     },
     show_commit: (c) => {
       const r = store.showCommit(p(c, 'workspace_id'), p(c, 'commit_ref'));
@@ -307,7 +336,7 @@ export function createPrototypeAdapter(
         )
       )
         return notFound('The commit');
-      return r;
+      return r.ok ? ok(maskCommitMessage(r.data)) : r;
     },
     diff_commit: (c) => {
       const r = store.diffCommit(p(c, 'workspace_id'), p(c, 'commit_ref'));
@@ -322,6 +351,7 @@ export function createPrototypeAdapter(
       // a redacted memory's diff is withheld, not blanked
       return ok({
         ...r.data,
+        commit: maskCommitMessage(r.data.commit),
         memories: r.data.memories.filter((d) => {
           const m = store.data.memories.find((x) => x.id === d.memory_id);
           return !(m && isRedacted(m));
@@ -452,19 +482,28 @@ export function createPrototypeAdapter(
         cursor: str(qq.cursor) ?? null,
         limit: num(qq.limit) ?? null,
       });
-      if (!r.ok || !restricted) return r;
+      if (!r.ok) return r;
+      const commitOf = (a: { kind: string; subjectId: string }) =>
+        a.kind === 'commit'
+          ? store.data.commits.find((x) => x.commit.commit_id === a.subjectId)
+          : undefined;
       return ok({
-        items: r.data.items.filter((a) => {
-          if (a.kind !== 'commit') return true;
-          const cm = store.data.commits.find((x) => x.commit.commit_id === a.subjectId);
-          return (
-            !cm ||
-            !hiddenCommit(
-              cm.changes.map((ch) => ch.memory_id),
-              ws,
-            )
-          );
-        }),
+        items: r.data.items
+          .filter((a) => {
+            const cm = commitOf(a);
+            return (
+              !restricted ||
+              !cm ||
+              !hiddenCommit(
+                cm.changes.map((ch) => ch.memory_id),
+                ws,
+              )
+            );
+          })
+          .map((a) => {
+            const cm = commitOf(a);
+            return cm && touchesRedacted(cm.changes) ? { ...a, title: REDACTED_COMMIT_MESSAGE } : a;
+          }),
         next_cursor: r.data.next_cursor,
       });
     },

@@ -48,7 +48,7 @@ export function FormsSection() {
   const { t } = useTranslation();
   const [search, setSearch] = React.useState('');
   const [kindFilter, setKindFilter] = React.useState<string | null>(null);
-  const kinds = kindItems(t);
+  const kinds = useKindItems();
   const activeCount = (search ? 1 : 0) + (kindFilter ? 1 : 0);
   return (
     <Section id="forms" synthetic={false}>
@@ -131,7 +131,10 @@ export function FormsSection() {
   );
 }
 
-function kindItems(t: ReturnType<typeof useTranslation>['t']) {
+// A hook instead of a function taking `t`: a parameter typed with the full translation function made the compiler
+// instantiate the whole key union at every call site (TS2589 once the product catalogues were added).
+function useKindItems() {
+  const { t } = useTranslation();
   return [
     { value: 'fact', label: t('preview.forms.kindFact') },
     { value: 'decision', label: t('preview.forms.kindDecision') },
@@ -146,7 +149,7 @@ export function ValidationSection() {
   const [kind, setKind] = React.useState<string | null>(null);
   const [errors, setErrors] = React.useState<{ title?: string; kind?: string }>({});
   const titleRef = React.useRef<HTMLInputElement>(null);
-  const kinds = kindItems(t);
+  const kinds = useKindItems();
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
