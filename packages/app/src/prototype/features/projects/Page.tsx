@@ -1,6 +1,9 @@
-import { StubPage } from '../../shell';
+import { useParams } from "react-router";
+import { ProjectDetail } from "./ProjectDetail";
+import { ProjectList } from "./ProjectList";
 
-/** Placeholder: the projects feature replaces this file. Keep the default export. */
+/** `/app/projects` (list with a workspace filter) and `/app/projects/:projectId` (detail). */
 export default function Page() {
-  return <StubPage screen="projects" />;
+  const { projectId } = useParams();
+  return projectId ? <ProjectDetail projectId={projectId} /> : <ProjectList />;
 }
