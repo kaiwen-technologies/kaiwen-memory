@@ -1,3 +1,5 @@
+import type { DiscardReason } from '@kaiwen-technologies/api-client';
+import { useQueryClient } from '@tanstack/react-query';
 import { useInvalidation } from '../../state/invalidation-provider';
 import { PlatformProvider, usePlatform } from '../../state/platform';
 import * as React from 'react';
@@ -49,6 +51,7 @@ export function DemoProvider({
 }: DemoProviderProps) {
   const outer = usePlatform();
   const { controller } = useInvalidation();
+  const queryClient = useQueryClient();
   const [store] = React.useState(() => injected ?? new DemoStore());
   const [scenario, setScenarioState] = React.useState<ScenarioId>(
     () => initialScenario ?? DEFAULT_SCENARIO,
@@ -56,6 +59,10 @@ export function DemoProvider({
   const [generation, setGeneration] = React.useState(0);
   const [workspaceId, setWorkspaceState] = React.useState(DEFAULT_WORKSPACE_ID);
   const [projectId, setProjectId] = React.useState<string | null>(null);
+  // A reset or scenario change must discard the cached data AFTER the new adapter is in place: discarding right away
+  // lets the observers refetch through the previous adapter and cache its answer (a failure from `disconnected`, or
+  // unrestricted data from `normal`) under the fresh key. The reason is parked here and applied in an effect.
+  const pendingDiscard = React.useRef<DiscardReason | null>(null);
   const workspaceRef = React.useRef(workspaceId);
   React.useEffect(() => {
     workspaceRef.current = workspaceId;
@@ -84,10 +91,10 @@ export function DemoProvider({
       if (datasetFor(next) !== store.currentDataset) store.reset(datasetFor(next));
       setScenarioState(next);
       setGeneration((g) => g + 1);
-      // the visible content may change completely (authorization, redaction): discard everything
-      void controller.discard('authorization_changed');
+      // the visible content may change completely (authorization, redaction): discard everything (see the effect)
+      pendingDiscard.current = 'authorization_changed';
     },
-    [store, controller],
+    [store],
   );
 
   const resetDemo = React.useCallback(() => {
@@ -96,8 +103,21 @@ export function DemoProvider({
     setWorkspaceState(DEFAULT_WORKSPACE_ID);
     setProjectId(null);
     setGeneration((g) => g + 1);
-    void controller.discard('vault_replaced');
-  }, [store, controller]);
+    pendingDiscard.current = 'vault_replaced';
+  }, [store]);
+
+  React.useEffect(() => {
+    const reason = pendingDiscard.current;
+    if (reason === null) return;
+    pendingDiscard.current = null;
+    void (async () => {
+      await controller.discard(reason);
+      // `discard` only removes queries that hold data or are loading: a read that FAILED (for example every read of
+      // the `disconnected` scenario) holds nothing to discard and would stay failed under the new adapter, so the
+      // failed reads are reset here and the mounted ones refetch.
+      await queryClient.resetQueries({ predicate: (q) => q.state.status === 'error' });
+    })();
+  }, [generation, controller, queryClient]);
 
   const setWorkspaceId = React.useCallback(
     (id: string) => {

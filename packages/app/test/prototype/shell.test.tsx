@@ -149,6 +149,26 @@ describe('demo indicator and scenarios', () => {
     expect(claimsConnection(document.body.textContent ?? '')).toBe(false);
   });
 
+  it('leaving the disconnected scenario reloads the data without a manual retry', async () => {
+    const user = userEvent.setup();
+    await openShell({ path: '/app/memories' });
+    await waitFor(() => expect(screen.getAllByRole('row').length).toBeGreaterThan(5));
+    await choose(user, 'Demo scenario', 'Disconnected');
+    expect(await screen.findByText('The demo daemon is unreachable')).toBeInTheDocument();
+    await choose(user, 'Demo scenario', 'Normal');
+    // the cache is discarded only after the new adapter is installed, so nothing keeps the old failure
+    await waitFor(() => expect(screen.queryByText('The demo daemon is unreachable')).toBeNull());
+    await waitFor(() => expect(screen.getAllByRole('row').length).toBeGreaterThan(5));
+  });
+
+  it('data loaded in the normal scenario does not stay on screen after switching to restricted access', async () => {
+    const user = userEvent.setup();
+    await openShell({ path: '/app/memories' });
+    await screen.findByText('Reference: crash reports');
+    await choose(user, 'Demo scenario', 'Restricted access');
+    await waitFor(() => expect(screen.queryByText('Reference: crash reports')).toBeNull());
+  });
+
   it('the restricted scenario shows only the one workspace you may see', async () => {
     const user = userEvent.setup();
     await openShell();
