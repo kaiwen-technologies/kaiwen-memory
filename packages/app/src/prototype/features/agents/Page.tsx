@@ -1,6 +1,9 @@
-import { StubPage } from '../../shell';
+import { useParams } from 'react-router';
+import { AgentDetail } from './AgentDetail';
+import { AgentList } from './AgentList';
 
-/** Placeholder: the agents feature replaces this file. Keep the default export. */
+/** `/app/agents` (list with integration status) and `/app/agents/:agentId` (detail and connection guidance). */
 export default function Page() {
-  return <StubPage screen="agents" />;
+  const { agentId } = useParams();
+  return agentId ? <AgentDetail agentId={agentId} /> : <AgentList />;
 }
