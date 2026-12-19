@@ -93,14 +93,47 @@ Chosen in the header; kept in memory only. Switching to or from **empty** reload
 * Agent "connect" actions are simulated in memory: nothing edits any client configuration, hook or file.
 * Raw memory text is rendered as text and never interpreted as instructions.
 
+## Screen status (2026-12-20)
+
+Every screen below is `INTERACTIVE_PROTOTYPE_READY`: it renders from the shared fixtures through the prototype adapter, shows loading, empty, error, restricted and disconnected states, is English and Turkish, and has feature tests with axe. "Real browser" means checked by hand in a visible browser pane (light and dark, English; Turkish and 375 px / 768 px on representative screens).
+
+| Screen | Route | Work package | Notes |
+|---|---|---|---|
+| Welcome tour | `/app/welcome` | WP-06I | 7 steps; language and theme use the real appearance state; picking the demo workspace switches the shell workspace |
+| Overview | `/app` | WP-06I | counts, recent changes, charts with a table alternative; every number labelled synthetic |
+| Search | `/app/search` | WP-06I | lexical only; relative synthetic score; cancel |
+| Activity | `/app/activity` | WP-06I | filterable feed; filter applies to the loaded page |
+| Memories | `/app/memories(/:id)` | WP-06I | filters, cursor pages, detail panel or sheet, redaction notice |
+| Memory editor | `/app/memories/:id/edit`, `/new` | WP-06I | safe text preview, required reason, review dialog with diff, expected revision + idempotency key, revision-conflict screen that keeps the draft, unsaved-changes guard |
+| Workspaces, Projects | `/app/workspaces`, `/app/projects` | WP-06I | read plus simulated create/edit; unsupported actions listed |
+| Agents | `/app/agents(/:id)` | WP-06I | no integration is runtime-verified; connect switch is simulated; CLI guidance is text only |
+| Settings, Privacy, Backup, Diagnostics | `/app/settings` etc. | WP-06I | only theme and language persist; consent changes and backup/restore are not offered; remote version shown as not available |
+| History | `/app/history(/:id)` | WP-06I | field and line diff; revert is a preview |
+| Knowledge graph | `/app/graph` | WP-06J | hand-written SVG, at most 24 nodes and 48 relations, keyboard selection, table alternative |
+| Branches, Conflicts | `/app/branches`, `/app/conflicts` | WP-06J | experimental; merge disabled, resolution simulated; redacted conflicts show nothing |
+| Impact and evidence | `/app/impact` | WP-06J | `depends_on` and `derived_from` only, always marked incomplete |
+| Context | `/app/context` | WP-06J | synthetic compiler; budget is an estimate, not measured tokens |
+| Sessions | `/app/sessions(/:id)` | WP-06J | merged timeline is invented demo data |
+| Operations and recovery | `/app/operations` | WP-06J | UnknownOutcome explained; status check only, never an automatic replay |
+| Retrieval | `/app/retrieval` | WP-06J | capability table; states that no benchmark runs |
+
+Branches: `feat/wp06i-product-prototype` holds the foundation and the WP-06I screens; `feat/wp06j-advanced-prototype` adds the WP-06J screens and is the complete prototype.
+
+## Findings of the overnight verification (2026-12-20)
+
+* **Scenario switch left stale or failed reads.** Found in the real browser: after "Disconnected" the screens stayed unreachable until "Try again" was pressed. Two causes, both fixed in the prototype shell (`shell/DemoContext.tsx`, regression tests in `shell.test.tsx`): the cache was discarded before the new adapter was installed, and `discard` in `@kaiwen-technologies/api-client` only removes queries that hold data or are loading, so a failed read is never discarded. The api-client behaviour is accepted candidate code (#75) and was not changed; whether a discard should also reset failed reads is an open question for the application shell (WP-06K/L).
+* **Commit messages leaked redacted titles.** A fixture commit message names the memory title, so a redacted memory's title reappeared in commit and activity answers. They are now withheld (regression test). A real daemon must make the same guarantee for commit messages: this is a contract question to confirm before real connectivity.
+* **Mobile header is heavy.** At 375 px the toolbar (search, workspace, project, scenario, theme, language, reset) takes about a fifth of the first screen. A Founder layout decision.
+* **Tooling limit.** The browser pane did not paint while the window was out of view (0 frames per second), so exit animations of dialogs and sheets never finished in the automation. Closing was verified through the `data-open` and `data-closed` attributes and the jsdom tests.
+
 ## Limitations
 
 * Fixture text is English only; interface strings are English and Turkish.
 * Search is a toy lexical ranking, not the daemon's retrieval; context compilation is a simplified selection; impact follows `depends_on` and `derived_from` edges only.
-* Feature screens are placeholders in this foundation (`features/<id>/Page.tsx`).
+* All 22 screens are interactive prototypes on synthetic data (status table below). None talks to a daemon; every write is simulated in memory and lost on reload or "Reset demo".
 * The shell has no persistence of sidebar state, scenario or selection across reloads, by design.
 * No claim of performance, accessibility conformance beyond the automated axe tests, or runtime verification of any agent integration.
 
 ## Founder visual decisions still pending
 
-Brand identity; colour palette; typography; application shell and sidebar structure (this shell is the official shadcn Sidebar composition, a structural candidate only); navigation hierarchy; information density; memory editor layout; dashboard composition; responsive behaviour; Knowledge Graph presentation and library.
+Brand identity; colour palette; typography; application shell and sidebar structure (this shell is the official shadcn Sidebar composition, a structural candidate only); navigation hierarchy and terminology; information density; memory editor layout; dashboard composition and priorities; responsive behaviour (including the mobile header); Knowledge Graph interaction model and library.
