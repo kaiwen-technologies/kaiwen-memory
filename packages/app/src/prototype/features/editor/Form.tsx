@@ -56,6 +56,7 @@ import {
   isSemantic,
   validate,
   type Draft,
+  type Reload,
 } from './model';
 
 const KINDS = [
@@ -93,7 +94,7 @@ export interface MemoryFormProps {
   /** The memory being edited; null for a new one. */
   memory: Memory | null;
   /** Reads the memory again (used to learn the current revision after a conflict). */
-  reload?: () => Promise<Memory | undefined>;
+  reload?: Reload;
 }
 
 /** The editor: draft, safe preview, review of the changes, save with the expected revision, conflict resolution. */

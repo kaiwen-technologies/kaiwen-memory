@@ -80,3 +80,6 @@ export function fieldChanges(base: Draft, draft: Draft): FieldChange[] {
     after: f === 'importance' ? Number(draft[f]) : draft[f],
   }));
 }
+
+/** Reads the memory again; resolves to undefined when it cannot be read. */
+export type Reload = () => Promise<Memory | undefined>;
