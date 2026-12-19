@@ -1,6 +1,13 @@
-import { StubPage } from '../../shell';
+import { useParams } from "react-router";
+import { WorkspaceDetail } from "./WorkspaceDetail";
+import { WorkspaceList } from "./WorkspaceList";
 
-/** Placeholder: the workspaces feature replaces this file. Keep the default export. */
+/** `/app/workspaces` (list, search, simulated create and edit) and `/app/workspaces/:workspaceId` (detail). */
 export default function Page() {
-  return <StubPage screen="workspaces" />;
+  const { workspaceId } = useParams();
+  return workspaceId ? (
+    <WorkspaceDetail workspaceId={workspaceId} />
+  ) : (
+    <WorkspaceList />
+  );
 }
