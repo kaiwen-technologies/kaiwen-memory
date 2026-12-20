@@ -569,7 +569,10 @@ describe('prototype adapter', () => {
     expect(text).not.toContain(hiddenProject.name);
     for (const sess of hiddenSessions) expect(text).not.toContain(sess.id);
     const own = store.data.sessions.find(
-      (x) => x.project_id !== hiddenProject.id && x.workspace_id === ws.workspace_id,
+      (x) =>
+        x.project_id &&
+        x.project_id !== hiddenProject.id &&
+        store.data.projects.find((pr) => pr.id === x.project_id)?.workspace_id === ws.workspace_id,
     );
     if (own) {
       const events = await call(adapter, 'proto.list_session_events', {
