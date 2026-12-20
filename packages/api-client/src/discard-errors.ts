@@ -77,6 +77,8 @@ interface InFlight {
    * `key` is set for the trigger, whose observers are counted when the epoch bumps (it may still be in the cache).
    */
   readonly covered: Map<string, { workspaceId: string | undefined; key?: readonly unknown[] }>;
+  /** Full keys of the failed reads that triggered this discard: the only data-less failed reads it keeps. */
+  readonly keepKeys: (readonly unknown[])[];
 }
 
 /**
@@ -147,26 +149,29 @@ export function attachErrorDiscard(
     const running = inFlight.get(id);
     if (running && !running.bumped) {
       // identical report while its discard has not bumped yet: one event
-      if (trigger)
+      if (trigger) {
         running.covered.set(trigger.logical, {
           workspaceId: trigger.workspaceId,
           key: trigger.key,
         });
+        running.keepKeys.push(trigger.key);
+      }
       return;
     }
     const flight: InFlight = {
       bumped: false,
       scope: discardScope(reason, workspaceId),
       covered: new Map(),
+      keepKeys: trigger ? [trigger.key] : [],
     };
     if (trigger)
       flight.covered.set(trigger.logical, { workspaceId: trigger.workspaceId, key: trigger.key });
     inFlight.set(id, flight);
     // run after the cache has finished notifying about this error
     queueMicrotask(() => {
-      // class A: keeps data-less failed reads, see `DiscardTrigger`. The announcement is withdrawn when the call
+      // class A: keeps only the failed reads that triggered it, see `DiscardTrigger`. The announcement is withdrawn when the call
       // is over, so it can never turn a later application discard into a class A one.
-      const withdraw = controller.markErrorTriggered?.(reason, workspaceId);
+      const withdraw = controller.markErrorTriggered?.(reason, workspaceId, flight.keepKeys);
       void controller
         .discard(reason, workspaceId)
         .catch(() => undefined) // a failed discard must not become an unhandled rejection
