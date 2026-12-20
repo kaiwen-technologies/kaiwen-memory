@@ -449,3 +449,40 @@ describe('forward progress', () => {
     expect(y.adapter.calls.length).toBeLessThanOrEqual(1 + 3 * BOUND);
   });
 });
+
+describe('many observers and unmounted echoes', () => {
+  it('19: 300 mounted observers always failing the same way: bounded (no eviction restart)', async () => {
+    const { client, discard, probe } = setup();
+    const adapters = Array.from({ length: 300 }, () => scripted({ codes: ['UNAUTHENTICATED'] }));
+    render(
+      wrap(
+        client,
+        <>
+          {adapters.map((s, i) => (
+            <Reader key={i} adapter={s.adapter} id={`R${i}`} />
+          ))}
+        </>,
+      ),
+    );
+    await settle(() => probe(...adapters));
+    expect(discard.mock.calls.length).toBeLessThanOrEqual(BOUND);
+    for (const s of adapters) expect(s.adapter.calls.length).toBeLessThanOrEqual(BOUND);
+  });
+
+  it('20: an observer that unmounts before its echo leaves no stale entry: its remount is a new event', async () => {
+    const { client, discard, probe } = setup();
+    const x = scripted({ codes: ['UNAUTHENTICATED', 'MEMORY_REDACTED'], deferred: true });
+    const view = render(wrap(client, <Reader adapter={x.adapter} id="X" />));
+    await settle(() => probe(x));
+    await act(async () => x.release()); // fails: discard, X re-keyed, refetch pending
+    await settle(() => probe(x));
+    const before = discard.mock.calls.length;
+    view.unmount(); // the echo never arrives
+    const view2 = render(wrap(client, <Reader adapter={x.adapter} id="X" />));
+    await settle(() => probe(x));
+    await act(async () => x.releaseAll()); // answers with MEMORY_REDACTED: a genuinely new failure
+    await settle(() => probe(x));
+    expect(discard.mock.calls.length).toBeGreaterThan(before);
+    view2.unmount();
+  });
+});

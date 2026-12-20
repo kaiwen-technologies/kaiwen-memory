@@ -13,7 +13,6 @@ import {
   useOperationMutation,
   useOperationQuery,
 } from '../src';
-import { MAX_DISCARD_MEMO_ENTRIES } from '../src/discard-errors';
 
 const tick = (ms = 15) => new Promise((r) => setTimeout(r, ms));
 type Client = ReturnType<typeof createQueryClient>;
@@ -198,9 +197,9 @@ describe('memo bookkeeping', () => {
     expect(discard).toHaveBeenCalledTimes(2);
   });
 
-  it('is size-capped: the oldest entry is evicted, the newest is kept', async () => {
+  it('has no size cap that could restart a loop: the oldest of many observed queries still has its echo', async () => {
     const { client, discard } = setup();
-    const total = MAX_DISCARD_MEMO_ENTRIES + 10;
+    const total = 256 + 10;
     // one workspace per query: distinct events, so nothing is coalesced
     for (let i = 0; i < total; i++) {
       client.setQueryData(queryKeys.workspace(`ws${i}`).memory('q'), 'had data'); // each discard really bumps
@@ -209,10 +208,10 @@ describe('memo bookkeeping', () => {
     }
     await tick(50);
     expect(discard).toHaveBeenCalledTimes(total);
-    await failQuery(client, `ws${total - 1}`, 'q', 'MEMORY_REDACTED'); // newest: its pending echo is still there (and is consumed)
+    await failQuery(client, 'ws0', 'q', 'MEMORY_REDACTED'); // the oldest: its echo is still pending (consumed)
     await tick();
     expect(discard).toHaveBeenCalledTimes(total);
-    await failQuery(client, 'ws0', 'q', 'MEMORY_REDACTED'); // oldest: evicted, so it is a new event again
+    await failQuery(client, 'ws0', 'q', 'MEMORY_REDACTED'); // a second failure at that epoch is new
     await tick();
     expect(discard).toHaveBeenCalledTimes(total + 1);
   });

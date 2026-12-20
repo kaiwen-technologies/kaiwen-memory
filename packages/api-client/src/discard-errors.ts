@@ -53,9 +53,6 @@ function codeOf(error: unknown): string | undefined {
   return undefined;
 }
 
-/** Upper bound of the memo; the oldest entry is dropped first. */
-export const MAX_DISCARD_MEMO_ENTRIES = 256;
-
 /** True when a discard of scope `bumped` already discarded everything a discard of scope `mine` would. */
 const covers = (bumped: string | undefined, mine: string | undefined) =>
   bumped === undefined || bumped === mine;
@@ -108,7 +105,8 @@ interface InFlight {
  *   workspace's), and two reasons can no longer start overlapping discards that re-key each other.
  * - Pending memo entries advance with every bump this attacher causes, are cleared by any other bump (an
  *   application-level discard), are forgotten only when the current-epoch query succeeds or is removed (never for
- *   a removal by the running discard, nor for the garbage collection of a superseded key), and are size-capped.
+ *   a removal by the running discard, nor for the garbage collection of a superseded key), (one per observed query: there is no size cap, see `remember`),
+ *   and are dropped when the query loses its last observer.
  *   Nothing is suppressed over time.
  *
  * Returns the unsubscribe function.
@@ -124,13 +122,9 @@ export function attachErrorDiscard(
   const inFlight = new Map<string, InFlight>();
 
   const remember = (logical: string, entry: MemoEntry) => {
-    memo.delete(logical); // re-insert: the newest entries survive the cap
+    // No size cap: an evicted entry would turn its query's echo into a new event and restart a loop. Entries exist
+    // only for OBSERVED queries and are dropped when the query succeeds, is removed, or loses its last observer.
     memo.set(logical, entry);
-    while (memo.size > MAX_DISCARD_MEMO_ENTRIES) {
-      const oldest = memo.keys().next();
-      if (oldest.done) break;
-      memo.delete(oldest.value);
-    }
   };
 
   const isObserved = (key: readonly unknown[]) =>
@@ -251,6 +245,9 @@ export function attachErrorDiscard(
     if (event.type === 'updated') {
       if (event.action.type === 'error') onQueryError(event.action.error, event.query.queryKey);
       else if (event.action.type === 'success') forget(event.query.queryKey);
+    } else if (event.type === 'observerRemoved') {
+      // nobody waits for the echo any more: a later mount of the same key is a new event
+      if (event.query.getObserversCount() === 0) forget(event.query.queryKey);
     } else if (event.type === 'removed') {
       // a removal made by a discard is not an end of the query's life: its memo stays (and advances with the bump)
       if (!ownRemovals.delete(JSON.stringify(event.query.queryKey))) forget(event.query.queryKey);
