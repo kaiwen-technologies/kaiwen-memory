@@ -366,3 +366,91 @@ describe('idempotence and cancellation failure', () => {
     expect(epochStoreFor(client).snapshot('wsA')).not.toBe(before);
   });
 });
+
+function ReaderOf({ adapter, id }: { adapter: MockPlatformAdapter; id: string }) {
+  const q = useOperationQuery<{ title: string }>({
+    adapter,
+    queryKey: queryKeys.workspace('wsA').memory(id),
+    call: { operationId: 'get_memory' },
+  });
+  return (
+    <p>{q.isPending ? `${id}:pending` : q.isError ? `${id}:error:${q.error.code}` : `${id}:ok`}</p>
+  );
+}
+
+describe('class A removes everything except the failed read(s) that triggered it', () => {
+  const trigger = (client: Client, id = 'trigger') =>
+    client
+      .fetchQuery({
+        queryKey: queryKeys.workspace('wsA').memory(id),
+        queryFn: () => {
+          throw new ApiCallError({ code: 'UNAUTHENTICATED', message: 'denied', status: 401 });
+        },
+        retry: false,
+      })
+      .catch(() => undefined);
+
+  it('11: an unrelated data-less failed read (sensitive key and error metadata) is removed; the trigger stays', async () => {
+    const client = createQueryClient();
+    attachErrorDiscard(client, createInvalidationController(client));
+    const error = Object.assign(
+      new ApiCallError({ code: 'NOT_FOUND', message: 'SYNTHETIC-ERROR-SECRET', status: 404 }),
+      { detail: 'SYNTHETIC-ERROR-SECRET' },
+    );
+    await fail(
+      client,
+      [...queryKeys.workspace('wsA').all(), 'search', { q: 'SYNTHETIC-SECRET-WORD' }],
+      error,
+    );
+    expect(serialized(client)).toContain('SYNTHETIC-SECRET-WORD');
+    await trigger(client);
+    await waitFor(() => expect(keys(client)).toHaveLength(1));
+    expect(keys(client)[0]!.queryKey).toEqual(queryKeys.workspace('wsA').memory('trigger'));
+    expect(keys(client)[0]!.state.status).toBe('error');
+    expect(serialized(client)).not.toContain('SYNTHETIC-SECRET-WORD');
+    expect(serialized(client)).not.toContain('SYNTHETIC-ERROR-SECRET');
+  });
+
+  it('13: successful and data-holding reads other than the trigger are still removed', async () => {
+    const client = createQueryClient();
+    attachErrorDiscard(client, createInvalidationController(client));
+    client.setQueryData(queryKeys.workspace('wsA').memory('ok'), { v: 1 });
+    client.setQueryData(queryKeys.workspace('wsB').memory('ok'), { v: 2 });
+    const refresh = queryKeys.workspace('wsA').memory('refresh');
+    client.setQueryData(refresh, { v: 'previous' });
+    await fail(client, refresh);
+    await trigger(client);
+    await waitFor(() => expect(keys(client)).toHaveLength(1));
+    expect(keys(client)[0]!.queryKey).toEqual(queryKeys.workspace('wsA').memory('trigger'));
+  });
+
+  it('12: two mounted failing observers: bounded fetches and discards, no loop', async () => {
+    const client = createQueryClient();
+    const controller = createInvalidationController(client);
+    const discard = vi.spyOn(controller, 'discard');
+    attachErrorDiscard(client, controller);
+    const denied = {
+      ok: false,
+      status: 401,
+      error: { code: 'UNAUTHENTICATED', message: 'denied' },
+    };
+    const x = new MockPlatformAdapter({ handlers: { get_memory: () => denied as never } });
+    const y = new MockPlatformAdapter({
+      handlers: { get_memory: () => new Promise((r) => setTimeout(() => r(denied as never), 40)) },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <ReaderOf adapter={x} id="X" />
+        <ReaderOf adapter={y} id="Y" />
+      </QueryClientProvider>,
+    );
+    await screen.findByText('X:error:UNAUTHENTICATED');
+    await tick(400); // quiescence
+    const counts = [x.calls.length, y.calls.length, discard.mock.calls.length];
+    await tick(400);
+    expect([x.calls.length, y.calls.length, discard.mock.calls.length]).toEqual(counts);
+    // X's failure discards once (class A: X kept, Y removed, epoch bumped); both observers re-key and refetch
+    // once; both second failures are the automatic echo of that bump and are suppressed
+    expect(counts).toEqual([2, 2, 1]);
+  });
+});
