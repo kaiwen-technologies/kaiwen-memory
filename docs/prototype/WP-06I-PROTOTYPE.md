@@ -1,6 +1,6 @@
 # WP-06I product prototype (synthetic data)
 
-> **Status:** foundation implemented on a candidate branch (`feat/wp06i-product-prototype`), **not merged, not accepted** · screens are placeholders until the feature work lands · no visual decision is final.
+> **Status:** foundation implemented on a local branches (`feat/wp06i-product-prototype`, `feat/wp06j-advanced-prototype`), **not pushed, not merged, not accepted** · all 22 screens are interactive prototypes on synthetic data · no visual decision is final.
 
 ## Purpose
 
@@ -28,7 +28,7 @@ packages/app/src/prototype/
   routes.tsx            typed registry: id, path(s), nav group, titleKey, icon, capability, lazy Page
   shell/                AppShell, sidebar, breadcrumbs, header controls, PageHeader, QueryBoundary, hooks, guard
   data/                 fixtures (one dataset), DemoStore, scenarios, createPrototypeAdapter
-  features/<id>/Page.tsx   one folder per screen (placeholders now)
+  features/<id>/Page.tsx   one folder per screen (interactive prototype)
 packages/i18n/src/catalogs/product/{en,tr}/<feature>.ts   strings; combined by index.ts; entry `@kaiwen-technologies/i18n/product`
 ```
 
@@ -123,6 +123,8 @@ Branches: `feat/wp06i-product-prototype` holds the foundation and the WP-06I scr
 
 * **Scenario switch left stale or failed reads.** Found in the real browser: after "Disconnected" the screens stayed unreachable until "Try again" was pressed. Two causes, both fixed in the prototype shell (`shell/DemoContext.tsx`, regression tests in `shell.test.tsx`): the cache was discarded before the new adapter was installed, and `discard` in `@kaiwen-technologies/api-client` only removes queries that hold data or are loading, so a failed read is never discarded. The api-client behaviour is accepted candidate code (#75) and was not changed; whether a discard should also reset failed reads is an open question for the application shell (WP-06K/L).
 * **Commit messages leaked redacted titles.** A fixture commit message names the memory title, so a redacted memory's title reappeared in commit and activity answers. They are now withheld (regression test). A real daemon must make the same guarantee for commit messages: this is a contract question to confirm before real connectivity.
+* **Two redaction leaks found by the separate review and fixed (regression tests in `data.test.ts`).** The restricted scenario listed the hidden project's name and its session and checkpoint events in the activity feed (and `proto.list_session_events` had no visibility check); and the Memories text filter matched the content of redacted memories, which would let a user probe words of redacted text. Both answers are now filtered in the adapter.
+* **Known gaps left open (P3, prototype only):** the Overview counts and the by-kind chart still include redacted memories (kind and status are metadata the owner keeps); the context receipt list shows item counts and estimated tokens computed from redacted text; `list_memories` and `list_commits` filter hidden records after paging, so a page can be shorter than its limit and a cursor can hint that hidden records exist; the `impact`, `get_receipt`, `replay_context` and `list_receipts` handlers return unmasked text and rely on the screens to withhold it (no screen shows it); changing the demo scenario discards an unsaved editor draft without asking (the guard covers navigation only). A real daemon must enforce all of these server-side; the prototype only demonstrates the intended behaviour.
 * **Mobile header is heavy.** At 375 px the toolbar (search, workspace, project, scenario, theme, language, reset) takes about a fifth of the first screen. A Founder layout decision.
 * **Tooling limit.** The browser pane did not paint while the window was out of view (0 frames per second), so exit animations of dialogs and sheets never finished in the automation. Closing was verified through the `data-open` and `data-closed` attributes and the jsdom tests.
 
@@ -130,7 +132,7 @@ Branches: `feat/wp06i-product-prototype` holds the foundation and the WP-06I scr
 
 * Fixture text is English only; interface strings are English and Turkish.
 * Search is a toy lexical ranking, not the daemon's retrieval; context compilation is a simplified selection; impact follows `depends_on` and `derived_from` edges only.
-* All 22 screens are interactive prototypes on synthetic data (status table below). None talks to a daemon; every write is simulated in memory and lost on reload or "Reset demo".
+* All 22 screens are interactive prototypes on synthetic data (status table above). None talks to a daemon; every write is simulated in memory and lost on reload or "Reset demo".
 * The shell has no persistence of sidebar state, scenario or selection across reloads, by design.
 * No claim of performance, accessibility conformance beyond the automated axe tests, or runtime verification of any agent integration.
 

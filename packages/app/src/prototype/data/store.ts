@@ -207,6 +207,8 @@ export class DemoStore {
     workspaceId: string,
     filter: MemoryFilter = {},
     paging: { cursor?: string | null; limit?: number | null } = {},
+    /** Memories for which the text filter never matches (redacted ones: matching would reveal their content). */
+    textExclude?: (m: Memory) => boolean,
   ) {
     if (!this.hasWorkspace(workspaceId)) return notFound('The workspace');
     const text = filter.text?.trim().toLowerCase();
@@ -219,7 +221,7 @@ export class DemoStore {
           (filter.kind === undefined || m.kind === filter.kind) &&
           (filter.validity === undefined || m.validity === filter.validity) &&
           (filter.pinned === undefined || m.pinned === filter.pinned) &&
-          (!text || `${m.title} ${m.content}`.toLowerCase().includes(text)),
+          (!text || (!textExclude?.(m) && `${m.title} ${m.content}`.toLowerCase().includes(text))),
       )
       .sort((a, b) =>
         a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : a.id < b.id ? -1 : 1,

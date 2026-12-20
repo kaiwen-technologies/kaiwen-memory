@@ -556,6 +556,61 @@ describe('prototype adapter', () => {
     }
   });
 
+  it('restricted: the activity feed and the session events never name or reveal the hidden project', async () => {
+    const store = new DemoStore();
+    const hiddenProject = store.data.projects.find((x) => x.id === RESTRICTED_HIDDEN_PROJECT_ID)!;
+    const hiddenSessions = store.data.sessions.filter((x) => x.project_id === hiddenProject.id);
+    expect(hiddenSessions.length).toBeGreaterThan(0);
+    const adapter = adapterFor('restricted', store);
+    const ws = { workspace_id: hiddenProject.workspace_id };
+    const feed = await call(adapter, 'proto.list_activity', { path: ws, query: { limit: 200 } });
+    expect(feed.ok).toBe(true);
+    const text = JSON.stringify(feed);
+    expect(text).not.toContain(hiddenProject.name);
+    for (const sess of hiddenSessions) expect(text).not.toContain(sess.id);
+    const own = store.data.sessions.find(
+      (x) => x.project_id !== hiddenProject.id && x.workspace_id === ws.workspace_id,
+    );
+    if (own) {
+      const events = await call(adapter, 'proto.list_session_events', {
+        path: { ...ws, session_id: own.id },
+      });
+      expect(events.ok).toBe(true);
+    }
+    const hiddenEvents = await call(adapter, 'proto.list_session_events', {
+      path: { ...ws, session_id: hiddenSessions[0]!.id },
+    });
+    expect(hiddenEvents.ok).toBe(false);
+    // the same feed in the normal scenario does contain them (the filter is what hides them)
+    const normal = await call(adapterFor('normal', store), 'proto.list_activity', {
+      path: ws,
+      query: { limit: 200 },
+    });
+    expect(JSON.stringify(normal)).toContain(hiddenProject.name);
+  });
+
+  it('redacted: typing a word of a redacted memory into the text filter does not reveal it', async () => {
+    const store = new DemoStore();
+    const adapter = adapterFor('redacted', store);
+    const redacted = store.data.memories.filter((m) => m.project_id === 'prj_portal');
+    expect(redacted.length).toBeGreaterThan(0);
+    const words = new Set(
+      redacted.flatMap((m) => m.content.toLowerCase().match(/[a-z]{6,}/g) ?? []),
+    );
+    expect(words.size).toBeGreaterThan(5);
+    for (const word of [...words].slice(0, 12)) {
+      const r = await call(adapter, 'list_memories', {
+        path: { workspace_id: redacted[0]!.workspace_id },
+        query: { q: word, status: 'active', limit: 200 },
+      });
+      expect(r.ok).toBe(true);
+      if (!r.ok) continue;
+      const items = (r.data as { items: Memory[] }).items;
+      // a masked (redacted) row never matches a typed word, whatever its hidden content says
+      expect(items.filter((m) => isRedactedMemory(m))).toEqual([]);
+    }
+  });
+
   it('loading: answers are delayed and a cancelled read ends as ABORTED', async () => {
     const adapter = createPrototypeAdapter(new DemoStore(), 'loading', { delayMs: 30 });
     const t0 = Date.now();

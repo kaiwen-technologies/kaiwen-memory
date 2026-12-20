@@ -595,7 +595,9 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
                         items={items}
                         value={projectId ?? NO_PROJECT}
                         onValueChange={(v) => {
-                          if (typeof v === 'string') setProjectId(v === NO_PROJECT ? null : v);
+                          if (typeof v !== 'string') return;
+                          setProjectId(v === NO_PROJECT ? null : v);
+                          idem.renew(); // another request body: another Idempotency-Key
                         }}
                       >
                         <SelectTrigger id={control.id} className="w-full">

@@ -271,6 +271,8 @@ export function createPrototypeAdapter(
           text: str(qq.q),
         },
         { cursor: str(qq.cursor) ?? null, limit: num(qq.limit) ?? null },
+        // a word typed into the filter must not reveal whether a redacted memory's content contains it
+        isRedacted,
       );
       if (!r.ok) return r;
       return ok({
@@ -490,15 +492,23 @@ export function createPrototypeAdapter(
       return ok({
         items: r.data.items
           .filter((a) => {
+            if (!restricted) return true;
             const cm = commitOf(a);
-            return (
-              !restricted ||
-              !cm ||
-              !hiddenCommit(
+            if (cm)
+              return !hiddenCommit(
                 cm.changes.map((ch) => ch.memory_id),
                 ws,
-              )
-            );
+              );
+            // session and checkpoint entries name the project's task and client: hidden with the project
+            if (a.kind === 'session_start' || a.kind === 'session_end')
+              return !isHiddenProject(
+                store.data.sessions.find((s) => s.id === a.subjectId)?.project_id,
+              );
+            if (a.kind === 'checkpoint')
+              return !isHiddenProject(
+                store.data.checkpoints.find((x) => x.id === a.subjectId)?.project_id,
+              );
+            return true;
           })
           .map((a) => {
             const cm = commitOf(a);
@@ -510,7 +520,11 @@ export function createPrototypeAdapter(
     'proto.list_operations': (c) => store.listOperations(p(c, 'workspace_id')),
     'proto.reconcile_operation': (c) =>
       store.reconcileOperation(p(c, 'workspace_id'), p(c, 'operation_id')),
-    'proto.list_session_events': (c) => store.listSessionEvents(p(c, 'session_id')),
+    'proto.list_session_events': (c) => {
+      const session = store.data.sessions.find((s) => s.id === p(c, 'session_id'));
+      if (session && isHiddenProject(session.project_id)) return notFound('The session');
+      return store.listSessionEvents(p(c, 'session_id'));
+    },
     'proto.list_receipts': (c) => {
       const r = store.listReceipts(p(c, 'workspace_id'), str(q(c).session_id));
       if (!r.ok || !restricted) return r;
