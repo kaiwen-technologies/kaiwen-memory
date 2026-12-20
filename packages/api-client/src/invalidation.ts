@@ -82,8 +82,8 @@ function discardMutations(queryClient: QueryClient, workspaceId: string | undefi
  * - `error`: the discard that `attachErrorDiscard` runs after a read or write answered with a discard-triggering
  *   code. It keeps ONLY the data-less failed read(s) that triggered it (`keepKeys`, matched by the full query
  *   key): removing the failing read would re-key its mounted observer, which would refetch and fail again (a
- *   loop the discard itself started). Every other query in scope, failed data-less ones included, is removed
- *   like in a transition, so unrelated keys and error metadata do not survive; the epoch is bumped for them.
+ *   loop the discard itself started). Every other query in scope that holds data, is loading or failed (data-less
+ *   failed ones included) is removed like in a transition, so unrelated keys and error metadata do not survive; the epoch is bumped for them.
  *
  * The class is not a parameter of `discard`: its call signature stays `(reason, workspaceId?)`, so existing
  * callers (and wrappers that forward only those two arguments) keep working as transition discards.
@@ -136,19 +136,24 @@ export function createInvalidationController(
     // consumes one announcement of `markErrorTriggered`; the default is a transition (class B)
     const id = markId(reason, workspaceId);
     const mark = errorMarks.get(id)?.shift();
-    const trigger: DiscardTrigger = mark ? 'error' : 'transition';
     const scoped = !GLOBAL.has(reason) && workspaceId !== undefined;
     const queryKey = scoped ? queryKeys.workspace(workspaceId).all() : queryKeys.all();
     // Transition (class B): every query in scope, whatever its state, because keys, error messages and error
-    // metadata of failed reads can retain previous-context information. Error-triggered (class A): the same,
-    // except the data-less failed read(s) that triggered this discard (`isKept`): removing those would make their
-    // mounted observers refetch and fail again (a loop when the discard itself was triggered by that failure).
+    // metadata of failed reads can retain previous-context information. Error-triggered (class A): queries that
+    // hold data, are loading, or ended in an error are removed too, EXCEPT the data-less failed read(s) that
+    // triggered this discard (`isKept`): removing those would make their mounted observers refetch and fail again
+    // (a loop when the discard itself was triggered by that failure). A query that never fetched (pending and
+    // idle: an observer was created but nothing was requested) holds no response and no error and is left alone.
     const isKept = (q: Query) => {
       if (!mark || q.state.data !== undefined || q.state.fetchStatus !== 'idle') return false;
       const hash = JSON.stringify(q.queryKey);
       return mark.keepKeys.some((k) => JSON.stringify(k) === hash);
     };
-    const needsDiscard = (q: Query) => !isKept(q);
+    const needsDiscard = (q: Query) =>
+      !mark ||
+      q.state.data !== undefined ||
+      q.state.fetchStatus !== 'idle' ||
+      (q.state.status === 'error' && !isKept(q));
     const find = () => queryClient.getQueryCache().findAll({ queryKey }).filter(needsDiscard);
     // Taken BEFORE the cancellation: a read that is loading now holds no data afterwards, but its observer must
     // still be re-keyed.
