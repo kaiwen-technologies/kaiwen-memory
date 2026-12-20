@@ -54,7 +54,7 @@ const serialized = (client: Client) =>
     flat,
   );
 
-describe('class B (transition) discard removes failed reads', () => {
+describe('an application (transition) discard removes failed reads', () => {
   it('1: a failed read without response data is removed', async () => {
     const client = createQueryClient();
     await fail(client, queryKeys.workspace('wsA').memory('f'));
@@ -293,9 +293,9 @@ describe('late in-flight responses', () => {
   });
 });
 
-describe('class A (error-triggered) discard', () => {
+describe('an error-triggered discard: one refetch, no loop', () => {
   it.each(['AUTHORIZATION_CHANGED', 'UNAUTHENTICATED'])(
-    '9: a mounted read failing with %s keeps the failed read and does not loop',
+    '9: a mounted read failing with %s is replaced by ONE refetch and does not loop',
     async (code) => {
       const client = createQueryClient();
       const controller = createInvalidationController(client);
@@ -323,13 +323,14 @@ describe('class A (error-triggered) discard', () => {
       expect(adapter.calls.length).toBe(calls); // nothing more happens by itself
       expect(discard.mock.calls.length).toBe(discards);
       expect(discards).toBe(1);
-      expect(calls).toBe(1);
-      // class A: the data-less failed read is kept and still rendered
+      expect(calls).toBe(2); // the failed read was removed; its re-keyed observer refetched once (the echo)
+      // only the new context's failed read exists (epoch 1), the old one is gone
       expect(keys(client)).toHaveLength(1);
       expect(keys(client)[0]!.state.status).toBe('error');
+      expect(JSON.stringify(keys(client)[0]!.queryKey)).toContain('"epoch":"1.0"');
       const keptHash = keys(client)[0]!.queryHash;
       expect(screen.getByText('wsA:error:denied')).toBeInTheDocument();
-      // the class A announcement did not outlive its call: an application discard is class B again
+      // an application discard removes that failed read as well
       await act(async () => {
         await controller.discard(
           code === 'UNAUTHENTICATED' ? 'credential_changed' : 'authorization_changed',
@@ -378,7 +379,7 @@ function ReaderOf({ adapter, id }: { adapter: MockPlatformAdapter; id: string })
   );
 }
 
-describe('class A removes everything except the failed read(s) that triggered it', () => {
+describe('an error-triggered discard removes everything in scope, the trigger included', () => {
   const trigger = (client: Client, id = 'trigger') =>
     client
       .fetchQuery({
@@ -390,7 +391,7 @@ describe('class A removes everything except the failed read(s) that triggered it
       })
       .catch(() => undefined);
 
-  it('11: an unrelated data-less failed read (sensitive key and error metadata) is removed; the trigger stays', async () => {
+  it('11: an unrelated data-less failed read (sensitive key and error metadata) is removed, and so is the trigger', async () => {
     const client = createQueryClient();
     attachErrorDiscard(client, createInvalidationController(client));
     const error = Object.assign(
@@ -404,14 +405,12 @@ describe('class A removes everything except the failed read(s) that triggered it
     );
     expect(serialized(client)).toContain('SYNTHETIC-SECRET-WORD');
     await trigger(client);
-    await waitFor(() => expect(keys(client)).toHaveLength(1));
-    expect(keys(client)[0]!.queryKey).toEqual(queryKeys.workspace('wsA').memory('trigger'));
-    expect(keys(client)[0]!.state.status).toBe('error');
+    await waitFor(() => expect(keys(client)).toHaveLength(0));
     expect(serialized(client)).not.toContain('SYNTHETIC-SECRET-WORD');
     expect(serialized(client)).not.toContain('SYNTHETIC-ERROR-SECRET');
   });
 
-  it('13: successful and data-holding reads other than the trigger are still removed', async () => {
+  it('13: successful and data-holding reads are removed together with the trigger', async () => {
     const client = createQueryClient();
     attachErrorDiscard(client, createInvalidationController(client));
     client.setQueryData(queryKeys.workspace('wsA').memory('ok'), { v: 1 });
@@ -420,8 +419,11 @@ describe('class A removes everything except the failed read(s) that triggered it
     client.setQueryData(refresh, { v: 'previous' });
     await fail(client, refresh);
     await trigger(client);
-    await waitFor(() => expect(keys(client)).toHaveLength(1));
-    expect(keys(client)[0]!.queryKey).toEqual(queryKeys.workspace('wsA').memory('trigger'));
+    await waitFor(() =>
+      expect(keys(client).filter((q) => JSON.stringify(q.queryKey).includes('wsA'))).toHaveLength(
+        0,
+      ),
+    );
   });
 
   it('12: two mounted failing observers: bounded fetches and discards, no loop', async () => {
@@ -449,7 +451,7 @@ describe('class A removes everything except the failed read(s) that triggered it
     const counts = [x.calls.length, y.calls.length, discard.mock.calls.length];
     await tick(400);
     expect([x.calls.length, y.calls.length, discard.mock.calls.length]).toEqual(counts);
-    // X's failure discards once (class A: X kept, Y removed, epoch bumped); both observers re-key and refetch
+    // X's failure discards once (both failed reads removed, epoch bumped); both observers re-key and refetch
     // once; both second failures are the automatic echo of that bump and are suppressed
     expect(counts).toEqual([2, 2, 1]);
   });

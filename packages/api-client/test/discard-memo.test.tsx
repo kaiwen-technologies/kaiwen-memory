@@ -219,13 +219,13 @@ describe('memo bookkeeping', () => {
 });
 
 describe('echo suppression is one-shot and only after a real bump', () => {
-  it('a discard that bumps nothing creates no echo: a sibling that loads data later is discarded by the next failure', async () => {
+  it('an unobserved trigger creates no echo: a sibling that loads data later is discarded by the next failure', async () => {
     const { client, discard } = setup();
     const sibling = queryKeys.workspace('wsA').memory('S');
-    await failQuery(client, 'wsA', 'Q', 'REDACTION_PENDING'); // the scope holds no data: the discard finds nothing
+    await failQuery(client, 'wsA', 'Q', 'REDACTION_PENDING'); // the failed trigger itself is removed (nobody observes it)
     await tick();
     expect(discard).toHaveBeenCalledTimes(1);
-    expect(epochStoreFor(client).snapshot('wsA')).toBe('0.0'); // no bump
+    expect(epochStoreFor(client).snapshot('wsA')).toBe('0.1'); // bumped for the removed trigger; no observer, so no echo entry
     client.setQueryData(sibling, { secret: 'LOADED-AFTER' }); // a sibling loads data; then a new redaction
     await failQuery(client, 'wsA', 'Q', 'REDACTION_PENDING'); // Q refetches and fails the same way
     await tick();
@@ -249,7 +249,7 @@ describe('echo suppression is one-shot and only after a real bump', () => {
     expect(client.getQueryData(sibling)).toBeUndefined();
   });
 
-  it('two overlapping discards of different workspaces: the one that bumps nothing records no echo', async () => {
+  it('two overlapping discards of different workspaces: the one with an unobserved trigger records no echo', async () => {
     const { client, real, discard } = setup();
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
@@ -258,15 +258,14 @@ describe('echo suppression is one-shot and only after a real bump', () => {
       return real(reason, ws);
     });
     observe(client, 'wsA', 'QA');
-    observe(client, 'wsB', 'QB');
     client.setQueryData(queryKeys.workspace('wsA').memory('QA'), 'had data'); // wsA's discard bumps wsA
-    await failQuery(client, 'wsB', 'QB', 'MEMORY_REDACTED'); // wsB: in flight, will bump nothing
+    await failQuery(client, 'wsB', 'QB', 'MEMORY_REDACTED'); // wsB: in flight; its trigger is unobserved
     await failQuery(client, 'wsA', 'QA', 'MEMORY_REDACTED'); // wsA: bumps while wsB's discard is in flight
     await tick();
     expect(discard).toHaveBeenCalledTimes(2);
     release();
     await tick();
-    expect(epochStoreFor(client).snapshot('wsB')).toBe('0.0'); // wsB never bumped
+    expect(epochStoreFor(client).snapshot('wsB')).toBe('0.1'); // wsB bumped once, for its removed trigger
     // a sibling in wsB loads data, then QB fails again: wsB's earlier discard left no echo, so this is new
     const sibling = queryKeys.workspace('wsB').memory('S');
     client.setQueryData(sibling, { secret: 'LOADED-AFTER' });

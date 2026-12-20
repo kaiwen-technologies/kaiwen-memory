@@ -72,48 +72,22 @@ function discardMutations(queryClient: QueryClient, workspaceId: string | undefi
 }
 
 /**
- * The two discard classes.
- * - `transition` (the default; every application call, `observeIdentity`): an identity, credential, principal,
- *   permission, workspace, session, vault or redaction transition. Removes EVERY query in scope, whatever its
- *   state: a query without response data is not free of sensitive information, because its key (it carries
- *   parameters such as typed search words), its error message and its error metadata can retain information of
- *   the previous authorization context. The epoch is bumped whenever anything was removed, so mounted observers
- *   re-key onto a fresh query and never render a previous context's error.
- * - `error`: the discard that `attachErrorDiscard` runs after a read or write answered with a discard-triggering
- *   code. It keeps ONLY the data-less failed read(s) that triggered it (`keepKeys`, matched by the full query
- *   key): removing the failing read would re-key its mounted observer, which would refetch and fail again (a
- *   loop the discard itself started). Every other query in scope that holds data, is loading or failed (data-less
- *   failed ones included) is removed like in a transition, so unrelated keys and error metadata do not survive; the epoch is bumped for them.
- *
- * The class is not a parameter of `discard`: its call signature stays `(reason, workspaceId?)`, so existing
- * callers (and wrappers that forward only those two arguments) keep working as transition discards.
- * `attachErrorDiscard` announces its own call with `markErrorTriggered(reason, workspaceId, keepKeys)` just before it, and
- * `discard` consumes one matching announcement when it starts. The attacher releases the announcement again when
- * its call has finished, so an announcement never outlives its call.
+ * What a discard removes: EVERY query in scope, whatever its state and whoever asked (an application transition or
+ * `attachErrorDiscard` after an error answer). A query without response data is not free of sensitive information:
+ * its key (it carries parameters such as typed search words), its error message and its error metadata can retain
+ * information of the previous authorization context, and so can the failed read that reported the transition. The
+ * epoch is bumped whenever anything was removed, so mounted observers re-key onto a fresh query, refetch once and
+ * never render a previous context's error. Loops are prevented by `attachErrorDiscard`, which recognizes that one
+ * refetch as the echo of the discard (see discard-errors.ts), not by keeping failed reads.
  */
-export type DiscardTrigger = 'transition' | 'error';
-
 export interface InvalidationController {
   /**
    * Cancels in-flight reads and removes cached data. `workspaceId` scopes redaction, session purge and
    * workspace change to one workspace; the other reasons always discard everything. Matching drafts are deleted
-   * on redaction/purge/vault replacement and kept (but re-validated by their binding) otherwise. A call from the
-   * application is a transition discard and also removes failed reads (see `DiscardTrigger`).
+   * on redaction/purge/vault replacement and kept (but re-validated by their binding) otherwise. Failed reads are removed too
+   * (see the note above).
    */
   discard(reason: DiscardReason, workspaceId?: string): Promise<void>;
-  /**
-   * Announces that the next `discard(reason, workspaceId)` is error-triggered (class A, see `DiscardTrigger`).
-   * Used by `attachErrorDiscard` only. Returns a function that withdraws the announcement if `discard` has not
-   * consumed it. Without this call (and for a controller that does not implement it) every discard is class B.
-   * `keepKeys` are the full keys of the failed reads that triggered the discard: the only data-less failed reads
-   * it keeps. The array is read when the discard looks for queries, so the attacher may add triggers to it
-   * until then.
-   */
-  markErrorTriggered?(
-    reason: DiscardReason,
-    workspaceId?: string,
-    keepKeys?: readonly (readonly unknown[])[],
-  ): () => void;
   /** Feed the daemon-reported identity; discards everything when it changes. Returns the reason if it did. */
   observeIdentity(identity: VaultIdentityLike | undefined): Promise<DiscardReason | undefined>;
   /**
@@ -128,32 +102,13 @@ export function createInvalidationController(
   drafts?: InMemoryDraftStore,
 ): InvalidationController {
   let last: VaultIdentityLike | undefined;
-  const errorMarks = new Map<string, Array<{ keepKeys: readonly (readonly unknown[])[] }>>(); // announcements per reason|workspace, oldest first
-  const markId = (reason: DiscardReason, workspaceId: string | undefined) =>
-    `${reason}|${workspaceId ?? '*'}`;
   const removalListeners = new Set<(queryKey: readonly unknown[]) => void>();
   const discard = async (reason: DiscardReason, workspaceId?: string): Promise<void> => {
-    // consumes one announcement of `markErrorTriggered`; the default is a transition (class B)
-    const id = markId(reason, workspaceId);
-    const mark = errorMarks.get(id)?.shift();
     const scoped = !GLOBAL.has(reason) && workspaceId !== undefined;
     const queryKey = scoped ? queryKeys.workspace(workspaceId).all() : queryKeys.all();
-    // Transition (class B): every query in scope, whatever its state, because keys, error messages and error
-    // metadata of failed reads can retain previous-context information. Error-triggered (class A): queries that
-    // hold data, are loading, or ended in an error are removed too, EXCEPT the data-less failed read(s) that
-    // triggered this discard (`isKept`): removing those would make their mounted observers refetch and fail again
-    // (a loop when the discard itself was triggered by that failure). A query that never fetched (pending and
-    // idle: an observer was created but nothing was requested) holds no response and no error and is left alone.
-    const isKept = (q: Query) => {
-      if (!mark || q.state.data !== undefined || q.state.fetchStatus !== 'idle') return false;
-      const hash = JSON.stringify(q.queryKey);
-      return mark.keepKeys.some((k) => JSON.stringify(k) === hash);
-    };
+    // A query that never fetched (pending and idle) holds neither a response nor an error: left alone.
     const needsDiscard = (q: Query) =>
-      !mark ||
-      q.state.data !== undefined ||
-      q.state.fetchStatus !== 'idle' ||
-      (q.state.status === 'error' && !isKept(q));
+      q.state.data !== undefined || q.state.fetchStatus !== 'idle' || q.state.status === 'error';
     const find = () => queryClient.getQueryCache().findAll({ queryKey }).filter(needsDiscard);
     // Taken BEFORE the cancellation: a read that is loading now holds no data afterwards, but its observer must
     // still be re-keyed.
@@ -187,17 +142,6 @@ export function createInvalidationController(
   };
   return {
     discard,
-    markErrorTriggered(reason, workspaceId, keepKeys = []) {
-      const id = markId(reason, workspaceId);
-      const token = { keepKeys };
-      errorMarks.set(id, [...(errorMarks.get(id) ?? []), token]);
-      // withdraws this announcement only, and only if `discard` has not consumed it
-      return () => {
-        const rest = (errorMarks.get(id) ?? []).filter((t) => t !== token);
-        if (rest.length > 0) errorMarks.set(id, rest);
-        else errorMarks.delete(id);
-      };
-    },
     onRemoved(listener) {
       removalListeners.add(listener);
       return () => removalListeners.delete(listener);
