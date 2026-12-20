@@ -20,6 +20,28 @@ Cached server state is **discarded, never refreshed in place** (M6 plan D-15): o
 
 Reads are retried only when the error code is in the canonical error catalogue with retry rule `later` or `if_idempotent` AND the actual HTTP status equals the status the catalogue gives for that code; at most twice; HTTP status alone never authorises a retry, and privacy and authorization answers, quotas, unknown codes and client-side conditions are never retried; the allowlist is derived from `contracts/api-catalogue.json` and is never hand-copied.
 
+## Real-connectivity acceptance gates (RC-1 to RC-4)
+
+These four gates are **mandatory acceptance gates before the UI connects to a real daemon**. They come in addition to [ADR-0055](adr/0055-ui-transport-and-authentication-boundary.md) (Proposed), the privacy-freshness policy and the G3 change notification described above, which are unchanged. Each gate is shown against the real daemon with synthetic data (never real vault data). Hiding or masking something in the UI does not satisfy a gate: the daemon must not return it to a principal who may not see it.
+
+| Gate | Requirement |
+|---|---|
+| **RC-1 Commit-derived privacy** | After a redaction or an authorization change, hidden titles and content must not appear in commit messages, history, diffs or activity records. This includes commit messages written before the redaction, per-change titles, timelines, blame, audit and backup listings. If the daemon cannot guarantee it, the UI must not render the text of commits that touch a redacted or hidden memory, and the Founder must accept the remaining gap explicitly. |
+| **RC-2 Derived response privacy** | Server-side authorization and redaction are verified for impact analysis, context receipts (item labels, counts), context replay (text), conflict responses (base, current and incoming text) and every other derived surface (search snippets, context compilation, session and checkpoint text, evidence, relations, branch listings). UI masking alone is not sufficient. |
+| **RC-3 Authorization-aware pagination** | Authorization filtering happens before pagination, counts and cursor generation. A principal who may not see a record sees no shortened page, no total and no cursor that depends on it, so the existence or number of hidden records cannot be inferred. |
+| **RC-4 Error and cache privacy** | Error responses (message, field and metadata) must not expose restricted record content. An authorization or context transition removes the sensitive artefacts of the previous context from the client cache: successful response data and also failed reads, with their query keys and error metadata. The existing privacy-freshness and G3 requirements stay in force. |
+
+### How the client discards (two classes)
+
+`InvalidationController.discard` distinguishes two classes. A query that holds no response data is **not** assumed to be free of sensitive information: query keys carry parameters such as typed search words, and error messages or metadata can describe the previous authorization context.
+
+* **Error-triggered discard** (raised by `attachErrorDiscard` after an error answer such as `AUTHORIZATION_CHANGED`): keeps data-less failed reads, because removing the failing read would make its mounted observer refetch and fail again. The recursion and loop protection of the memo and coalescing logic is unchanged.
+* **Authorization or context transition** (identity, credential, principal, permission, workspace, session, vault and redaction changes made by the application): removes successful response data **and** failed reads with their keys and error metadata, cancels in-flight reads before removal, and advances the epoch so that mounted observers move onto a fresh query and an error of the previous context is never rendered in the new one. Late responses of cancelled reads cannot repopulate the discarded state.
+
+### Product prototype
+
+The product prototype (local branch `feat/wp06j-advanced-prototype`, not part of this change) is mock-only. Its mock adapter still returns unmasked text in some derived responses (impact titles, receipts, replay, conflicts) and relies on the screens to withhold it. That must be corrected in the prototype before its final acceptance, and it is no evidence for RC-2.
+
 ## UI direction
 
 React + TypeScript + shadcn/ui; no Eleven UI. Tauri v2 is approved for desktop (2026-12-14), with the same shared web frontend and a local daemon client. Cytoscape.js candidate for graph (compared with React Flow in the M6 plan); evaluate large subgraphs and accessibility before committing. No duplicated memory logic in UI. CLI editing ships first; full UI is v0.2–0.3. All visual examples are design intent, not implemented screens.
