@@ -71,13 +71,40 @@ function discardMutations(queryClient: QueryClient, workspaceId: string | undefi
   return removed;
 }
 
+/**
+ * The two discard classes.
+ * - `transition` (the default; every application call, `observeIdentity`): an identity, credential, principal,
+ *   permission, workspace, session, vault or redaction transition. Removes EVERY query in scope, whatever its
+ *   state: a query without response data is not free of sensitive information, because its key (it carries
+ *   parameters such as typed search words), its error message and its error metadata can retain information of
+ *   the previous authorization context. The epoch is bumped whenever anything was removed, so mounted observers
+ *   re-key onto a fresh query and never render a previous context's error.
+ * - `error`: the discard that `attachErrorDiscard` runs after a read or write answered with a discard-triggering
+ *   code. Data-less failed reads are KEPT: removing the failing read would re-key its mounted observer, which
+ *   would refetch and fail again (a loop the discard itself started).
+ *
+ * The class is not a parameter of `discard`: its call signature stays `(reason, workspaceId?)`, so existing
+ * callers (and wrappers that forward only those two arguments) keep working as transition discards.
+ * `attachErrorDiscard` announces its own call with `markErrorTriggered(reason, workspaceId)` just before it, and
+ * `discard` consumes one matching announcement when it starts. The attacher releases the announcement again when
+ * its call has finished, so an announcement never outlives its call.
+ */
+export type DiscardTrigger = 'transition' | 'error';
+
 export interface InvalidationController {
   /**
    * Cancels in-flight reads and removes cached data. `workspaceId` scopes redaction, session purge and
    * workspace change to one workspace; the other reasons always discard everything. Matching drafts are deleted
-   * on redaction/purge/vault replacement and kept (but re-validated by their binding) otherwise.
+   * on redaction/purge/vault replacement and kept (but re-validated by their binding) otherwise. A call from the
+   * application is a transition discard and also removes failed reads (see `DiscardTrigger`).
    */
   discard(reason: DiscardReason, workspaceId?: string): Promise<void>;
+  /**
+   * Announces that the next `discard(reason, workspaceId)` is error-triggered (class A, see `DiscardTrigger`).
+   * Used by `attachErrorDiscard` only. Returns a function that withdraws the announcement if `discard` has not
+   * consumed it. Without this call (and for a controller that does not implement it) every discard is class B.
+   */
+  markErrorTriggered?(reason: DiscardReason, workspaceId?: string): () => void;
   /** Feed the daemon-reported identity; discards everything when it changes. Returns the reason if it did. */
   observeIdentity(identity: VaultIdentityLike | undefined): Promise<DiscardReason | undefined>;
   /**
@@ -92,14 +119,22 @@ export function createInvalidationController(
   drafts?: InMemoryDraftStore,
 ): InvalidationController {
   let last: VaultIdentityLike | undefined;
+  const errorMarks = new Map<string, object[]>(); // announcements per reason|workspace, oldest first
+  const markId = (reason: DiscardReason, workspaceId: string | undefined) =>
+    `${reason}|${workspaceId ?? '*'}`;
   const removalListeners = new Set<(queryKey: readonly unknown[]) => void>();
   const discard = async (reason: DiscardReason, workspaceId?: string): Promise<void> => {
+    // consumes one announcement of `markErrorTriggered`; the default is a transition (class B)
+    const id = markId(reason, workspaceId);
+    const trigger: DiscardTrigger = errorMarks.get(id)?.shift() ? 'error' : 'transition';
     const scoped = !GLOBAL.has(reason) && workspaceId !== undefined;
     const queryKey = scoped ? queryKeys.workspace(workspaceId).all() : queryKeys.all();
-    // Only queries that hold data or are loading need discarding. A query that merely ended in an error holds
-    // nothing to hide and is kept: removing it would make its mounted observer refetch and fail again (a loop
-    // when the discard itself was triggered by that error).
-    const needsDiscard = (q: Query) => q.state.data !== undefined || q.state.fetchStatus !== 'idle';
+    // Transition (class B): every query in scope, whatever its state, because keys, error messages and error
+    // metadata of failed reads can retain previous-context information. Error-triggered (class A): only queries
+    // that hold data or are loading; a data-less failed read is kept, because removing it would make its mounted
+    // observer refetch and fail again (a loop when the discard itself was triggered by that failure).
+    const needsDiscard = (q: Query) =>
+      trigger === 'transition' || q.state.data !== undefined || q.state.fetchStatus !== 'idle';
     const find = () => queryClient.getQueryCache().findAll({ queryKey }).filter(needsDiscard);
     // Taken BEFORE the cancellation: a read that is loading now holds no data afterwards, but its observer must
     // still be re-keyed.
@@ -133,6 +168,17 @@ export function createInvalidationController(
   };
   return {
     discard,
+    markErrorTriggered(reason, workspaceId) {
+      const id = markId(reason, workspaceId);
+      const token = {};
+      errorMarks.set(id, [...(errorMarks.get(id) ?? []), token]);
+      // withdraws this announcement only, and only if `discard` has not consumed it
+      return () => {
+        const rest = (errorMarks.get(id) ?? []).filter((t) => t !== token);
+        if (rest.length > 0) errorMarks.set(id, rest);
+        else errorMarks.delete(id);
+      };
+    },
     onRemoved(listener) {
       removalListeners.add(listener);
       return () => removalListeners.delete(listener);

@@ -164,10 +164,14 @@ export function attachErrorDiscard(
     inFlight.set(id, flight);
     // run after the cache has finished notifying about this error
     queueMicrotask(() => {
+      // class A: keeps data-less failed reads, see `DiscardTrigger`. The announcement is withdrawn when the call
+      // is over, so it can never turn a later application discard into a class A one.
+      const withdraw = controller.markErrorTriggered?.(reason, workspaceId);
       void controller
         .discard(reason, workspaceId)
         .catch(() => undefined) // a failed discard must not become an unhandled rejection
         .finally(() => {
+          withdraw?.();
           if (inFlight.get(id) === flight) inFlight.delete(id);
         });
     });
