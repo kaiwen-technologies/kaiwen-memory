@@ -114,6 +114,12 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
   const [reviewOpen, setReviewOpen] = React.useState(false);
   const [failure, setFailure] = React.useState<Failure | null>(null);
   const [saved, setSaved] = React.useState<Saved | null>(null);
+  // After a save the review dialog closes and its opener is replaced; focus the confirmation so keyboard and screen
+  // reader users land on the result (with its links) instead of at the top of the page.
+  const savedRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (saved) savedRef.current?.focus();
+  }, [saved]);
   const [conflict, setConflict] = React.useState<{ base: Memory; current: Memory | null } | null>(
     null,
   );
@@ -365,7 +371,13 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
       ) : null}
 
       {saved ? (
-        <Alert data-testid="editor-saved">
+        <Alert
+          data-testid="editor-saved"
+          role="status"
+          ref={savedRef}
+          tabIndex={-1}
+          className="outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           <CircleCheckIcon aria-hidden="true" />
           <AlertTitle>
             {saved.commitId

@@ -81,6 +81,7 @@ export const shellTr: DeepString<typeof shellEn> = {
     user: 'Demo kullanıcısı',
     userName: 'Demo Sahibi',
     userRole: 'Sentetik hesap',
+    appearance: 'Tema ve dil',
   },
   capability: {
     label: 'Yetenek',
@@ -95,6 +96,10 @@ export const shellTr: DeepString<typeof shellEn> = {
       experimental: 'Arka planda dahili ve deneysel; kararlı sözleşmenin parçası değil.',
       planned: 'Yalnızca planlandı. Arkasında henüz hiçbir şey yok.',
     },
+  },
+  redaction: {
+    commitMessage: 'Karartılmış bir bellek kaydında değişiklik (ayrıntılar gösterilmiyor)',
+    contextLine: '- (karartılmış bellek kaydı, içerik gösterilmiyor)',
   },
   placeholder: {
     label: 'Yer tutucu',

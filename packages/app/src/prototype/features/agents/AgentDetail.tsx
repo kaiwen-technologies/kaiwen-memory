@@ -44,6 +44,7 @@ import {
   useIdempotencyKey,
   useProtoMutation,
   useProtoQuery,
+  useRedactionText,
 } from '../../shell';
 import { lastSeen } from './AgentList';
 import {
@@ -288,6 +289,7 @@ function Permissions({ agent }: { agent: ProtoAgent }) {
 }
 
 function Recent({ agent }: { agent: ProtoAgent }) {
+  const redact = useRedactionText();
   const { t } = useTranslation();
   const { locale } = useLocale();
   const { workspaceId } = useDemo();
@@ -372,7 +374,7 @@ function Recent({ agent }: { agent: ProtoAgent }) {
                   .slice(0, 6)
                   .map((a) => (
                     <li key={a.id} className="flex flex-col">
-                      <span>{a.title}</span>
+                      <span>{redact(a.title)}</span>
                       <span className="text-xs text-muted-foreground">
                         {formatDateTime(locale, a.at, 'UTC')}
                       </span>

@@ -16,6 +16,7 @@ export {
   PROTO_OPERATIONS,
   PROTOTYPE_OPERATION_IDS,
   REDACTED_COMMIT_MESSAGE,
+  REDACTED_CONTEXT_LINE,
   type PrototypeAdapterOptions,
 } from './adapter';
 export {

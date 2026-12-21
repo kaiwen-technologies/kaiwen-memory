@@ -16,7 +16,7 @@ import {
 import { EyeOffIcon, Undo2Icon } from 'lucide-react';
 import * as React from 'react';
 import { Link } from 'react-router';
-import { QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import { QueryBoundary, useDemo, useProtoQuery, useRedactionText } from '../../shell';
 import { RevisionBadge, TimeText, useEnumLabel, useTimeFormat } from '../memories/parts';
 import { useActorName } from './actors';
 import { FieldDiffTable, LineDiff, type DiffLine, type FieldChange } from './diff';
@@ -41,6 +41,7 @@ export function CommitDetail({ commitId }: { commitId: string }) {
 }
 
 function Loaded({ commit, diffs }: { commit: Commit; diffs: MemoryDiff[] }) {
+  const redact = useRedactionText();
   const { t } = useTranslation();
   const actor = useActorName();
   const time = useTimeFormat();
@@ -51,7 +52,7 @@ function Loaded({ commit, diffs }: { commit: Commit; diffs: MemoryDiff[] }) {
   return (
     <article className="flex flex-col gap-5" data-testid="commit-detail">
       <header className="flex flex-col gap-2">
-        <h3 className="text-lg leading-snug font-semibold wrap-break-word">{c.message}</h3>
+        <h3 className="text-lg leading-snug font-semibold wrap-break-word">{redact(c.message)}</h3>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-muted-foreground">{t('product.history.detail.commit')}</dt>
           <dd className="font-mono text-xs wrap-break-word">{c.commit_id}</dd>
@@ -63,7 +64,7 @@ function Loaded({ commit, diffs }: { commit: Commit; diffs: MemoryDiff[] }) {
             <span className="text-muted-foreground">({time.absolute(c.created_at)})</span>
           </dd>
           <dt className="text-muted-foreground">{t('product.history.detail.reason')}</dt>
-          <dd className="wrap-break-word">{c.message}</dd>
+          <dd className="wrap-break-word">{redact(c.message)}</dd>
           {c.parent_commit_id ? (
             <>
               <dt className="text-muted-foreground">{t('product.history.detail.parent')}</dt>

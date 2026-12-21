@@ -20,7 +20,7 @@ import { BrainIcon, ChevronRightIcon } from 'lucide-react';
 import * as React from 'react';
 import { NavLink, useLocation } from 'react-router';
 import { PROTOTYPE_BASE_PATH, screenById, type ScreenDef, type ScreenId } from '../routes';
-import { AppearanceControls } from './DemoControls';
+import { AppearanceControls, RailAppearanceMenu } from './DemoControls';
 
 function isActive(pathname: string, screen: ScreenDef): boolean {
   if (screen.path === PROTOTYPE_BASE_PATH) return pathname === PROTOTYPE_BASE_PATH;
@@ -107,18 +107,23 @@ function AdvancedGroup({ pathname }: { pathname: string }) {
   const { t } = useTranslation();
   const { state, isMobile } = useSidebar();
   const insideAdvanced = ADVANCED.some((id) => isActive(pathname, screenById(id)));
-  const [userOpen, setUserOpen] = React.useState(false);
+  // The group stays however the user left it while they move between pages: it opens when they navigate into an
+  // Advanced page and is never closed by navigating elsewhere. The trigger is a plain disclosure button that always
+  // works (aria-expanded comes from the collapsible), so it is never disabled.
+  const [userOpen, setUserOpen] = React.useState(insideAdvanced);
+  const [wasInside, setWasInside] = React.useState(insideAdvanced);
+  if (insideAdvanced !== wasInside) {
+    setWasInside(insideAdvanced);
+    if (insideAdvanced) setUserOpen(true);
+  }
   // The icon rail has no labels to fold, so it always shows the icons.
   const railOpen = state === 'collapsed' && !isMobile;
-  const open = railOpen || userOpen || insideAdvanced;
+  const open = railOpen || userOpen;
   const label = t('product.shell.nav.groups.advanced');
   return (
     <Collapsible open={open} onOpenChange={setUserOpen}>
       <SidebarGroup>
-        <CollapsibleTrigger
-          disabled={insideAdvanced || railOpen}
-          className="group/advanced flex h-8 w-full items-center rounded-md px-2 text-xs font-medium text-sidebar-foreground/70 outline-hidden ring-sidebar-ring hover:text-sidebar-foreground focus-visible:ring-2 disabled:cursor-default group-data-[collapsible=icon]:hidden"
-        >
+        <CollapsibleTrigger className="group/advanced flex h-8 w-full items-center rounded-md px-2 text-xs font-medium text-sidebar-foreground/70 outline-hidden ring-sidebar-ring hover:text-sidebar-foreground focus-visible:ring-2 group-data-[collapsible=icon]:hidden">
           <span className="flex-1 text-left">{label}</span>
           <ChevronRightIcon
             aria-hidden="true"
@@ -174,6 +179,7 @@ export function AppSidebar() {
           </div>
           <p className="text-xs text-sidebar-foreground/70">{t('product.shell.menu.userRole')}</p>
         </div>
+        <RailAppearanceMenu />
       </SidebarFooter>
       <SidebarRail label={t('product.shell.nav.rail')} />
     </Sidebar>

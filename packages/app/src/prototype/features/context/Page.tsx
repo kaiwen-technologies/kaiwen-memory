@@ -54,6 +54,7 @@ import {
   useIdempotencyKey,
   useProtoMutation,
   useProtoQuery,
+  useRedactionText,
 } from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
@@ -191,6 +192,7 @@ function Inspector({ inspected, byId }: { inspected: Inspected; byId: Map<string
   const { locale } = useLocale();
   const demo = useDemo();
   const reason = useCodeLabel('product.context.selected.reasons');
+  const redact = useRedactionText();
   const exclusion = useCodeLabel('product.context.excluded.reasons');
   const receipt = inspected.source === 'compiled' ? inspected.context.receipt : inspected.receipt;
   // only records the caller may see are ever listed or counted
@@ -365,7 +367,7 @@ function Inspector({ inspected, byId }: { inspected: Inspected; byId: Map<string
               tabIndex={0}
               className="max-h-64 overflow-auto rounded-lg border p-3 font-mono text-xs break-words whitespace-pre-wrap focus-visible:ring-3 focus-visible:ring-ring/50"
             >
-              {text}
+              {redact(text)}
             </pre>
           )}
         </section>

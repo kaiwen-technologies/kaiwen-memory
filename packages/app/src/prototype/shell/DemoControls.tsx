@@ -2,15 +2,26 @@ import { tKey, useTranslation, type ParseKeys } from '@kaiwen-technologies/i18n'
 import {
   Button,
   ConfirmationDialog,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
   StatusIndicator,
   toast,
 } from '@kaiwen-technologies/ui';
-import { RotateCcwIcon } from 'lucide-react';
+import { PaletteIcon, RotateCcwIcon } from 'lucide-react';
 import * as React from 'react';
 import { useLocale, useTheme } from '../../state/appearance';
 import { isThemePreference } from '../../state/preferences';
@@ -150,6 +161,62 @@ export function AppearanceControls() {
         </SelectContent>
       </Select>
     </>
+  );
+}
+
+/**
+ * Theme and language for the collapsed icon rail: one icon that opens a menu, instead of two selects that do not fit.
+ * Same preferences and same labels as the expanded sidebar.
+ */
+export function RailAppearanceMenu() {
+  const { t } = useTranslation();
+  const { theme, setTheme } = useTheme();
+  const { locale, setLocale } = useLocale();
+  const label = t('product.shell.menu.appearance');
+  return (
+    <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<SidebarMenuButton tooltip={label} aria-label={label} />}>
+            <PaletteIcon aria-hidden="true" />
+            <span>{label}</span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="right" align="end" className="min-w-44">
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{t('theme.label')}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={theme}
+                onValueChange={(v) => {
+                  if (isThemePreference(v)) setTheme(v);
+                }}
+              >
+                {(['light', 'dark', 'system'] as const).map((v) => (
+                  <DropdownMenuRadioItem key={v} value={v}>
+                    {t(`theme.${v}`)}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{t('locale.label')}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={locale}
+                onValueChange={(v) => {
+                  if (v === 'en' || v === 'tr') setLocale(v);
+                }}
+              >
+                {(['en', 'tr'] as const).map((v) => (
+                  <DropdownMenuRadioItem key={v} value={v}>
+                    {t(`locale.${v}`)}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 }
 

@@ -7,6 +7,8 @@ import { Link, RouterProvider, createMemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { AppProviders } from '../../src/AppProviders';
 import { MockPlatformAdapter } from '@kaiwen-technologies/platform';
+import { NAV_GROUPS, navScreens } from '../../src/prototype/routes';
+import { DemoStore, REDACTED_COMMIT_MESSAGE } from '../../src/prototype/data';
 import { NavigationGuardProvider, useUnsavedChangesGuard } from '../../src/prototype/shell';
 import { expectNoA11yViolations } from '../helpers';
 import { renderPrototype } from './helpers';
@@ -41,6 +43,68 @@ describe('shell navigation', () => {
       'page',
     );
     expect(within(nav).getByRole('link', { name: 'Search' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('every navigable screen in the route registry has exactly one sidebar link', async () => {
+    const user = userEvent.setup();
+    await openShell({ path: '/app' });
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    await user.click(within(nav).getByRole('button', { name: 'Advanced' }));
+    const hrefs = within(nav)
+      .getAllByRole('link')
+      .map((a) => a.getAttribute('href'))
+      .sort();
+    const expected = NAV_GROUPS.flatMap((g) => navScreens(g).map((s) => s.path)).sort();
+    expect(hrefs).toEqual(expected);
+  });
+
+  it('the Advanced group is a real disclosure: it can always be toggled and keeps its state between pages', async () => {
+    const user = userEvent.setup();
+    const { router } = await openShell({ path: '/app/graph' });
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    const trigger = within(nav).getByRole('button', { name: 'Advanced' });
+    // Inside an Advanced page the group is open and the trigger is not disabled.
+    expect(trigger).toBeEnabled();
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    // Moving to an Essentials page does not collapse it behind the user.
+    await act(() => router.navigate('/app/memories'));
+    await screen.findByRole('heading', { level: 1, name: 'Memories' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    // The user can close and reopen it by hand.
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('the collapsed rail keeps theme and language reachable through one menu button', async () => {
+    const user = userEvent.setup();
+    await openShell({ adapterOptions: { systemTheme: 'light' } });
+    await user.click(screen.getByRole('button', { name: 'Toggle navigation' }));
+    expect(document.querySelector('[data-slot=sidebar]')).toHaveAttribute(
+      'data-state',
+      'collapsed',
+    );
+    await user.click(screen.getByRole('button', { name: 'Theme and language' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Dark' }));
+    expect(document.documentElement).toHaveClass('dark');
+  });
+
+  it('localises the fixed redaction placeholder without changing what is withheld', async () => {
+    const user = userEvent.setup();
+    const store = new DemoStore();
+    const touching = store.data.commits.find((x) =>
+      x.changes.some((ch) => store.data.redactedMemoryIds.includes(ch.memory_id)),
+    )!;
+    await openShell({ path: `/app/history/${touching.commit.commit_id}?scenario=redacted` });
+    expect(await screen.findAllByText(REDACTED_COMMIT_MESSAGE)).not.toHaveLength(0);
+    await choose(user, 'Language', 'Türkçe');
+    expect(
+      await screen.findAllByText(
+        'Karartılmış bir bellek kaydında değişiklik (ayrıntılar gösterilmiyor)',
+      ),
+    ).not.toHaveLength(0);
+    expect(screen.queryByText(REDACTED_COMMIT_MESSAGE)).not.toBeInTheDocument();
   });
 
   it('navigates with the sidebar and keeps the section highlighted on a detail address', async () => {

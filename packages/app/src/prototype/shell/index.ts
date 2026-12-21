@@ -13,4 +13,5 @@ export {
 } from './hooks';
 export { useUnsavedChangesGuard, NavigationGuardProvider } from './guard';
 export { useCurrentScreen, matchScreen, type CurrentScreen } from './current';
+export { useRedactionText } from './redaction-text';
 export { PROTOTYPE_SENTINEL, AppShell } from './AppShell';

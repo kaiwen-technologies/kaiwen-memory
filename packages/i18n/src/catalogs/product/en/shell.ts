@@ -78,6 +78,7 @@ export const shellEn = {
     user: 'Demo user',
     userName: 'Demo Owner',
     userRole: 'Synthetic account',
+    appearance: 'Theme and language',
   },
   capability: {
     label: 'Capability',
@@ -92,6 +93,10 @@ export const shellEn = {
       experimental: 'Internal and experimental in the daemon; not part of the stable contract.',
       planned: 'Planned only. Nothing behind it exists yet.',
     },
+  },
+  redaction: {
+    commitMessage: 'Change to a redacted memory (details withheld)',
+    contextLine: '- (redacted memory, content withheld)',
   },
   placeholder: {
     label: 'Placeholder',

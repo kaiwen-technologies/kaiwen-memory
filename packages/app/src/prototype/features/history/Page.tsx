@@ -16,7 +16,7 @@ import { GitCommitHorizontalIcon } from 'lucide-react';
 import * as React from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useLocale } from '../../../state/appearance';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import { PageHeader, QueryBoundary, useDemo, useProtoQuery, useRedactionText } from '../../shell';
 import { TimeText, useEnumLabel } from '../memories/parts';
 import { CommitDetail } from './Detail';
 import { useActorName } from './actors';
@@ -114,6 +114,7 @@ function Timeline({
   const { locale } = useLocale();
   const label = useEnumLabel();
   const actor = useActorName();
+  const redact = useRedactionText();
   const [cursors, setCursors] = React.useState<(string | null)[]>([null]);
   const cursor = cursors[cursors.length - 1] ?? null;
   const query = useProtoQuery<CommitPage>({
@@ -157,7 +158,7 @@ function Timeline({
                         className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                       />
                       <span className="min-w-0 font-medium wrap-break-word">
-                        {c.commit.message}
+                        {redact(c.commit.message)}
                       </span>
                     </span>
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1 ps-6 text-xs text-muted-foreground">

@@ -34,7 +34,7 @@ import {
 import * as React from 'react';
 import { Link } from 'react-router';
 import { MAX_PAGE_LIMIT, isRedactedMemory, type ProtoBranch, type ProtoConflict } from '../../data';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import { PageHeader, QueryBoundary, useDemo, useProtoQuery, useRedactionText } from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
 const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
@@ -218,6 +218,7 @@ function Overview({ ctx }: { ctx: Ctx }) {
 }
 
 function History({ ctx }: { ctx: Ctx }) {
+  const redact = useRedactionText();
   const { t } = useTranslation();
   const { locale } = useLocale();
   const { branch, commits, principals } = ctx;
@@ -253,7 +254,7 @@ function History({ ctx }: { ctx: Ctx }) {
             {rows.map((c) => (
               <TableRow key={c.commit.commit_id}>
                 <TableCell>{c.commit.seq}</TableCell>
-                <TableCell>{c.commit.message}</TableCell>
+                <TableCell>{redact(c.commit.message)}</TableCell>
                 <TableCell>
                   {principals.find((p) => p.id === c.commit.author)?.name ?? c.commit.author}
                 </TableCell>

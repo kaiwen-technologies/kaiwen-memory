@@ -25,7 +25,7 @@ import * as React from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useLocale } from '../../../state/appearance';
 import type { ProtoActivity } from '../../data';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import { PageHeader, QueryBoundary, useDemo, useProtoQuery, useRedactionText } from '../../shell';
 import { TimeText } from '../memories/parts';
 
 const PAGE_SIZE = 20;
@@ -127,6 +127,7 @@ export default function Page() {
 }
 
 function Feed({ workspaceId, type }: { workspaceId: string; type: string | null }) {
+  const redact = useRedactionText();
   const { t } = useTranslation();
   const { locale } = useLocale();
   const [cursors, setCursors] = React.useState<(string | null)[]>([null]);
@@ -180,7 +181,7 @@ function Feed({ workspaceId, type }: { workspaceId: string; type: string | null 
                         className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                       />
                       <div className="flex min-w-0 flex-1 flex-col gap-1">
-                        <span className="font-medium wrap-break-word">{a.title}</span>
+                        <span className="font-medium wrap-break-word">{redact(a.title)}</span>
                         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                           <Badge variant="outline">{t(`product.activity.types.${a.kind}`)}</Badge>
                           <span>{name(a.actorId)}</span>
@@ -190,7 +191,9 @@ function Feed({ workspaceId, type }: { workspaceId: string; type: string | null 
                       <Link
                         to={target.to}
                         className="shrink-0 text-xs underline underline-offset-4"
-                        aria-label={t(`product.activity.open.${target.kind}`, { title: a.title })}
+                        aria-label={t(`product.activity.open.${target.kind}`, {
+                          title: redact(a.title),
+                        })}
                       >
                         {t(`product.activity.view.${target.kind}`)}
                       </Link>

@@ -85,9 +85,11 @@ describe('overview', () => {
 
   it('hides vault-wide totals and admin cards when access is restricted', async () => {
     await open('/app?scenario=restricted');
+    // The restriction is stated in the always-visible notice, before anything is expanded.
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Vault-wide totals are hidden/);
     await expandDetails();
     expect(await screen.findByRole('heading', { level: 2, name: 'Storage' })).toBeInTheDocument();
-    await screen.findByText(/Vault-wide totals are hidden/);
+    expect((await screen.findAllByText(/Vault-wide totals are hidden/)).length).toBe(2);
     expect(screen.queryByText('Memories in the vault')).not.toBeInTheDocument();
     expect((await screen.findAllByText('Access restricted')).length).toBeGreaterThan(0);
   });

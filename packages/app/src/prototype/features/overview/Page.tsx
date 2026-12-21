@@ -53,7 +53,7 @@ const KIND_ORDER = [
 export default function Page() {
   const { t } = useTranslation();
   const { locale } = useLocale();
-  const { workspaceId, projectId } = useDemo();
+  const { workspaceId, projectId, scenario } = useDemo();
   const n = (v: number) => formatNumber(locale, v);
   const workspaces = useProtoQuery<{ items: Workspace[] }>({
     operationId: 'list_workspaces',
@@ -93,7 +93,10 @@ export default function Page() {
       />
       <div className="flex flex-col gap-4">
         <Alert>
-          <AlertDescription>{t('product.overview.syntheticNote')}</AlertDescription>
+          <AlertDescription>
+            {t('product.overview.syntheticNote')}
+            {scenario === 'restricted' ? ` ${t('product.overview.storage.restrictedNote')}` : null}
+          </AlertDescription>
         </Alert>
 
         <Section plain id="ov-context" title={t('product.overview.context.title')}>

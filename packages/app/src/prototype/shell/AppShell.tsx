@@ -31,12 +31,12 @@ function SearchTrigger() {
     <Button
       variant="outline"
       size="sm"
-      className="min-w-0 justify-start text-muted-foreground sm:w-56"
+      className="ms-auto min-w-0 justify-center px-2 text-muted-foreground sm:w-56 sm:justify-start sm:px-2.5"
       aria-label={t('product.shell.header.searchLabel')}
       onClick={() => setOpen(true)}
     >
       <SearchIcon aria-hidden="true" />
-      <span className="truncate">{t('product.shell.header.search')}</span>
+      <span className="hidden truncate sm:inline">{t('product.shell.header.search')}</span>
       <Kbd className="ms-auto hidden sm:inline-flex">{SHORTCUT_HINT}</Kbd>
     </Button>
   );
@@ -74,8 +74,8 @@ export function AppShell() {
             <SidebarTrigger label={t('product.shell.nav.toggle')} />
             <Separator orientation="vertical" className="hidden h-5 sm:block" />
             <Breadcrumbs />
-            <div className="ms-auto flex flex-wrap items-center gap-2">
-              <SearchTrigger />
+            <SearchTrigger />
+            <div className="basis-full sm:basis-auto">
               <ContextSwitcher />
             </div>
           </div>
