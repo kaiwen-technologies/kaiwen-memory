@@ -71,11 +71,21 @@ function discardMutations(queryClient: QueryClient, workspaceId: string | undefi
   return removed;
 }
 
+/**
+ * What a discard removes: EVERY query in scope, whatever its state and whoever asked (an application transition or
+ * `attachErrorDiscard` after an error answer). A query without response data is not free of sensitive information:
+ * its key (it carries parameters such as typed search words), its error message and its error metadata can retain
+ * information of the previous authorization context, and so can the failed read that reported the transition. The
+ * epoch is bumped whenever anything was removed, so mounted observers re-key onto a fresh query, refetch once and
+ * never render a previous context's error. Loops are prevented by `attachErrorDiscard`, which recognizes that one
+ * refetch as the echo of the discard (see discard-errors.ts), not by keeping failed reads.
+ */
 export interface InvalidationController {
   /**
    * Cancels in-flight reads and removes cached data. `workspaceId` scopes redaction, session purge and
    * workspace change to one workspace; the other reasons always discard everything. Matching drafts are deleted
-   * on redaction/purge/vault replacement and kept (but re-validated by their binding) otherwise.
+   * on redaction/purge/vault replacement and kept (but re-validated by their binding) otherwise. Failed reads are removed too
+   * (see the note above).
    */
   discard(reason: DiscardReason, workspaceId?: string): Promise<void>;
   /** Feed the daemon-reported identity; discards everything when it changes. Returns the reason if it did. */
@@ -96,10 +106,9 @@ export function createInvalidationController(
   const discard = async (reason: DiscardReason, workspaceId?: string): Promise<void> => {
     const scoped = !GLOBAL.has(reason) && workspaceId !== undefined;
     const queryKey = scoped ? queryKeys.workspace(workspaceId).all() : queryKeys.all();
-    // Only queries that hold data or are loading need discarding. A query that merely ended in an error holds
-    // nothing to hide and is kept: removing it would make its mounted observer refetch and fail again (a loop
-    // when the discard itself was triggered by that error).
-    const needsDiscard = (q: Query) => q.state.data !== undefined || q.state.fetchStatus !== 'idle';
+    // A query that never fetched (pending and idle) holds neither a response nor an error: left alone.
+    const needsDiscard = (q: Query) =>
+      q.state.data !== undefined || q.state.fetchStatus !== 'idle' || q.state.status === 'error';
     const find = () => queryClient.getQueryCache().findAll({ queryKey }).filter(needsDiscard);
     // Taken BEFORE the cancellation: a read that is loading now holds no data afterwards, but its observer must
     // still be re-keyed.

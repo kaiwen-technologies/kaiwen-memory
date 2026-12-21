@@ -53,12 +53,13 @@ function codeOf(error: unknown): string | undefined {
   return undefined;
 }
 
-/** Upper bound of the memo; the oldest entry is dropped first. */
-export const MAX_DISCARD_MEMO_ENTRIES = 256;
+/** True when a discard of scope `bumped` already discarded everything a discard of scope `mine` would. */
+const covers = (bumped: string | undefined, mine: string | undefined) =>
+  bumped === undefined || bumped === mine;
 
 interface MemoEntry {
-  /** `reason|workspace` of the discard that the query's failure caused or was covered by. */
-  readonly id: string;
+  /** Scope the bump that produced `epoch` discarded (a workspace id, or undefined for everything). */
+  readonly scope: string | undefined;
   /** Workspace of the query (the epoch of a query is the epoch of its workspace). */
   readonly workspaceId: string | undefined;
   /** Epoch (`EpochStore.snapshot`) the discard produced; only a failure of a query KEYED with it is suppressed. */
@@ -87,21 +88,25 @@ interface InFlight {
  * - A failing QUERY discards, except for ONE kind of echo. A discard that actually bumped the epoch re-keys the
  *   mounted observers and they refetch automatically (privacy failures are never auto-retried and there is no
  *   focus refetch). For each query that discard covered (the one that failed, and every one it removed or
- *   cancelled) the memo records the epoch the bump PRODUCED. The first failure of such a query keyed with that
- *   epoch, with the same reason and workspace, is that automatic refetch: it is suppressed and the entry is
- *   CONSUMED. Every other failure is a new event: a later failure of the same query at the same epoch (manual
- *   retry, remount, refetch), another query, reason or workspace, and any failure after a discard that bumped
- *   nothing (such a discard records nothing, so it creates no echo). Each further discard is therefore driven by
- *   an explicit request, never by the previous discard: no storm.
+ *   cancelled) the memo records the epoch the bump PRODUCED and the scope it discarded. The first failure of such
+ *   a query keyed with that epoch, WITH ANY discard code, when the bumped scope covers the scope its reason would
+ *   discard (a global bump covers everything, a workspace bump only that workspace), is that automatic refetch:
+ *   it is suppressed and the entry is CONSUMED. Every other failure is a new event: a later failure of the same
+ *   query at the same epoch (manual retry, remount, refetch), another query, a global failure after a workspace
+ *   bump, and any failure after a discard that bumped nothing (it records nothing). Each further discard is
+ *   therefore driven by an explicit request, never by the previous discard: no storm, however the codes mix.
  *   Residual limitation: data that is not refetched stays visible until a discard or a refetch reaches it; how
  *   quickly a redaction reaches a UI that does not happen to request something is the privacy-freshness
  *   requirement (change notification or revalidation) that must be accepted before real daemon connectivity.
  * - A failure of a query keyed with an epoch that is no longer current was started before the latest bump: its
  *   observer was already re-keyed, so it is ignored.
- * - Discards of the same reason and workspace are coalesced until the one in flight has bumped the epoch.
- * - Pending memo entries advance with every bump this attacher causes, is cleared by any other bump (an application-level
- *   discard), forgets an entry only when the current-epoch query succeeds or is removed (never for a removal by
- *   the running discard, nor for the garbage collection of a superseded key), and is size-capped.
+ * - A failure whose scope an unbumped discard already covers JOINS that discard whatever its reason: the discard
+ *   clears at least what the reason requires (global reasons clear all drafts, workspace reasons that
+ *   workspace's), and two reasons can no longer start overlapping discards that re-key each other.
+ * - Pending memo entries advance with every bump this attacher causes, are cleared by any other bump (an
+ *   application-level discard), are forgotten only when the current-epoch query succeeds or is removed (never for
+ *   a removal by the running discard, nor for the garbage collection of a superseded key), (one per observed query: there is no size cap, see `remember`),
+ *   and are dropped when the query loses its last observer.
  *   Nothing is suppressed over time.
  *
  * Returns the unsubscribe function.
@@ -117,13 +122,9 @@ export function attachErrorDiscard(
   const inFlight = new Map<string, InFlight>();
 
   const remember = (logical: string, entry: MemoEntry) => {
-    memo.delete(logical); // re-insert: the newest entries survive the cap
+    // No size cap: an evicted entry would turn its query's echo into a new event and restart a loop. Entries exist
+    // only for OBSERVED queries and are dropped when the query succeeds, is removed, or loses its last observer.
     memo.set(logical, entry);
-    while (memo.size > MAX_DISCARD_MEMO_ENTRIES) {
-      const oldest = memo.keys().next();
-      if (oldest.done) break;
-      memo.delete(oldest.value);
-    }
   };
 
   const isObserved = (key: readonly unknown[]) =>
@@ -131,10 +132,14 @@ export function attachErrorDiscard(
     0;
 
   /** Records the epoch the covered queries now have. Called only when a bump produced that epoch. */
-  const record = (id: string, flight: InFlight) => {
+  const record = (flight: InFlight) => {
     for (const [logical, c] of flight.covered) {
       if (c.key && !isObserved(c.key)) continue;
-      remember(logical, { id, workspaceId: c.workspaceId, epoch: store.snapshot(c.workspaceId) });
+      remember(logical, {
+        scope: flight.scope,
+        workspaceId: c.workspaceId,
+        epoch: store.snapshot(c.workspaceId),
+      });
     }
   };
 
@@ -144,14 +149,19 @@ export function attachErrorDiscard(
     trigger?: { logical: string; workspaceId: string | undefined; key: readonly unknown[] },
   ) => {
     const id = `${reason}|${workspaceId ?? '*'}`;
-    const running = inFlight.get(id);
-    if (running && !running.bumped) {
-      // identical report while its discard has not bumped yet: one event
-      if (trigger)
+    const mine = discardScope(reason, workspaceId);
+    // A report whose scope an unbumped discard already covers is part of that discard, WHATEVER its reason: the
+    // discard clears at least what this reason requires. Two failures with different codes therefore cannot
+    // start two overlapping discards that bump (and re-key) each other's observers.
+    let running: InFlight | undefined;
+    for (const f of inFlight.values()) if (!f.bumped && covers(f.scope, mine)) running = f;
+    if (running) {
+      if (trigger) {
         running.covered.set(trigger.logical, {
           workspaceId: trigger.workspaceId,
           key: trigger.key,
         });
+      }
       return;
     }
     const flight: InFlight = {
@@ -181,11 +191,15 @@ export function attachErrorDiscard(
     const current = store.snapshot(workspaceId);
     // started before the latest bump: the observer was re-keyed and this answer is about discarded state
     if (keyEpoch !== undefined && keyEpoch !== current) return;
-    const id = `${reason}|${workspaceId ?? '*'}`;
     const logical = logicalKey(key);
     const entry = memo.get(logical);
-    if (entry && entry.id === id && entry.epoch === current) {
-      // the FIRST failure of a query keyed with the epoch a bump produced: the automatic re-keyed refetch
+    if (
+      entry &&
+      entry.epoch === current &&
+      covers(entry.scope, discardScope(reason, workspaceId))
+    ) {
+      // the FIRST failure of a query keyed with the epoch a bump produced, whatever its code, when that bump
+      // already discarded everything this reason would discard: the automatic re-keyed refetch
       memo.delete(logical); // consumed: any later failure at this epoch (retry, remount, refetch) is new
       return;
     }
@@ -221,9 +235,9 @@ export function attachErrorDiscard(
       return;
     }
     for (const entry of memo.values()) entry.epoch = store.snapshot(entry.workspaceId);
-    for (const [id, flight] of causes) {
+    for (const [, flight] of causes) {
       flight.bumped = true;
-      record(id, flight);
+      record(flight);
     }
   });
 
@@ -231,6 +245,9 @@ export function attachErrorDiscard(
     if (event.type === 'updated') {
       if (event.action.type === 'error') onQueryError(event.action.error, event.query.queryKey);
       else if (event.action.type === 'success') forget(event.query.queryKey);
+    } else if (event.type === 'observerRemoved') {
+      // nobody waits for the echo any more: a later mount of the same key is a new event
+      if (event.query.getObserversCount() === 0) forget(event.query.queryKey);
     } else if (event.type === 'removed') {
       // a removal made by a discard is not an end of the query's life: its memo stays (and advances with the bump)
       if (!ownRemovals.delete(JSON.stringify(event.query.queryKey))) forget(event.query.queryKey);

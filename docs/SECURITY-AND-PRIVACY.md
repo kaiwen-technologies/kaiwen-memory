@@ -82,3 +82,7 @@ Conversation binding ([ADR-0030](adr/0030-session-binding-and-checkpoint-freshne
 ## Implemented controls and limits (M4-R2, 2026-12-04)
 
 Per-session capture authorization, metadata-only tool events by default, call-id binding, owner session purge ([ADR-0031](adr/0031-capture-authorization-and-session-purge.md), Proposed). Three different things: **logical deletion** (archive; content stays in history), **application purge** (event payloads and checkpoint text of one session destroyed and the log truncated; memories, digests, receipts and earlier backups remain) and **forensic erasure** (not provided). Authorization is adapter-enforced and does not protect against a process of the same OS user.
+
+## UI real-connectivity gates
+
+Before the web or desktop UI connects to a real daemon, the gates RC-1 to RC-4 of [UI-AND-UX](UI-AND-UX.md#real-connectivity-acceptance-gates-rc-1-to-rc-4) must be shown against the daemon (commit-derived text, derived responses, pagination, error and cache privacy), in addition to ADR-0055, the privacy-freshness policy and G3. They are acceptance gates, not implemented features.
