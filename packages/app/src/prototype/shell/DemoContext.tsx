@@ -1,5 +1,4 @@
 import type { DiscardReason } from '@kaiwen-technologies/api-client';
-import { useQueryClient } from '@tanstack/react-query';
 import { useInvalidation } from '../../state/invalidation-provider';
 import { PlatformProvider, usePlatform } from '../../state/platform';
 import * as React from 'react';
@@ -51,7 +50,6 @@ export function DemoProvider({
 }: DemoProviderProps) {
   const outer = usePlatform();
   const { controller } = useInvalidation();
-  const queryClient = useQueryClient();
   const [store] = React.useState(() => injected ?? new DemoStore());
   const [scenario, setScenarioState] = React.useState<ScenarioId>(
     () => initialScenario ?? DEFAULT_SCENARIO,
@@ -110,14 +108,10 @@ export function DemoProvider({
     const reason = pendingDiscard.current;
     if (reason === null) return;
     pendingDiscard.current = null;
-    void (async () => {
-      await controller.discard(reason);
-      // `discard` only removes queries that hold data or are loading: a read that FAILED (for example every read of
-      // the `disconnected` scenario) holds nothing to discard and would stay failed under the new adapter, so the
-      // failed reads are reset here and the mounted ones refetch.
-      await queryClient.resetQueries({ predicate: (q) => q.state.status === 'error' });
-    })();
-  }, [generation, controller, queryClient]);
+    // The corrected foundation `discard` also removes failed reads and re-keys the mounted observers (epoch), so a
+    // failed scenario (for example `disconnected`) is refetched under the new adapter without a separate reset.
+    void controller.discard(reason);
+  }, [generation, controller]);
 
   const setWorkspaceId = React.useCallback(
     (id: string) => {
