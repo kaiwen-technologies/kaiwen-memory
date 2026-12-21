@@ -30,13 +30,21 @@ export type Dataset = 'normal' | 'empty';
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-export const ok = <T>(data: T, status = 200): OperationResult<T> => ({ ok: true, status, data });
+export const ok = <T>(data: T, status = 200): OperationResult<T> => ({
+  ok: true,
+  status,
+  data,
+});
 export const fail = (
   status: number,
   code: string,
   message: string,
   extra: Partial<OperationError> = {},
-): OperationResult<never> => ({ ok: false, status, error: { code, message, ...extra } });
+): OperationResult<never> => ({
+  ok: false,
+  status,
+  error: { code, message, ...extra },
+});
 
 export const notFound = (what: string): OperationResult<never> =>
   fail(404, 'NOT_FOUND', `${what} was not found or is not visible.`);
@@ -98,7 +106,14 @@ export class DemoStore {
   private state: Fixtures;
   private dataset: Dataset = 'normal';
   private writes = new Map<string, StoredWrite>();
-  private counters = { evidence: 0, context: 0, backup: 0, relation: 0, checkpoint: 0, session: 0 };
+  private counters = {
+    evidence: 0,
+    context: 0,
+    backup: 0,
+    relation: 0,
+    checkpoint: 0,
+    session: 0,
+  };
   /** Incremented by every reset; adapters and providers use it to notice that everything changed. */
   generation = 0;
 
@@ -128,7 +143,13 @@ export class DemoStore {
       conflicts: [],
       backups: [],
       redactedMemoryIds: [],
-      storage: { ...f.storage, memories: 0, commits: 0, database_bytes: 24_576, wal_bytes: 0 },
+      storage: {
+        ...f.storage,
+        memories: 0,
+        commits: 0,
+        database_bytes: 24_576,
+        wal_bytes: 0,
+      },
     };
   }
 
@@ -171,7 +192,10 @@ export class DemoStore {
 
   private page<T>(
     all: T[],
-    params: { cursor?: string | null | undefined; limit?: number | null | undefined },
+    params: {
+      cursor?: string | null | undefined;
+      limit?: number | null | undefined;
+    },
     query: Record<string, unknown>,
   ): OperationResult<Page<T>> {
     const limit = params.limit ?? DEFAULT_PAGE_LIMIT;
@@ -200,7 +224,9 @@ export class DemoStore {
   }
   listProjects(workspaceId: string) {
     if (!this.hasWorkspace(workspaceId)) return notFound('The workspace');
-    return ok({ items: clone(this.state.projects.filter((p) => p.workspace_id === workspaceId)) });
+    return ok({
+      items: clone(this.state.projects.filter((p) => p.workspace_id === workspaceId)),
+    });
   }
 
   listMemories(
@@ -209,6 +235,8 @@ export class DemoStore {
     paging: { cursor?: string | null; limit?: number | null } = {},
     /** Memories for which the text filter never matches (redacted ones: matching would reveal their content). */
     textExclude?: (m: Memory) => boolean,
+    /** Authorization: records for which this is false are removed BEFORE paging, so they never shape a page or a cursor. */
+    authorized: (m: Memory) => boolean = () => true,
   ) {
     if (!this.hasWorkspace(workspaceId)) return notFound('The workspace');
     const text = filter.text?.trim().toLowerCase();
@@ -216,6 +244,7 @@ export class DemoStore {
       .filter(
         (m) =>
           m.workspace_id === workspaceId &&
+          authorized(m) &&
           (filter.project_id === undefined || m.project_id === filter.project_id) &&
           (filter.status === undefined || m.status === filter.status) &&
           (filter.kind === undefined || m.kind === filter.kind) &&
@@ -242,7 +271,9 @@ export class DemoStore {
 
   listEvidence(workspaceId: string, id: string) {
     if (!this.memory(workspaceId, id)) return notFound('The memory');
-    return ok({ items: clone(this.state.evidence.filter((e) => e.memory_id === id)) });
+    return ok({
+      items: clone(this.state.evidence.filter((e) => e.memory_id === id)),
+    });
   }
 
   listRelations(workspaceId: string, opts: { memoryId?: string; includeRemoved?: boolean } = {}) {
@@ -273,7 +304,9 @@ export class DemoStore {
     if (!this.hasWorkspace(workspaceId)) return notFound('The workspace');
     const tokens = body.query.toLowerCase().split(/\s+/).filter(Boolean);
     if (tokens.length === 0)
-      return fail(400, 'INVALID_ARGUMENT', 'The query must not be empty.', { field: 'query' });
+      return fail(400, 'INVALID_ARGUMENT', 'The query must not be empty.', {
+        field: 'query',
+      });
     const hits: SearchHit[] = [];
     for (const m of this.state.memories) {
       if (m.workspace_id !== workspaceId || m.status !== 'active' || hidden(m)) continue;
@@ -305,12 +338,15 @@ export class DemoStore {
     workspaceId: string,
     paging: { cursor?: string | null; limit?: number | null } = {},
     memoryId?: string,
+    /** Authorization: removed BEFORE paging (see listMemories). */
+    authorized: (c: Commit) => boolean = () => true,
   ) {
     if (!this.hasWorkspace(workspaceId)) return notFound('The workspace');
     const all = this.state.commits
       .filter(
         (c) =>
           c.commit.workspace_id === workspaceId &&
+          authorized(c) &&
           (!memoryId || c.changes.some((ch) => ch.memory_id === memoryId)),
       )
       .sort((a, b) => b.commit.seq - a.commit.seq);
@@ -352,7 +388,10 @@ export class DemoStore {
     const revs = this.state.revisions[id] ?? [];
     const a = revs.find((r) => r.revision === from);
     const b = revs.find((r) => r.revision === to);
-    if (!a || !b) return fail(400, 'INVALID_ARGUMENT', 'Unknown revision.', { field: 'revision' });
+    if (!a || !b)
+      return fail(400, 'INVALID_ARGUMENT', 'Unknown revision.', {
+        field: 'revision',
+      });
     return ok({
       memory_id: id,
       before_revision: from,
@@ -424,14 +463,19 @@ export class DemoStore {
     });
   }
 
-  listSessions(workspaceId: string, paging: { limit?: number | null } = {}) {
+  listSessions(
+    workspaceId: string,
+    paging: { limit?: number | null } = {},
+    /** Authorization: removed BEFORE the limit is applied, so hidden sessions never shorten the answer. */
+    authorized: (s: Session) => boolean = () => true,
+  ) {
     if (!this.hasWorkspace(workspaceId)) return notFound('The workspace');
     const projectIds = new Set(
       this.state.projects.filter((p) => p.workspace_id === workspaceId).map((p) => p.id),
     );
     const limit = Math.min(paging.limit ?? DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
     const items = this.state.sessions
-      .filter((s) => s.project_id && projectIds.has(s.project_id))
+      .filter((s) => s.project_id && projectIds.has(s.project_id) && authorized(s))
       .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
       .slice(0, limit);
     return ok({ items: clone(items) });
@@ -466,7 +510,9 @@ export class DemoStore {
     return c ? ok(clone(c)) : notFound('The checkpoint');
   }
   listSessionEvents(sessionId: string) {
-    return ok({ items: clone(this.state.sessionEvents.filter((e) => e.sessionId === sessionId)) });
+    return ok({
+      items: clone(this.state.sessionEvents.filter((e) => e.sessionId === sessionId)),
+    });
   }
   listReceipts(workspaceId: string, sessionId?: string) {
     if (!this.hasWorkspace(workspaceId)) return notFound('The workspace');
@@ -495,10 +541,12 @@ export class DemoStore {
   listActivity(
     workspaceId: string,
     paging: { cursor?: string | null; limit?: number | null } = {},
+    /** Authorization: removed BEFORE paging (see listMemories). */
+    authorized: (a: ProtoActivity) => boolean = () => true,
   ) {
     if (!this.hasWorkspace(workspaceId)) return notFound('The workspace');
     return this.page(
-      this.state.activity.filter((a) => a.workspaceId === workspaceId),
+      this.state.activity.filter((a) => a.workspaceId === workspaceId && authorized(a)),
       paging,
       { workspaceId, what: 'activity' },
     );
@@ -581,18 +629,26 @@ export class DemoStore {
     fp: string,
     result: MemoryWriteResult,
   ): void {
-    if (key) this.writes.set(`${scope}|${key}`, { fingerprint: fp, result: clone(result) });
+    if (key)
+      this.writes.set(`${scope}|${key}`, {
+        fingerprint: fp,
+        result: clone(result),
+      });
   }
 
   private validate(patch: MemoryPatch, creating: boolean): OperationResult<never> | undefined {
     if (creating && !patch.title?.trim())
-      return fail(400, 'INVALID_ARGUMENT', 'A title is required.', { field: 'title' });
+      return fail(400, 'INVALID_ARGUMENT', 'A title is required.', {
+        field: 'title',
+      });
     if (patch.title != null && (patch.title.trim() === '' || patch.title.length > 200))
       return fail(400, 'INVALID_ARGUMENT', 'The title must be 1 to 200 characters.', {
         field: 'title',
       });
     if (patch.content != null && patch.content.length > 20_000)
-      return fail(400, 'INVALID_ARGUMENT', 'The content is too long.', { field: 'content' });
+      return fail(400, 'INVALID_ARGUMENT', 'The content is too long.', {
+        field: 'content',
+      });
     if (patch.kind != null && !KINDS.has(patch.kind))
       return fail(400, 'INVALID_ARGUMENT', 'Unknown kind.', { field: 'kind' });
     if (patch.importance != null && (patch.importance < 0 || patch.importance > 100))
@@ -700,7 +756,12 @@ export class DemoStore {
       patch.valid_to !== undefined ||
       patch.evidence != null;
     if (!changed)
-      return ok({ memory: clone(m), commit: null, replayed: false, validity_changes: [] });
+      return ok({
+        memory: clone(m),
+        commit: null,
+        replayed: false,
+        validity_changes: [],
+      });
     const commit = this.nextCommit(
       workspaceId,
       patch.message?.trim() || `Update memory: ${patch.title ?? m.title}`,
@@ -753,7 +814,9 @@ export class DemoStore {
       body.project_id &&
       !this.state.projects.some((p) => p.id === body.project_id && p.workspace_id === workspaceId)
     )
-      return fail(400, 'INVALID_ARGUMENT', 'Unknown project.', { field: 'project_id' });
+      return fail(400, 'INVALID_ARGUMENT', 'Unknown project.', {
+        field: 'project_id',
+      });
     const n =
       this.state.memories
         .filter((m) => m.workspace_id === workspaceId)
@@ -833,7 +896,9 @@ export class DemoStore {
         currentRevision: m.revision,
       });
     if (m.status === 'archived')
-      return fail(400, 'INVALID_ARGUMENT', 'The memory is already archived.', { field: 'status' });
+      return fail(400, 'INVALID_ARGUMENT', 'The memory is already archived.', {
+        field: 'status',
+      });
     const commit = this.nextCommit(workspaceId, message?.trim() || `Archive memory: ${m.title}`);
     m.status = 'archived';
     m.revision += 1;

@@ -1,5 +1,5 @@
 import { MAX_READ_RETRIES } from '@kaiwen-technologies/api-client';
-import type { Memory } from '@kaiwen-technologies/api-client';
+import type { ContextReceipt, Memory } from '@kaiwen-technologies/api-client';
 import {
   MockPlatformAdapter,
   type MockHandler,
@@ -16,6 +16,7 @@ import {
   type ScenarioId,
 } from './scenarios';
 import { REDACTED_DIGEST, fail, notFound, ok, type DemoStore, type MemoryPatch } from './store';
+import type { ProtoConflict } from './types';
 
 /**
  * Operation ids served by the prototype adapter.
@@ -27,6 +28,9 @@ import { REDACTED_DIGEST, fail, notFound, ok, type DemoStore, type MemoryPatch }
  */
 /** Shown instead of a commit message that would name a redacted memory's title (prototype fixture text, English). */
 export const REDACTED_COMMIT_MESSAGE = 'Change to a redacted memory (details withheld)';
+
+/** Replaces a replayed-context line that carried a redacted memory's text (prototype fixture text, English). */
+export const REDACTED_CONTEXT_LINE = '- (redacted memory, content withheld)';
 
 export const CATALOGUE_OPERATIONS = [
   'health',
@@ -229,6 +233,96 @@ export function createPrototypeAdapter(
         }
       : cm;
 
+  /** Restricted access only: the memory is hidden (or unknown to the caller). */
+  const hiddenId = (workspaceId: string, id: string): boolean =>
+    restricted && hiddenMemoryId(workspaceId, id);
+  const redactedId = (id: string): boolean => {
+    const m = store.data.memories.find((x) => x.id === id);
+    return m !== undefined && isRedacted(m);
+  };
+
+  /**
+   * Derived answers (impact, receipts, replayed context, conflicts) are masked at this boundary with the same two
+   * rules as the records themselves: a hidden memory is absent (its id, title, text and edges are removed); a
+   * redacted memory keeps its id but loses every title and text.
+   */
+  const maskImpact = <
+    T extends {
+      direct_dependents: { memory_id: string; title: string; path: string[] }[];
+      transitive_dependents: {
+        memory_id: string;
+        title: string;
+        path: string[];
+      }[];
+      proposed_validity_changes: { memory_id: string; path: string[] }[];
+    },
+  >(
+    workspaceId: string,
+    r: T,
+  ): T => {
+    // a dependent reached THROUGH a hidden memory would reveal that memory's edges: it is dropped with it
+    const through = (path: string[]) => !path.some((id) => hiddenId(workspaceId, id));
+    const node = <N extends { memory_id: string; title: string; path: string[] }>(n: N): N =>
+      redactedId(n.memory_id) ? { ...n, title: '' } : n;
+    return {
+      ...r,
+      direct_dependents: r.direct_dependents.filter((n) => through(n.path)).map(node),
+      transitive_dependents: r.transitive_dependents.filter((n) => through(n.path)).map(node),
+      proposed_validity_changes: r.proposed_validity_changes.filter((n) => through(n.path)),
+    };
+  };
+
+  const maskReceipt = (
+    workspaceId: string,
+    receipt: ContextReceipt,
+    text: string,
+  ): { receipt: ContextReceipt; text: string } => {
+    const sensitive = (id: string) => hiddenId(workspaceId, id) || redactedId(id);
+    const touched =
+      receipt.items.some((it) => sensitive(it.memory_id) || it.supports.some(sensitive)) ||
+      receipt.exclusions.some((e) => sensitive(e.memory_id));
+    if (!touched) return { receipt, text };
+    // the replayed text has one `- <title>: <content>` line per item: the lines of masked memories are removed
+    // (hidden) or replaced (redacted); matching on the label AND the stored content survives a renamed title
+    const lines: string[] = [];
+    for (const line of text.split('\n')) {
+      const owner = receipt.items.find((it) => {
+        const m = store.data.memories.find((x) => x.id === it.memory_id);
+        return (
+          sensitive(it.memory_id) &&
+          ((it.label !== '' && line.startsWith(`- ${it.label}: `)) ||
+            (m !== undefined && m.content !== '' && line.includes(m.content)) ||
+            (m !== undefined && m.title !== '' && line.includes(m.title)))
+        );
+      });
+      if (!owner) lines.push(line);
+      else if (!hiddenId(workspaceId, owner.memory_id)) lines.push(REDACTED_CONTEXT_LINE);
+    }
+    const masked = lines.join('\n');
+    return {
+      text: masked,
+      receipt: {
+        ...receipt,
+        items: receipt.items
+          .filter((it) => !hiddenId(workspaceId, it.memory_id))
+          .map((it) => ({
+            ...it,
+            label: redactedId(it.memory_id) ? '' : it.label,
+            supports: it.supports.filter((id) => !hiddenId(workspaceId, id)),
+          })),
+        exclusions: receipt.exclusions.filter((e) => !hiddenId(workspaceId, e.memory_id)),
+        // size and digest were derived from the unmasked text: they would be an oracle for it
+        bytes: masked.length,
+        estimated_tokens: Math.ceil(masked.length / 4),
+        context_sha256: REDACTED_DIGEST,
+        redacted: true,
+      },
+    };
+  };
+
+  const maskConflict = (x: ProtoConflict): ProtoConflict =>
+    redactedId(x.memoryId) ? { ...x, mainText: '', branchText: '' } : x;
+
   const p = (c: OperationCall, name: string): string => c.path?.[name] ?? '';
   const q = (c: OperationCall) => c.query ?? {};
   const body = <T>(c: OperationCall): T => (c.body ?? {}) as T;
@@ -250,7 +344,9 @@ export function createPrototypeAdapter(
     list_workspaces: () => {
       const all = store.listWorkspaces();
       if (!restricted || !all.ok) return all;
-      return ok({ items: all.data.items.filter((w) => w.id === RESTRICTED_WORKSPACE_ID) });
+      return ok({
+        items: all.data.items.filter((w) => w.id === RESTRICTED_WORKSPACE_ID),
+      });
     },
     list_projects: (c) => {
       const r = store.listProjects(p(c, 'workspace_id'));
@@ -273,10 +369,12 @@ export function createPrototypeAdapter(
         { cursor: str(qq.cursor) ?? null, limit: num(qq.limit) ?? null },
         // a word typed into the filter must not reveal whether a redacted memory's content contains it
         isRedacted,
+        // hidden records leave the set BEFORE paging: they never shorten a page or shape a cursor
+        (m) => !hidden(m),
       );
       if (!r.ok) return r;
       return ok({
-        items: r.data.items.filter((m) => !hidden(m)).map(mask),
+        items: r.data.items.map(mask),
         next_cursor: r.data.next_cursor,
       });
     },
@@ -315,18 +413,18 @@ export function createPrototypeAdapter(
         ws,
         { cursor: str(qq.cursor) ?? null, limit: num(qq.limit) ?? null },
         str(qq.memory_id),
+        // hidden commits leave the set BEFORE paging (see list_memories)
+        (x) =>
+          !hiddenCommit(
+            x.changes.map((ch) => ch.memory_id),
+            ws,
+          ),
       );
       if (!r.ok) return r;
-      const visible = restricted
-        ? r.data.items.filter(
-            (x) =>
-              !hiddenCommit(
-                x.changes.map((ch) => ch.memory_id),
-                ws,
-              ),
-          )
-        : r.data.items;
-      return ok({ items: visible.map(maskCommitMessage), next_cursor: r.data.next_cursor });
+      return ok({
+        items: r.data.items.map(maskCommitMessage),
+        next_cursor: r.data.next_cursor,
+      });
     },
     show_commit: (c) => {
       const r = store.showCommit(p(c, 'workspace_id'), p(c, 'commit_ref'));
@@ -411,16 +509,20 @@ export function createPrototypeAdapter(
     impact: (c) => {
       const g = guardMemory(p(c, 'workspace_id'), p(c, 'memory_id'));
       if (g) return g;
-      return store.impact(
+      const r = store.impact(
         p(c, 'workspace_id'),
         p(c, 'memory_id'),
         body<{ proposal?: string }>(c).proposal ?? 'update',
       );
+      return r.ok ? ok(maskImpact(p(c, 'workspace_id'), r.data)) : r;
     },
     list_sessions: (c) => {
-      const r = store.listSessions(p(c, 'workspace_id'), { limit: num(q(c).limit) ?? null });
-      if (!r.ok || !restricted) return r;
-      return ok({ items: r.data.items.filter((s) => !isHiddenProject(s.project_id)) });
+      // hidden sessions leave the set BEFORE the limit is applied (see list_memories)
+      return store.listSessions(
+        p(c, 'workspace_id'),
+        { limit: num(q(c).limit) ?? null },
+        (s) => !isHiddenProject(s.project_id),
+      );
     },
     get_session: (c) => {
       const r = store.getSession(p(c, 'workspace_id'), p(c, 'session_id'));
@@ -431,7 +533,9 @@ export function createPrototypeAdapter(
     list_checkpoints: (c) => {
       const r = store.listCheckpoints(p(c, 'workspace_id'), str(q(c).session_id));
       if (!r.ok || !restricted) return r;
-      return ok({ items: r.data.items.filter((x) => !isHiddenProject(x.project_id)) });
+      return ok({
+        items: r.data.items.filter((x) => !isHiddenProject(x.project_id)),
+      });
     },
     get_checkpoint: (c) => {
       const r = store.getCheckpoint(p(c, 'workspace_id'), p(c, 'checkpoint_id'));
@@ -443,16 +547,15 @@ export function createPrototypeAdapter(
     get_receipt: (c) => {
       const r = store.getReceipt(p(c, 'workspace_id'), p(c, 'context_id'));
       if (!r.ok) return r;
-      return isHiddenProject(r.data.receipt.project_id)
-        ? notFound('The context')
-        : ok(r.data.receipt);
+      if (isHiddenProject(r.data.receipt.project_id)) return notFound('The context');
+      return ok(maskReceipt(p(c, 'workspace_id'), r.data.receipt, r.data.text).receipt);
     },
     replay_context: (c) => {
       const r = store.getReceipt(p(c, 'workspace_id'), p(c, 'context_id'));
       if (!r.ok) return r;
-      return isHiddenProject(r.data.receipt.project_id)
-        ? notFound('The context')
-        : ok({ context_id: r.data.receipt.context_id, text: r.data.text });
+      if (isHiddenProject(r.data.receipt.project_id)) return notFound('The context');
+      const m = maskReceipt(p(c, 'workspace_id'), r.data.receipt, r.data.text);
+      return ok({ context_id: m.receipt.context_id, text: m.text });
     },
     list_consents: () => store.listConsents(),
     operation_status: (c) => store.operationStatus(p(c, 'workspace_id'), p(c, 'operation_id')),
@@ -480,40 +583,40 @@ export function createPrototypeAdapter(
     'proto.list_activity': (c) => {
       const ws = p(c, 'workspace_id');
       const qq = q(c);
-      const r = store.listActivity(ws, {
-        cursor: str(qq.cursor) ?? null,
-        limit: num(qq.limit) ?? null,
-      });
-      if (!r.ok) return r;
       const commitOf = (a: { kind: string; subjectId: string }) =>
         a.kind === 'commit'
           ? store.data.commits.find((x) => x.commit.commit_id === a.subjectId)
           : undefined;
+      const r = store.listActivity(
+        ws,
+        { cursor: str(qq.cursor) ?? null, limit: num(qq.limit) ?? null },
+        // hidden entries leave the set BEFORE paging (see list_memories)
+        (a) => {
+          if (!restricted) return true;
+          const cm = commitOf(a);
+          if (cm)
+            return !hiddenCommit(
+              cm.changes.map((ch) => ch.memory_id),
+              ws,
+            );
+          // session and checkpoint entries name the project's task and client: hidden with the project
+          if (a.kind === 'session_start' || a.kind === 'session_end')
+            return !isHiddenProject(
+              store.data.sessions.find((s) => s.id === a.subjectId)?.project_id,
+            );
+          if (a.kind === 'checkpoint')
+            return !isHiddenProject(
+              store.data.checkpoints.find((x) => x.id === a.subjectId)?.project_id,
+            );
+          return true;
+        },
+      );
+      if (!r.ok) return r;
       return ok({
-        items: r.data.items
-          .filter((a) => {
-            if (!restricted) return true;
-            const cm = commitOf(a);
-            if (cm)
-              return !hiddenCommit(
-                cm.changes.map((ch) => ch.memory_id),
-                ws,
-              );
-            // session and checkpoint entries name the project's task and client: hidden with the project
-            if (a.kind === 'session_start' || a.kind === 'session_end')
-              return !isHiddenProject(
-                store.data.sessions.find((s) => s.id === a.subjectId)?.project_id,
-              );
-            if (a.kind === 'checkpoint')
-              return !isHiddenProject(
-                store.data.checkpoints.find((x) => x.id === a.subjectId)?.project_id,
-              );
-            return true;
-          })
-          .map((a) => {
-            const cm = commitOf(a);
-            return cm && touchesRedacted(cm.changes) ? { ...a, title: REDACTED_COMMIT_MESSAGE } : a;
-          }),
+        items: r.data.items.map((a) => {
+          const cm = commitOf(a);
+          return cm && touchesRedacted(cm.changes) ? { ...a, title: REDACTED_COMMIT_MESSAGE } : a;
+        }),
         next_cursor: r.data.next_cursor,
       });
     },
@@ -526,22 +629,38 @@ export function createPrototypeAdapter(
       return store.listSessionEvents(p(c, 'session_id'));
     },
     'proto.list_receipts': (c) => {
-      const r = store.listReceipts(p(c, 'workspace_id'), str(q(c).session_id));
-      if (!r.ok || !restricted) return r;
-      return ok({ items: r.data.items.filter((x) => !isHiddenProject(x.project_id)) });
+      const ws = p(c, 'workspace_id');
+      const r = store.listReceipts(ws, str(q(c).session_id));
+      if (!r.ok) return r;
+      return ok({
+        items: r.data.items
+          .filter((x) => !isHiddenProject(x.project_id))
+          .map((x) => maskReceipt(ws, x, store.data.compiledText[x.context_id] ?? '').receipt),
+      });
     },
     'proto.list_agents': () => ok({ items: store.data.agents }),
     'proto.set_agent_connected': (c) =>
       store.setAgentConnected(p(c, 'agent_id'), body<{ connected: boolean }>(c).connected),
     'proto.list_branches': (c) =>
-      ok({ items: store.data.branches.filter((b) => b.workspaceId === p(c, 'workspace_id')) }),
+      ok({
+        items: store.data.branches.filter((b) => b.workspaceId === p(c, 'workspace_id')),
+      }),
     'proto.list_conflicts': (c) =>
-      ok({ items: store.data.conflicts.filter((x) => x.workspaceId === p(c, 'workspace_id')) }),
-    'proto.resolve_conflict': (c) =>
-      store.resolveConflict(
+      ok({
+        items: store.data.conflicts
+          .filter(
+            (x) =>
+              x.workspaceId === p(c, 'workspace_id') && !hiddenId(p(c, 'workspace_id'), x.memoryId),
+          )
+          .map(maskConflict),
+      }),
+    'proto.resolve_conflict': (c) => {
+      const r = store.resolveConflict(
         p(c, 'conflict_id'),
         body<{ resolution: 'main' | 'branch' }>(c).resolution,
-      ),
+      );
+      return r.ok ? ok(maskConflict(r.data)) : r;
+    },
     'proto.merge_branch': (c) => store.mergeBranch(p(c, 'branch_id')),
     'proto.list_backups': () => ok({ items: store.data.backups }),
     'proto.verify_backup': (c) => store.verifyBackup(p(c, 'backup_id')),
@@ -599,7 +718,12 @@ export function createPrototypeAdapter(
     systemTheme: options.systemTheme ?? 'light',
     systemLocale: options.systemLocale ?? 'en',
     ...(scenario === 'disconnected'
-      ? { connection: { state: 'unavailable' as const, reason: 'not_running' as const } }
+      ? {
+          connection: {
+            state: 'unavailable' as const,
+            reason: 'not_running' as const,
+          },
+        }
       : {}),
   });
 }
