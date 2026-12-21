@@ -49,12 +49,25 @@ export function Section({
   title,
   description,
   children,
+  plain = false,
 }: {
   id: string;
   title: string;
   description?: string;
   children: React.ReactNode;
+  /** A heading and content without a card around them (the page already has enough boxes). */
+  plain?: boolean;
 }) {
+  if (plain)
+    return (
+      <section aria-labelledby={id} className="flex flex-col gap-2 text-sm">
+        <h2 id={id} className="text-base font-medium">
+          {title}
+        </h2>
+        {description ? <p className="text-muted-foreground">{description}</p> : null}
+        {children}
+      </section>
+    );
   return (
     <Card>
       <CardHeader>

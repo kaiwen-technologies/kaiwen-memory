@@ -10,11 +10,16 @@ async function open(path = '/app') {
   return view;
 }
 
+/** The five system cards are folded away until asked for (progressive disclosure). */
+async function expandDetails() {
+  await userEvent.click(await screen.findByRole('button', { name: /System details/ }));
+}
+
 describe('overview', () => {
   it('summarises the active workspace and labels every number as synthetic', async () => {
     await open();
     expect(screen.getByText(/synthetic demo value/)).toBeInTheDocument();
-    expect(screen.getByText('Synthetic demo values')).toBeInTheDocument();
+    await expandDetails();
     expect(await screen.findByRole('heading', { level: 2, name: 'Memories' })).toBeInTheDocument();
     expect(
       await screen.findByRole('heading', {
@@ -80,6 +85,7 @@ describe('overview', () => {
 
   it('hides vault-wide totals and admin cards when access is restricted', async () => {
     await open('/app?scenario=restricted');
+    await expandDetails();
     expect(await screen.findByRole('heading', { level: 2, name: 'Storage' })).toBeInTheDocument();
     await screen.findByText(/Vault-wide totals are hidden/);
     expect(screen.queryByText('Memories in the vault')).not.toBeInTheDocument();
@@ -110,6 +116,7 @@ describe('overview', () => {
     const user = userEvent.setup();
     await open();
     await screen.findByRole('group', { name: 'Memories by kind' });
+    await expandDetails();
     await screen.findByRole('heading', { level: 2, name: 'System status' });
     await expectNoA11yViolations();
     await user.click(screen.getAllByRole('button', { name: 'Table' })[0]!);

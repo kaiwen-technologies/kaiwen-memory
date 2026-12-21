@@ -2,7 +2,7 @@
 export const overviewEn = {
   title: 'Overview',
   description: 'The state of the selected workspace at a glance.',
-  syntheticBadge: 'Synthetic demo values',
+  systemDetails: 'System details: agents, storage, indexing, operations, status',
   syntheticNote:
     'Every number on this page is a synthetic demo value produced by the demo data, not a measurement of a real system.',
   unknown: 'Unknown',

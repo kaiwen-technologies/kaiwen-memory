@@ -27,8 +27,7 @@ describe('settings screen', () => {
     await open();
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
     for (const name of [
-      'Appearance',
-      'Language',
+      'Appearance and language',
       'Workspace',
       'Agents',
       'Connection',
@@ -45,10 +44,9 @@ describe('settings screen', () => {
   it('switches the language to Turkish and renders the title in Turkish', async () => {
     const user = userEvent.setup();
     await open();
-    await tab(user, 'Language');
     await user.click(screen.getByRole('radio', { name: 'Türkçe' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Ayarlar' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Görünüm' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Görünüm ve dil' })).toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: 'English' }));
   });
 

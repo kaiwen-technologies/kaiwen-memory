@@ -5,8 +5,7 @@ export const settingsEn = {
   simulated: 'Simulated',
   tabs: {
     label: 'Settings sections',
-    appearance: 'Appearance',
-    language: 'Language',
+    appearance: 'Appearance and language',
     workspace: 'Workspace',
     agents: 'Agents',
     connection: 'Connection',

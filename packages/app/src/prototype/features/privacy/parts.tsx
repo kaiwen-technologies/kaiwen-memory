@@ -1,7 +1,6 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@kaiwen-technologies/ui';
 import * as React from 'react';
 
-/** A titled card whose title is a level-2 heading (the page's h1 is the PageHeader). */
+/** A titled section (level-2 heading, no card: sections are separated by a rule, not boxed). */
 export function Section({
   title,
   description,
@@ -14,15 +13,16 @@ export function Section({
   id?: string;
 }) {
   return (
-    <Card data-section={id}>
-      <CardHeader>
-        <CardTitle role="heading" aria-level={2} className="text-base">
-          {title}
-        </CardTitle>
-        {description ? <CardDescription>{description}</CardDescription> : null}
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
+    <section
+      data-section={id}
+      className="flex flex-col gap-3 border-t pt-5 first:border-t-0 first:pt-0"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 className="text-base font-medium">{title}</h2>
+        {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
+      </div>
+      {children}
+    </section>
   );
 }
 

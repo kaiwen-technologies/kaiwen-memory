@@ -8,8 +8,7 @@ export const settingsTr: DeepString<typeof settingsEn> = {
   simulated: 'Simüle edilmiş',
   tabs: {
     label: 'Ayar bölümleri',
-    appearance: 'Görünüm',
-    language: 'Dil',
+    appearance: 'Görünüm ve dil',
     workspace: 'Çalışma alanı',
     agents: 'Ajanlar',
     connection: 'Bağlantı',

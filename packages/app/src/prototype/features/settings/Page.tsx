@@ -541,15 +541,7 @@ export default function Page() {
       <Tabs defaultValue="appearance" className="gap-4">
         <TabsList aria-label={t('product.settings.tabs.label')} className="h-auto flex-wrap">
           {(
-            [
-              'appearance',
-              'language',
-              'workspace',
-              'agents',
-              'connection',
-              'privacy',
-              'advanced',
-            ] as const
+            ['appearance', 'workspace', 'agents', 'connection', 'privacy', 'advanced'] as const
           ).map((id) => (
             <TabsTrigger key={id} value={id}>
               {t(`product.settings.tabs.${id}`)}
@@ -557,10 +549,10 @@ export default function Page() {
           ))}
         </TabsList>
         <TabsContent value="appearance">
-          <AppearancePanel />
-        </TabsContent>
-        <TabsContent value="language">
-          <LanguagePanel />
+          <div className="flex flex-col gap-6">
+            <AppearancePanel />
+            <LanguagePanel />
+          </div>
         </TabsContent>
         <TabsContent value="workspace" keepMounted>
           <SettingsPanel key={`w${generation}`} kind="workspace" />

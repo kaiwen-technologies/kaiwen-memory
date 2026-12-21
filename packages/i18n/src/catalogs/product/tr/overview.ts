@@ -5,7 +5,7 @@ import type { DeepString } from '../../types';
 export const overviewTr: DeepString<typeof overviewEn> = {
   title: 'Genel bakış',
   description: 'Seçili çalışma alanının tek bakışta durumu.',
-  syntheticBadge: 'Sentetik demo değerleri',
+  systemDetails: 'Sistem ayrıntıları: ajanlar, depolama, dizinleme, işlemler, durum',
   syntheticNote:
     'Bu sayfadaki her sayı, demo verilerinin ürettiği sentetik bir demo değeridir; gerçek bir sistemin ölçümü değildir.',
   unknown: 'Bilinmiyor',

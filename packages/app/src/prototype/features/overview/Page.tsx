@@ -6,7 +6,16 @@ import {
   useTranslation,
   type ParseKeys,
 } from '@kaiwen-technologies/i18n';
-import { Alert, AlertDescription, Badge, EmptyState } from '@kaiwen-technologies/ui';
+import {
+  Alert,
+  AlertDescription,
+  buttonVariants,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  EmptyState,
+} from '@kaiwen-technologies/ui';
+import { ChevronRightIcon, PlusIcon } from 'lucide-react';
 import * as React from 'react';
 import { Link } from 'react-router';
 import { useLocale } from '../../../state/appearance';
@@ -75,14 +84,19 @@ export default function Page() {
     <div className="flex flex-col" data-screen="overview">
       <PageHeader
         screen="overview"
-        actions={<Badge variant="outline">{t('product.overview.syntheticBadge')}</Badge>}
+        actions={
+          <Link to="/app/memories/new" className={buttonVariants({ variant: 'default' })}>
+            <PlusIcon aria-hidden="true" />
+            {t('product.memories.new')}
+          </Link>
+        }
       />
       <div className="flex flex-col gap-4">
         <Alert>
           <AlertDescription>{t('product.overview.syntheticNote')}</AlertDescription>
         </Alert>
 
-        <Section id="ov-context" title={t('product.overview.context.title')}>
+        <Section plain id="ov-context" title={t('product.overview.context.title')}>
           <dl className="grid gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-0.5">
               <dt className="text-muted-foreground">{t('product.shell.context.workspace')}</dt>
@@ -152,6 +166,7 @@ export default function Page() {
                   </Alert>
                 ) : null}
                 <Section
+                  plain
                   id="ov-counts"
                   title={t('product.overview.counts.title')}
                   description={t('product.overview.counts.description')}
@@ -184,6 +199,7 @@ export default function Page() {
                     vertical
                   />
                   <Section
+                    plain
                     id="ov-recent"
                     title={t('product.overview.recent.title')}
                     description={t('product.overview.recent.description')}
@@ -243,13 +259,24 @@ export default function Page() {
           }}
         </QueryBoundary>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <AgentActivity activity={activity.data?.items} />
-          <StorageCard />
-          <IndexingCard />
-          <OperationsCard />
-          <SystemCard />
-        </div>
+        <Collapsible className="flex flex-col gap-3">
+          <CollapsibleTrigger className="group/details flex w-fit items-center gap-1 rounded-md text-sm font-medium outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+            <ChevronRightIcon
+              aria-hidden="true"
+              className="size-4 transition-transform group-data-[panel-open]/details:rotate-90"
+            />
+            {t('product.overview.systemDetails')}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <AgentActivity activity={activity.data?.items} />
+              <StorageCard />
+              <IndexingCard />
+              <OperationsCard />
+              <SystemCard />
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
       </div>
     </div>
   );
