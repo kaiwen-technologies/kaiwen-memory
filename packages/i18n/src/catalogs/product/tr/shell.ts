@@ -9,6 +9,7 @@ export const shellTr: DeepString<typeof shellEn> = {
     indicator: 'Demo ortamı — sentetik veri, arka plan hizmeti yok',
     short: 'Demo ortamı',
     label: 'Ortam durumu',
+    controlsLabel: 'Demo denetimleri',
     tooltip:
       'Burada hiçbir şey bir arka plan hizmetine bağlı değildir. Tüm veriler sentetiktir, yalnızca bellekte tutulur ve sayfayı yenilediğinizde silinir.',
     unreachable: 'Simülasyon: demo arka plan hizmetine ulaşılamıyor',
@@ -20,6 +21,8 @@ export const shellTr: DeepString<typeof shellEn> = {
     toggle: 'Gezinmeyi aç veya kapat',
     rail: 'Kenar çubuğu genişliğini değiştir',
     groups: {
+      essentials: 'Temel',
+      advanced: 'Gelişmiş',
       general: 'Genel',
       knowledge: 'Bilgi',
       versionControl: 'Sürüm denetimi',

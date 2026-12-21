@@ -7,6 +7,7 @@ export const shellEn = {
     indicator: 'Demo environment — synthetic data, no daemon',
     short: 'Demo environment',
     label: 'Environment status',
+    controlsLabel: 'Demo controls',
     tooltip:
       'Nothing here is connected to a daemon. All data is synthetic, kept in memory only and discarded when you reload the page.',
     unreachable: 'Simulated: the demo daemon is unreachable',
@@ -18,6 +19,8 @@ export const shellEn = {
     toggle: 'Toggle navigation',
     rail: 'Toggle the sidebar width',
     groups: {
+      essentials: 'Essentials',
+      advanced: 'Advanced',
       general: 'General',
       knowledge: 'Knowledge',
       versionControl: 'Version control',

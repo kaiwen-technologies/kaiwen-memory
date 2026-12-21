@@ -1,5 +1,8 @@
 import { tKey, useTranslation } from '@kaiwen-technologies/i18n';
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -11,15 +14,127 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from '@kaiwen-technologies/ui';
-import { BrainIcon } from 'lucide-react';
+import { BrainIcon, ChevronRightIcon } from 'lucide-react';
+import * as React from 'react';
 import { NavLink, useLocation } from 'react-router';
-import { NAV_GROUPS, PROTOTYPE_BASE_PATH, navScreens, type ScreenDef } from '../routes';
+import { PROTOTYPE_BASE_PATH, screenById, type ScreenDef, type ScreenId } from '../routes';
+import { AppearanceControls } from './DemoControls';
 
 function isActive(pathname: string, screen: ScreenDef): boolean {
   if (screen.path === PROTOTYPE_BASE_PATH) return pathname === PROTOTYPE_BASE_PATH;
   const base = screen.path;
   return pathname === base || pathname.startsWith(`${base}/`);
+}
+
+/**
+ * What a first-time user needs is always visible; everything else is one click away under "Advanced" (open by
+ * itself when the current page is inside it, and always open in the icon rail). No screen is removed: every route in
+ * the registry is reachable from here, from the command palette and from the screens that link to it.
+ */
+const ESSENTIALS: readonly ScreenId[] = [
+  'overview',
+  'memories',
+  'search',
+  'history',
+  'projects',
+  'workspaces',
+];
+const ADVANCED: readonly ScreenId[] = [
+  'graph',
+  'activity',
+  'branches',
+  'conflicts',
+  'impact',
+  'agents',
+  'sessions',
+  'context',
+  'operations',
+  'retrieval',
+  'backup',
+  'diagnostics',
+];
+const ACCOUNT: readonly ScreenId[] = ['settings', 'privacy'];
+
+function NavItems({ ids, pathname }: { ids: readonly ScreenId[]; pathname: string }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {ids.map((id) => {
+        const screen = screenById(id);
+        const title = tKey(t, screen.titleKey);
+        const Icon = screen.icon;
+        return (
+          <SidebarMenuItem key={id}>
+            <SidebarMenuButton
+              isActive={isActive(pathname, screen)}
+              tooltip={title}
+              render={<NavLink to={screen.path} end={screen.path === PROTOTYPE_BASE_PATH} />}
+            >
+              <Icon aria-hidden="true" />
+              <span>{title}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        );
+      })}
+    </>
+  );
+}
+
+function Group({
+  label,
+  ids,
+  pathname,
+}: {
+  label: string;
+  ids: readonly ScreenId[];
+  pathname: string;
+}) {
+  return (
+    <SidebarGroup>
+      <SidebarGroupLabel>{label}</SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu aria-label={label}>
+          <NavItems ids={ids} pathname={pathname} />
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
+function AdvancedGroup({ pathname }: { pathname: string }) {
+  const { t } = useTranslation();
+  const { state, isMobile } = useSidebar();
+  const insideAdvanced = ADVANCED.some((id) => isActive(pathname, screenById(id)));
+  const [userOpen, setUserOpen] = React.useState(false);
+  // The icon rail has no labels to fold, so it always shows the icons.
+  const railOpen = state === 'collapsed' && !isMobile;
+  const open = railOpen || userOpen || insideAdvanced;
+  const label = t('product.shell.nav.groups.advanced');
+  return (
+    <Collapsible open={open} onOpenChange={setUserOpen}>
+      <SidebarGroup>
+        <CollapsibleTrigger
+          disabled={insideAdvanced || railOpen}
+          className="group/advanced flex h-8 w-full items-center rounded-md px-2 text-xs font-medium text-sidebar-foreground/70 outline-hidden ring-sidebar-ring hover:text-sidebar-foreground focus-visible:ring-2 disabled:cursor-default group-data-[collapsible=icon]:hidden"
+        >
+          <span className="flex-1 text-left">{label}</span>
+          <ChevronRightIcon
+            aria-hidden="true"
+            className="size-4 transition-transform group-data-[panel-open]/advanced:rotate-90"
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarGroupContent>
+            <SidebarMenu aria-label={label}>
+              <NavItems ids={ADVANCED} pathname={pathname} />
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </CollapsibleContent>
+      </SidebarGroup>
+    </Collapsible>
+  );
 }
 
 /**
@@ -43,43 +158,22 @@ export function AppSidebar() {
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label={t('product.shell.nav.label')} className="flex flex-col gap-2">
-          {NAV_GROUPS.map((group) => {
-            const label = t(`product.shell.nav.groups.${group}`);
-            return (
-              <SidebarGroup key={group}>
-                <SidebarGroupLabel>{label}</SidebarGroupLabel>
-                <SidebarGroupContent>
-                  <SidebarMenu aria-label={label}>
-                    {navScreens(group).map((screen) => {
-                      const title = tKey(t, screen.titleKey);
-                      const Icon = screen.icon;
-                      const active = isActive(pathname, screen);
-                      return (
-                        <SidebarMenuItem key={screen.id}>
-                          <SidebarMenuButton
-                            isActive={active}
-                            tooltip={title}
-                            render={
-                              <NavLink to={screen.path} end={screen.path === PROTOTYPE_BASE_PATH} />
-                            }
-                          >
-                            <Icon aria-hidden="true" />
-                            <span>{title}</span>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      );
-                    })}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            );
-          })}
+          <Group
+            label={t('product.shell.nav.groups.essentials')}
+            ids={ESSENTIALS}
+            pathname={pathname}
+          />
+          <AdvancedGroup pathname={pathname} />
+          <Group label={t('product.shell.nav.groups.system')} ids={ACCOUNT} pathname={pathname} />
         </nav>
       </SidebarContent>
       <SidebarFooter>
-        <p className="px-2 text-xs text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden">
-          {t('product.shell.menu.userRole')}
-        </p>
+        <div className="flex flex-col gap-2 px-2 group-data-[collapsible=icon]:hidden">
+          <div className="flex gap-2 [&>*]:min-w-0 [&>*]:flex-1">
+            <AppearanceControls />
+          </div>
+          <p className="text-xs text-sidebar-foreground/70">{t('product.shell.menu.userRole')}</p>
+        </div>
       </SidebarFooter>
       <SidebarRail label={t('product.shell.nav.rail')} />
     </Sidebar>

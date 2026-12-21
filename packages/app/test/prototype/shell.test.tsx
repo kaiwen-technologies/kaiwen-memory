@@ -23,11 +23,18 @@ async function choose(user: ReturnType<typeof userEvent.setup>, name: string, op
 }
 
 describe('shell navigation', () => {
-  it('lists the five groups with their entries and marks the current page', async () => {
+  it('shows the essentials first, keeps the other screens one click away and marks the current page', async () => {
+    const user = userEvent.setup();
     await openShell({ path: '/app' });
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    for (const g of ['General', 'Knowledge', 'Version control', 'Agents', 'System'])
+    for (const g of ['Essentials', 'System'])
       expect(within(nav).getByRole('list', { name: g })).toBeInTheDocument();
+    // Progressive disclosure: only the essentials and the account screens until "Advanced" is opened.
+    expect(within(nav).getAllByRole('link')).toHaveLength(8);
+    expect(within(nav).queryByRole('link', { name: 'Knowledge graph' })).not.toBeInTheDocument();
+    await user.click(within(nav).getByRole('button', { name: 'Advanced' }));
+    expect(within(nav).getByRole('list', { name: 'Advanced' })).toBeInTheDocument();
+    // Every one of the 20 navigable screens stays reachable.
     expect(within(nav).getAllByRole('link')).toHaveLength(20);
     expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute(
       'aria-current',
@@ -40,6 +47,7 @@ describe('shell navigation', () => {
     const user = userEvent.setup();
     const { router } = await openShell({ path: '/app' });
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    await user.click(within(nav).getByRole('button', { name: 'Advanced' }));
     await user.click(within(nav).getByRole('link', { name: 'Knowledge graph' }));
     expect(router.state.location.pathname).toBe('/app/graph');
     expect(

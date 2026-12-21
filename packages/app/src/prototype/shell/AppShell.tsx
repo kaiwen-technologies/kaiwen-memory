@@ -16,13 +16,7 @@ import { Breadcrumbs } from './Breadcrumbs';
 import { PrototypeCommands } from './commands';
 import { ContextSwitcher } from './ContextSwitcher';
 import { useCurrentScreen } from './current';
-import {
-  AppearanceControls,
-  DemoIndicator,
-  ResetDemoButton,
-  ScenarioNote,
-  ScenarioSelect,
-} from './DemoControls';
+import { DemoBar } from './DemoControls';
 
 /** Marker used by `pnpm run fe:check-bundle` to prove the prototype is absent from production builds. */
 export const PROTOTYPE_SENTINEL = 'kaiwen-prototype-sentinel';
@@ -49,8 +43,8 @@ function SearchTrigger() {
 }
 
 /**
- * Application shell: sidebar, header (breadcrumbs, workspace and project context, search, theme, language,
- * scenario, reset) and the page outlet. The header also carries the demo indicator.
+ * Application shell: sidebar, a separate demo bar (indicator, scenario, reset: prototype-only), the product header
+ * (breadcrumbs, search, workspace and project context) and the page outlet. Theme and language live in the sidebar.
  */
 export function AppShell() {
   const { t } = useTranslation();
@@ -71,10 +65,11 @@ export function AppShell() {
       <SidebarProvider>
         <AppSidebar />
         <SidebarInset id="main" className="min-w-0">
+          <DemoBar />
           <div
             role="group"
             aria-label={t('product.shell.header.controls')}
-            className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-background/95 px-3 py-2 backdrop-blur"
+            className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-background px-3 py-2"
           >
             <SidebarTrigger label={t('product.shell.nav.toggle')} />
             <Separator orientation="vertical" className="hidden h-5 sm:block" />
@@ -82,13 +77,6 @@ export function AppShell() {
             <div className="ms-auto flex flex-wrap items-center gap-2">
               <SearchTrigger />
               <ContextSwitcher />
-              <ScenarioSelect />
-              <AppearanceControls />
-              <ResetDemoButton />
-            </div>
-            <div className="basis-full">
-              <DemoIndicator />
-              <ScenarioNote />
             </div>
           </div>
           <div className="min-w-0 flex-1 p-4 sm:p-6">

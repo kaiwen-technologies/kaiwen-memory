@@ -163,3 +163,27 @@ export function ScenarioNote() {
     </p>
   );
 }
+
+/**
+ * The demo strip: everything that belongs to the mock environment and not to the product (the indicator, the scenario
+ * selector and the reset). It sits above the product header with its own muted, dashed look so it is never mistaken for
+ * product navigation or actions.
+ */
+export function DemoBar() {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="group"
+      aria-label={t('product.shell.demo.controlsLabel')}
+      data-slot="demo-bar"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-dashed bg-muted/50 px-3 py-1.5"
+    >
+      <DemoIndicator />
+      <div className="ms-auto flex flex-wrap items-center gap-2">
+        <ScenarioSelect />
+        <ResetDemoButton />
+      </div>
+      <ScenarioNote />
+    </div>
+  );
+}
