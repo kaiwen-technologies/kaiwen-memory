@@ -539,7 +539,10 @@ export default function Page() {
     <div className="flex flex-col" data-screen="settings">
       <PageHeader screen="settings" />
       <Tabs defaultValue="appearance" className="gap-4">
-        <TabsList aria-label={t('product.settings.tabs.label')} className="h-auto flex-wrap">
+        <TabsList
+          aria-label={t('product.settings.tabs.label')}
+          className="max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
+        >
           {(
             ['appearance', 'workspace', 'agents', 'connection', 'privacy', 'advanced'] as const
           ).map((id) => (

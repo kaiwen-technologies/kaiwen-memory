@@ -309,7 +309,10 @@ export default function Page() {
       <PageHeader screen="privacy" />
       <p className="max-w-prose text-sm text-muted-foreground">{t('product.privacy.ownerOnly')}</p>
       <Tabs defaultValue="access" className="gap-4">
-        <TabsList aria-label={t('product.privacy.tabs.label')} className="h-auto flex-wrap">
+        <TabsList
+          aria-label={t('product.privacy.tabs.label')}
+          className="max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
+        >
           {(['access', 'permissions', 'consents', 'redaction'] as const).map((id) => (
             <TabsTrigger key={id} value={id}>
               {t(`product.privacy.tabs.${id}`)}
