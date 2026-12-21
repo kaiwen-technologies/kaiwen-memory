@@ -33,7 +33,14 @@ describe('backup screen', () => {
     for (const re of [/^create/i, /restore/i, /delete/i, /overwrite/i])
       expect(screen.queryByRole('button', { name: re })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Copy commands' })).toHaveLength(3);
-    expect(await screen.findByText(/kaiwen-memory restore/)).toBeInTheDocument();
+    // Match the page text, not one element: once Shiki has loaded, each command is split into token <span>s,
+    // so an element-level text query passes only while the plain fallback is still shown (a load-time race).
+    for (const command of [
+      'kaiwen-memory backup <file>',
+      'kaiwen-memory backups list',
+      'kaiwen-memory restore <file> --to <new-dir> --dir <vault-in-use>',
+    ])
+      await waitFor(() => expect(document.body.textContent).toContain(command));
   });
 
   it('verifies a backup through the simulated handler and announces it', async () => {
