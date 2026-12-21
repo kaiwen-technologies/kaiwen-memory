@@ -46,8 +46,10 @@ export function TimeText({ value, className }: { value: string; className?: stri
   );
 }
 
-export function KindBadge({ kind }: { kind: string }) {
+/** `plain`: just the text (lists show the kind and revision of every row; a pill per cell is noise). */
+export function KindBadge({ kind, plain = false }: { kind: string; plain?: boolean }) {
   const label = useEnumLabel();
+  if (plain) return <span>{label('kind', kind)}</span>;
   return <Badge variant="outline">{label('kind', kind)}</Badge>;
 }
 
@@ -68,8 +70,9 @@ export function ValidityBadge({ validity }: { validity: string }) {
   );
 }
 
-export function RevisionBadge({ revision }: { revision: number }) {
+export function RevisionBadge({ revision, plain = false }: { revision: number; plain?: boolean }) {
   const { t } = useTranslation();
+  if (plain) return <span>{t('product.shell.common.revision', { revision })}</span>;
   return <Badge variant="secondary">{t('product.shell.common.revision', { revision })}</Badge>;
 }
 

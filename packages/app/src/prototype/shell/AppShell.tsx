@@ -69,7 +69,7 @@ export function AppShell() {
           <div
             role="group"
             aria-label={t('product.shell.header.controls')}
-            className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-background px-3 py-2"
+            className="z-20 flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-background px-3 py-2 sm:sticky sm:top-0"
           >
             <SidebarTrigger label={t('product.shell.nav.toggle')} />
             <Separator orientation="vertical" className="hidden h-5 sm:block" />

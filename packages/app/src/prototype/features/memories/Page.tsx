@@ -345,7 +345,7 @@ function MemoryList({
       {
         id: 'kind',
         header: t('product.memories.table.kind'),
-        cell: ({ row }) => <KindBadge kind={row.original.kind} />,
+        cell: ({ row }) => <KindBadge plain kind={row.original.kind} />,
       },
       {
         id: 'validity',
@@ -364,7 +364,7 @@ function MemoryList({
       {
         id: 'revision',
         header: t('product.memories.table.revision'),
-        cell: ({ row }) => <RevisionBadge revision={row.original.revision} />,
+        cell: ({ row }) => <RevisionBadge plain revision={row.original.revision} />,
       },
       {
         id: 'updated',

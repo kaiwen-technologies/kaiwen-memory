@@ -25,7 +25,7 @@
   --destructive-foreground: oklch(0.985 0 0);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --ring: oklch(0.556 0 0); /* 4.6:1 on the page background: the focus border meets WCAG 1.4.11 */
   /* sidebar (neutral shadcn values; the Sidebar component paints its panel with these) */
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
@@ -34,7 +34,7 @@
   --sidebar-accent: oklch(0.94 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar-ring: oklch(0.556 0 0);
 
   /* chart series (official shadcn neutral theme values, used by the Chart component) */
   --chart-1: oklch(0.87 0 0);
