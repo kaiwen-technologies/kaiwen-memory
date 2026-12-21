@@ -282,23 +282,40 @@ export function createPrototypeAdapter(
       receipt.items.some((it) => sensitive(it.memory_id) || it.supports.some(sensitive)) ||
       receipt.exclusions.some((e) => sensitive(e.memory_id));
     if (!touched) return { receipt, text };
-    // the replayed text has one `- <title>: <content>` line per item: the lines of masked memories are removed
-    // (hidden) or replaced (redacted); matching on the label AND the stored content survives a renamed title
-    const lines: string[] = [];
-    for (const line of text.split('\n')) {
-      const owner = receipt.items.find((it) => {
-        const m = store.data.memories.find((x) => x.id === it.memory_id);
-        return (
-          sensitive(it.memory_id) &&
-          ((it.label !== '' && line.startsWith(`- ${it.label}: `)) ||
-            (m !== undefined && m.content !== '' && line.includes(m.content)) ||
-            (m !== undefined && m.title !== '' && line.includes(m.title)))
-        );
-      });
-      if (!owner) lines.push(line);
-      else if (!hiddenId(workspaceId, owner.memory_id)) lines.push(REDACTED_CONTEXT_LINE);
+    // The replayed text is one block per item (`- <label>: <content>`), and a body may span several lines. Block
+    // boundaries are the item starts, found in order: every line up to the next item start belongs to the item.
+    const starts: number[] = [];
+    let from = 0;
+    for (const it of receipt.items) {
+      const marker = `- ${it.label}: `;
+      let at = -1;
+      for (let i = text.indexOf(marker, from); i !== -1; i = text.indexOf(marker, i + 1)) {
+        if (i === 0 || text[i - 1] === '\n') {
+          at = i;
+          break;
+        }
+      }
+      starts.push(at);
+      if (at !== -1) from = at + marker.length;
     }
-    const masked = lines.join('\n');
+    const found = starts.filter((x) => x !== -1).sort((x, y) => x - y);
+    let masked = found.length > 0 ? text.slice(0, found[0]) : text;
+    receipt.items.forEach((it, k) => {
+      const start = starts[k]!;
+      if (start === -1) return;
+      const end = found[found.indexOf(start) + 1] ?? text.length;
+      const block = text.slice(start, end);
+      if (!sensitive(it.memory_id)) masked += block;
+      else if (!hiddenId(workspaceId, it.memory_id))
+        masked += REDACTED_CONTEXT_LINE + (block.endsWith('\n') ? '\n' : '');
+    });
+    // an item whose block could not be located (renamed since): scrub its stored title and content wherever they are
+    receipt.items.forEach((it, k) => {
+      const m = store.data.memories.find((x) => x.id === it.memory_id);
+      if (starts[k] !== -1 || !m || !sensitive(it.memory_id)) return;
+      for (const secret of [m.content, m.title, it.label])
+        if (secret !== '') masked = masked.split(secret).join('');
+    });
     return {
       text: masked,
       receipt: {
@@ -626,6 +643,9 @@ export function createPrototypeAdapter(
     'proto.list_session_events': (c) => {
       const session = store.data.sessions.find((s) => s.id === p(c, 'session_id'));
       if (session && isHiddenProject(session.project_id)) return notFound('The session');
+      // a session of a workspace the caller cannot read is not visible either
+      const sessionWs = store.data.projects.find((x) => x.id === session?.project_id)?.workspace_id;
+      if (restricted && sessionWs !== RESTRICTED_WORKSPACE_ID) return notFound('The session');
       return store.listSessionEvents(p(c, 'session_id'));
     },
     'proto.list_receipts': (c) => {
@@ -641,10 +661,18 @@ export function createPrototypeAdapter(
     'proto.list_agents': () => ok({ items: store.data.agents }),
     'proto.set_agent_connected': (c) =>
       store.setAgentConnected(p(c, 'agent_id'), body<{ connected: boolean }>(c).connected),
-    'proto.list_branches': (c) =>
-      ok({
-        items: store.data.branches.filter((b) => b.workspaceId === p(c, 'workspace_id')),
-      }),
+    'proto.list_branches': (c) => {
+      const ws = p(c, 'workspace_id');
+      // changed memories: hidden ones are removed (as if absent); redacted ones keep their id like every masked record
+      return ok({
+        items: store.data.branches
+          .filter((b) => b.workspaceId === ws)
+          .map((b) => ({
+            ...b,
+            changedMemoryIds: b.changedMemoryIds.filter((id) => !hiddenId(ws, id)),
+          })),
+      });
+    },
     'proto.list_conflicts': (c) =>
       ok({
         items: store.data.conflicts

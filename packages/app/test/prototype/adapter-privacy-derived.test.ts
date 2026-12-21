@@ -41,7 +41,7 @@ interface Seed {
 }
 
 /** Builds a store in which one sensitive memory is wired into every derived answer. */
-function seed(kind: 'restricted' | 'redacted', suffix: string): Seed {
+function seed(kind: 'restricted' | 'redacted', suffix: string, multiline = false): Seed {
   const store = new DemoStore();
   const d = store.data;
   const wsId = kind === 'restricted' ? RESTRICTED_WORKSPACE_ID : WS.acme;
@@ -53,7 +53,13 @@ function seed(kind: 'restricted' | 'redacted', suffix: string): Seed {
   )!;
   const [visible, dependent, throughSecret] = inWs.filter((m) => m.project_id === visibleProject);
   const title = `SYNTHETIC-HIDDEN-TITLE-${suffix}`;
-  const content = `SYNTHETIC-HIDDEN-CONTENT-${suffix}`;
+  const content = multiline
+    ? `SYNTHETIC-HIDDEN-CONTENT-${suffix}\nSYNTHETIC-HIDDEN-LINE-TWO-${suffix}\n- SYNTHETIC-HIDDEN-LINE-THREE-${suffix}`
+    : `SYNTHETIC-HIDDEN-CONTENT-${suffix}`;
+  if (multiline) {
+    visible!.content = `SYNTHETIC-VISIBLE-LINE-ONE-${suffix}\nSYNTHETIC-VISIBLE-LINE-TWO-${suffix}`;
+    dependent!.content = `SYNTHETIC-AFTER-LINE-${suffix}`;
+  }
   secret.title = title;
   secret.content = content;
 
@@ -74,7 +80,7 @@ function seed(kind: 'restricted' | 'redacted', suffix: string): Seed {
 
   const base = d.receipts.find((r) => r.project_id === visibleProject)!;
   const receiptId = `ctx_syn_${suffix}`;
-  const items = [secret, visible!].map((m, k) => ({
+  const items = (multiline ? [visible!, secret, dependent!] : [secret, visible!]).map((m, k) => ({
     memory_id: m.id,
     revision: m.revision,
     label: m.title,
@@ -82,8 +88,8 @@ function seed(kind: 'restricted' | 'redacted', suffix: string): Seed {
     reason: 'relevant_to_task',
     supports: [] as string[],
   }));
-  const text = items
-    .map((it, k) => `- ${it.label}: ${k === 0 ? content : visible!.content}`)
+  const text = (multiline ? [visible!, secret, dependent!] : [secret, visible!])
+    .map((m) => `- ${m.title}: ${m.content}`)
     .join('\n');
   const receipt: ContextReceipt = {
     ...base,
@@ -428,5 +434,100 @@ describe('pagination is authorization-aware (filter before paging, counts and cu
     const pages = await walk(adapterFor('normal', full), 'list_memories', LAB, 3);
     const ids = pages.flatMap((pg) => (pg.items as Memory[]).map((m) => m.id));
     expect([...hiddenIds].every((id) => ids.includes(id))).toBe(true);
+  });
+});
+
+describe('replayed context masks the whole block of a multi-line memory', () => {
+  const lines = (s: Seed) => [
+    ...s.content.split('\n'),
+    s.content.split('\n')[1]!.replace(/^.*(SYNTHETIC)/, '$1'),
+  ];
+
+  for (const [scenario, ws] of [
+    ['restricted', LAB],
+    ['redacted', ACME],
+  ] as const) {
+    it(`${scenario}: no continuation line survives in replay_context, get_receipt or list_receipts`, async () => {
+      const s = seed(scenario, `M-${scenario}`, true);
+      const a = adapterFor(scenario, s.store);
+      const replay = await run(a, 'replay_context', { path: { ...ws, context_id: s.receiptId } });
+      const get = await run(a, 'get_receipt', { path: { ...ws, context_id: s.receiptId } });
+      const list = await run(a, 'proto.list_receipts', { path: ws });
+      for (const r of [replay, get, list]) {
+        expect(r.ok).toBe(true);
+        const out = json(r);
+        for (const l of lines(s)) expect(out.includes(l.replace(/^- /, ''))).toBe(false);
+        expect(leaks(s, out)).toEqual([]);
+      }
+      const text = (replay as { data: { text: string } }).data.text;
+      // authorized neighbours before and after the masked block are fully shown, both of their lines
+      expect(text).toContain(s.visible.content);
+      expect(text).toContain(s.dependent.content);
+      expect((get as { data: ContextReceipt }).data.bytes).toBe(text.length);
+    });
+  }
+
+  it('control: an authorized caller sees every line of the multi-line item', async () => {
+    const s = seed('redacted', 'M-control', true);
+    const r = await run(adapterFor('normal', s.store), 'replay_context', {
+      path: { ...ACME, context_id: s.receiptId },
+    });
+    const text = (r as { data: { text: string } }).data.text;
+    expect(text).toContain(s.content);
+    expect(text).toContain(s.visible.content);
+  });
+});
+
+describe('proto.list_branches and proto.list_session_events honour visibility', () => {
+  const withBranch = (kind: 'restricted' | 'redacted') => {
+    const s = seed(kind, `B-${kind}`);
+    const wsId = kind === 'restricted' ? RESTRICTED_WORKSPACE_ID : WS.acme;
+    const branch = s.store.data.branches.find((b) => b.workspaceId === wsId)!;
+    branch.changedMemoryIds = [s.secret.id, s.visible.id];
+    return { s, wsId, branch };
+  };
+
+  it('restricted: a hidden memory id is removed from changedMemoryIds, visible ids stay', async () => {
+    const { s, wsId, branch } = withBranch('restricted');
+    const r = await run(adapterFor('restricted', s.store), 'proto.list_branches', {
+      path: { workspace_id: wsId },
+    });
+    const out = json(r);
+    expect(out).toContain(branch.id);
+    expect(out).not.toContain(s.secret.id);
+    expect(out).toContain(s.visible.id);
+    // control
+    const n = await run(adapterFor('normal', s.store), 'proto.list_branches', {
+      path: { workspace_id: wsId },
+    });
+    expect(json(n)).toContain(s.secret.id);
+  });
+
+  it('redacted: a redacted memory keeps its id (like every other masked record) and nothing else leaks', async () => {
+    const { s, wsId } = withBranch('redacted');
+    const out = json(
+      await run(adapterFor('redacted', s.store), 'proto.list_branches', {
+        path: { workspace_id: wsId },
+      }),
+    );
+    expect(out).toContain(s.secret.id);
+    expect(leaks(s, out)).toEqual([]);
+  });
+
+  it('restricted: events of a session in a workspace the caller cannot read are not served', async () => {
+    const store = new DemoStore();
+    const acmeSession = store.data.sessions.find(
+      (x) => store.data.projects.find((pr) => pr.id === x.project_id)?.workspace_id === WS.acme,
+    )!;
+    expect(
+      await run(adapterFor('restricted', store), 'proto.list_session_events', {
+        path: { session_id: acmeSession.id },
+      }),
+    ).toMatchObject({ ok: false, status: 404 });
+    // control: authorized callers still get the events
+    const n = await run(adapterFor('normal', store), 'proto.list_session_events', {
+      path: { session_id: acmeSession.id },
+    });
+    expect(n.ok).toBe(true);
   });
 });
