@@ -101,6 +101,19 @@ pub(crate) enum Visibility<'a> {
     },
 }
 
+impl<'a> Visibility<'a> {
+    /// What a reader at `destination` sees under `policy`.
+    pub(crate) fn at(destination: Destination, policy: PolicyView<'a>) -> Self {
+        match destination {
+            Destination::Local => Visibility::All,
+            destination => Visibility::Limited {
+                destination,
+                policy: Box::new(policy),
+            },
+        }
+    }
+}
+
 impl Visibility<'_> {
     /// The same decision with labels read through `source`.
     pub(crate) fn within<'b>(&self, source: &'b dyn LabelSource) -> Visibility<'b> {
@@ -215,13 +228,8 @@ impl<S: Store> MemoryService<S> {
             return Ok(Visibility::All);
         }
         let policy = self.policy_view(ws)?;
-        match m3::destination(p, policy.routes(), None)? {
-            Destination::Local => Ok(Visibility::All),
-            destination => Ok(Visibility::Limited {
-                destination,
-                policy: Box::new(policy),
-            }),
-        }
+        let destination = m3::destination(p, policy.routes(), None)?;
+        Ok(Visibility::at(destination, policy))
     }
 
     /// A commit is disclosed only if EVERY record it touches or mentions is.
