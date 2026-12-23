@@ -43,8 +43,9 @@ import {
   useProtoMutation,
   useProtoQuery,
   useUnsavedChangesGuard,
+  Facts,
+  Section,
 } from '../../shell';
-import { Facts, Section } from './parts';
 
 const SETTINGS_CALL = { operationId: 'proto.get_settings' } as const;
 const LINK_CLASS =
@@ -56,6 +57,7 @@ function AppearancePanel() {
   return (
     <Section
       id="appearance"
+      className="lg:border-t-0 lg:pt-0"
       title={t('product.settings.appearance.title')}
       description={t('product.settings.appearance.description')}
     >
@@ -69,6 +71,7 @@ function AppearancePanel() {
             if (isThemePreference(v)) setTheme(v);
           }}
           aria-label={t('product.settings.appearance.theme')}
+          className="flex flex-wrap gap-x-6 gap-y-2"
         >
           {THEME_PREFERENCES.map((id) => (
             <div key={id} className="flex items-center gap-2">
@@ -89,6 +92,7 @@ function LanguagePanel() {
   return (
     <Section
       id="language"
+      className="lg:border-t-0 lg:pt-0"
       title={t('product.settings.language.title')}
       description={t('product.settings.language.description')}
     >
@@ -100,6 +104,7 @@ function LanguagePanel() {
             if (v === 'en' || v === 'tr') setLocale(v);
           }}
           aria-label={t('product.settings.language.label')}
+          className="flex flex-wrap gap-x-6 gap-y-2"
         >
           {(['en', 'tr'] as const).map((id) => (
             <div key={id} className="flex items-center gap-2">
@@ -223,66 +228,69 @@ function WorkspaceForm({ settings }: { settings: ProtoSettings }) {
       description={t('product.settings.workspace.description')}
     >
       <SimulatedNote text={t('product.settings.workspace.note')} />
-      <Field orientation="horizontal">
-        <Switch
-          id="settings-capture"
-          checked={capture}
-          onCheckedChange={setCapture}
-          aria-describedby="settings-capture-help"
-        />
-        <div className="grid gap-1">
-          <FieldLabel htmlFor="settings-capture">
-            {t('product.settings.workspace.captureLabel')}
+      <div className="grid items-start gap-6 lg:grid-cols-3">
+        <Field orientation="horizontal">
+          <Switch
+            id="settings-capture"
+            checked={capture}
+            onCheckedChange={setCapture}
+            aria-describedby="settings-capture-help"
+          />
+          <div className="grid gap-1">
+            <FieldLabel htmlFor="settings-capture">
+              {t('product.settings.workspace.captureLabel')}
+            </FieldLabel>
+            <FieldDescription id="settings-capture-help">
+              {t('product.settings.workspace.captureHelp')}
+            </FieldDescription>
+          </div>
+        </Field>
+        <Field data-invalid={parsed === undefined ? true : undefined}>
+          <FieldLabel htmlFor="settings-retention">
+            {t('product.settings.workspace.retentionLabel')}
           </FieldLabel>
-          <FieldDescription id="settings-capture-help">
-            {t('product.settings.workspace.captureHelp')}
+          <Input
+            id="settings-retention"
+            inputMode="numeric"
+            className="max-w-32"
+            value={days}
+            onChange={(e) => setDays(e.target.value)}
+            aria-invalid={parsed === undefined ? true : undefined}
+            aria-describedby="settings-retention-help"
+          />
+          <FieldDescription id="settings-retention-help">
+            {t('product.settings.workspace.retentionHelp')}
           </FieldDescription>
-        </div>
-      </Field>
-      <Field data-invalid={parsed === undefined ? true : undefined}>
-        <FieldLabel htmlFor="settings-retention">
-          {t('product.settings.workspace.retentionLabel')}
-        </FieldLabel>
-        <Input
-          id="settings-retention"
-          inputMode="numeric"
-          className="max-w-32"
-          value={days}
-          onChange={(e) => setDays(e.target.value)}
-          aria-invalid={parsed === undefined ? true : undefined}
-          aria-describedby="settings-retention-help"
-        />
-        <FieldDescription id="settings-retention-help">
-          {t('product.settings.workspace.retentionHelp')}
-        </FieldDescription>
-        {parsed === undefined ? (
-          <FieldError>{t('product.settings.workspace.retentionInvalid')}</FieldError>
-        ) : null}
-      </Field>
-      <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">
-          {t('product.settings.workspace.densityLabel')}
-        </legend>
-        <p className="text-sm text-muted-foreground">
-          {t('product.settings.workspace.densityHelp')}
-        </p>
-        <RadioGroup
-          value={density}
-          onValueChange={(v) => {
-            if (v === 'comfortable' || v === 'compact') setDensity(v);
-          }}
-          aria-label={t('product.settings.workspace.densityLabel')}
-        >
-          {(['comfortable', 'compact'] as const).map((id) => (
-            <div key={id} className="flex items-center gap-2">
-              <RadioGroupItem value={id} id={`settings-density-${id}`} />
-              <Label htmlFor={`settings-density-${id}`}>
-                {t(`product.settings.workspace.density.${id}`)}
-              </Label>
-            </div>
-          ))}
-        </RadioGroup>
-      </fieldset>
+          {parsed === undefined ? (
+            <FieldError>{t('product.settings.workspace.retentionInvalid')}</FieldError>
+          ) : null}
+        </Field>
+        <fieldset className="grid gap-2">
+          <legend className="mb-1 text-sm font-medium">
+            {t('product.settings.workspace.densityLabel')}
+          </legend>
+          <p className="text-sm text-muted-foreground">
+            {t('product.settings.workspace.densityHelp')}
+          </p>
+          <RadioGroup
+            value={density}
+            onValueChange={(v) => {
+              if (v === 'comfortable' || v === 'compact') setDensity(v);
+            }}
+            aria-label={t('product.settings.workspace.densityLabel')}
+            className="flex flex-wrap gap-x-6 gap-y-2"
+          >
+            {(['comfortable', 'compact'] as const).map((id) => (
+              <div key={id} className="flex items-center gap-2">
+                <RadioGroupItem value={id} id={`settings-density-${id}`} />
+                <Label htmlFor={`settings-density-${id}`}>
+                  {t(`product.settings.workspace.density.${id}`)}
+                </Label>
+              </div>
+            ))}
+          </RadioGroup>
+        </fieldset>
+      </div>
       <SaveBar
         dirty={dirty}
         disabled={parsed === undefined}
@@ -323,53 +331,55 @@ function AdvancedForm({ settings }: { settings: ProtoSettings }) {
       description={t('product.settings.advanced.description')}
     >
       <SimulatedNote text={t('product.settings.advanced.note')} />
-      <Field>
-        <FieldLabel htmlFor="settings-trust">
-          {t('product.settings.advanced.trustLabel')}
-        </FieldLabel>
-        <Select
-          items={trustItems}
-          value={trust}
-          onValueChange={(v) => {
-            if (v === 'external') setTrust(v);
-            else if (v === 'trusted') setPendingChange('trust');
-          }}
-        >
-          <SelectTrigger id="settings-trust" className="w-full max-w-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent alignItemWithTrigger={false}>
-            {trustItems.map((i) => (
-              <SelectItem key={i.value} value={i.value}>
-                {i.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <FieldDescription>{t('product.settings.advanced.trustHelp')}</FieldDescription>
-      </Field>
-      <Field orientation="horizontal">
-        <Switch
-          id="settings-confirm"
-          checked={confirm}
-          onCheckedChange={(v) => {
-            if (v) setConfirm(true);
-            else setPendingChange('confirm');
-          }}
-          aria-describedby="settings-confirm-help"
-        />
-        <div className="grid gap-1">
-          <FieldLabel htmlFor="settings-confirm">
-            {t('product.settings.advanced.confirmLabel')}
+      <div className="grid items-start gap-6 lg:grid-cols-3">
+        <Field>
+          <FieldLabel htmlFor="settings-trust">
+            {t('product.settings.advanced.trustLabel')}
           </FieldLabel>
-          <FieldDescription id="settings-confirm-help">
-            {t('product.settings.advanced.confirmHelp')}
-          </FieldDescription>
+          <Select
+            items={trustItems}
+            value={trust}
+            onValueChange={(v) => {
+              if (v === 'external') setTrust(v);
+              else if (v === 'trusted') setPendingChange('trust');
+            }}
+          >
+            <SelectTrigger id="settings-trust" className="w-full max-w-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false}>
+              {trustItems.map((i) => (
+                <SelectItem key={i.value} value={i.value}>
+                  {i.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FieldDescription>{t('product.settings.advanced.trustHelp')}</FieldDescription>
+        </Field>
+        <Field orientation="horizontal">
+          <Switch
+            id="settings-confirm"
+            checked={confirm}
+            onCheckedChange={(v) => {
+              if (v) setConfirm(true);
+              else setPendingChange('confirm');
+            }}
+            aria-describedby="settings-confirm-help"
+          />
+          <div className="grid gap-1">
+            <FieldLabel htmlFor="settings-confirm">
+              {t('product.settings.advanced.confirmLabel')}
+            </FieldLabel>
+            <FieldDescription id="settings-confirm-help">
+              {t('product.settings.advanced.confirmHelp')}
+            </FieldDescription>
+          </div>
+        </Field>
+        <div className="grid gap-1 text-sm">
+          <p className="font-medium">{t('product.settings.advanced.experimental')}</p>
+          <p className="text-muted-foreground">{t('product.settings.advanced.experimentalBody')}</p>
         </div>
-      </Field>
-      <div className="grid gap-1 text-sm">
-        <p className="font-medium">{t('product.settings.advanced.experimental')}</p>
-        <p className="text-muted-foreground">{t('product.settings.advanced.experimentalBody')}</p>
       </div>
       <SaveBar
         dirty={dirty}
@@ -440,7 +450,10 @@ function AgentsPanel() {
         empty={<p className="text-sm">{t('product.settings.agents.empty')}</p>}
       >
         {(data) => (
-          <ul aria-label={t('product.settings.agents.listLabel')} className="grid gap-2">
+          <ul
+            aria-label={t('product.settings.agents.listLabel')}
+            className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3"
+          >
             {data.items.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-medium">{a.name}</span>
@@ -536,7 +549,7 @@ export default function Page() {
   const { t } = useTranslation();
   const { generation } = useDemo();
   return (
-    <div className="flex flex-col" data-screen="settings">
+    <div className="flex flex-col gap-4" data-screen="settings">
       <PageHeader screen="settings" />
       <Tabs defaultValue="appearance" className="gap-4">
         <TabsList
@@ -552,7 +565,7 @@ export default function Page() {
           ))}
         </TabsList>
         <TabsContent value="appearance">
-          <div className="flex flex-col gap-6">
+          <div className="grid items-start gap-6 lg:grid-cols-2">
             <AppearancePanel />
             <LanguagePanel />
           </div>

@@ -83,7 +83,7 @@ export function WorkspaceList() {
   }
 
   return (
-    <div className="flex flex-col" data-screen="workspaces">
+    <div className="flex flex-col gap-4" data-screen="workspaces">
       <PageHeader
         screen="workspaces"
         actions={

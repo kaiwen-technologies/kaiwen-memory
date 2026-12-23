@@ -40,18 +40,18 @@ export function PageHeader({ screen, title, description, actions }: PageHeaderPr
   return (
     <header
       data-slot="page-header"
-      className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-start sm:justify-between"
+      className="flex flex-col gap-3 pb-2 sm:flex-row sm:items-start sm:justify-between"
     >
       <div className="flex min-w-0 flex-col gap-1.5">
-        <h1 className="text-2xl font-semibold tracking-tight wrap-break-word">
-          {title ?? tKey(t, def.titleKey)}
-        </h1>
-        <p className="max-w-prose text-sm text-muted-foreground">
-          {description ?? tKey(t, def.descriptionKey)}
-        </p>
-        <div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <h1 className="text-2xl font-semibold tracking-tight wrap-break-word">
+            {title ?? tKey(t, def.titleKey)}
+          </h1>
           <CapabilityBadge capability={def.capability} />
         </div>
+        <p className="max-w-3xl text-sm text-muted-foreground">
+          {description ?? tKey(t, def.descriptionKey)}
+        </p>
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </header>

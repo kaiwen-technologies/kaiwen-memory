@@ -33,13 +33,14 @@ import * as React from 'react';
 import { DEMO_NOW, type ProtoBackup } from '../../data';
 import {
   PageHeader,
+  Facts,
   QueryBoundary,
+  Section,
   asApiError,
   useIdempotencyKey,
   useProtoMutation,
   useProtoQuery,
 } from '../../shell';
-import { Section } from './parts';
 
 /** Documented command-line usage (text only; placeholders for paths). Never executed by this screen. */
 const COMMANDS = {
@@ -99,31 +100,25 @@ function StatusSection({ items, locale }: { items: ProtoBackup[]; locale: Locale
   const verified = items.filter((b) => b.verified === true).length;
   return (
     <div className="grid gap-3">
-      <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <dt className="font-medium">{t('product.backup.status.latest')}</dt>
-          <dd className="text-muted-foreground">
-            {latest
+      <Facts
+        items={[
+          {
+            term: t('product.backup.status.latest'),
+            value: latest
               ? t('product.backup.status.latestValue', {
                   when: formatRelativeTime(locale, latest.createdAt, DEMO_NOW),
                   date: formatDateTime(locale, latest.createdAt),
                 })
-              : t('product.backup.status.none')}
-          </dd>
-        </div>
-        <div>
-          <dt className="font-medium">{t('product.backup.status.count')}</dt>
-          <dd className="text-muted-foreground">{formatNumber(locale, items.length)}</dd>
-        </div>
-        <div>
-          <dt className="font-medium">{t('product.backup.status.verified')}</dt>
-          <dd className="text-muted-foreground">{formatNumber(locale, verified)}</dd>
-        </div>
-        <div>
-          <dt className="font-medium">{t('product.backup.status.unverified')}</dt>
-          <dd className="text-muted-foreground">{formatNumber(locale, items.length - verified)}</dd>
-        </div>
-      </dl>
+              : t('product.backup.status.none'),
+          },
+          { term: t('product.backup.status.count'), value: formatNumber(locale, items.length) },
+          { term: t('product.backup.status.verified'), value: formatNumber(locale, verified) },
+          {
+            term: t('product.backup.status.unverified'),
+            value: formatNumber(locale, items.length - verified),
+          },
+        ]}
+      />
       {latest ? (
         <div>
           <p role="status" className="text-muted-foreground">
@@ -171,7 +166,7 @@ function HistoryTable({ items, locale }: { items: ProtoBackup[]; locale: Locale 
     <div className="grid gap-3">
       <p className="text-sm text-muted-foreground">{t('product.backup.history.simulatedNote')}</p>
       <div className="overflow-x-auto rounded-lg border">
-        <Table>
+        <Table className="[&_td]:whitespace-normal [&_th]:whitespace-normal">
           <TableCaption className="sr-only">{t('product.backup.history.table')}</TableCaption>
           <TableHeader>
             <TableRow>
@@ -281,7 +276,7 @@ export default function Page() {
           </>
         )}
       </QueryBoundary>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-5 border-t pt-5 lg:grid-cols-2">
         <Section
           title={t('product.backup.export.title')}
           description={t('product.backup.export.description')}
@@ -297,6 +292,7 @@ export default function Page() {
           </Term>
         </Section>
         <Section
+          className="lg:border-t-0 lg:pt-0"
           title={t('product.backup.restore.title')}
           description={t('product.backup.restore.description')}
         >
@@ -316,9 +312,11 @@ export default function Page() {
         title={t('product.backup.commands.title')}
         description={t('product.backup.commands.description')}
       >
-        <Command title={t('product.backup.commands.create')} code={COMMANDS.create} />
-        <Command title={t('product.backup.commands.list')} code={COMMANDS.list} />
-        <Command title={t('product.backup.commands.restore')} code={COMMANDS.restore} />
+        <div className="grid gap-3 lg:grid-cols-2 lg:*:last:col-span-2">
+          <Command title={t('product.backup.commands.create')} code={COMMANDS.create} />
+          <Command title={t('product.backup.commands.list')} code={COMMANDS.list} />
+          <Command title={t('product.backup.commands.restore')} code={COMMANDS.restore} />
+        </div>
       </Section>
     </div>
   );

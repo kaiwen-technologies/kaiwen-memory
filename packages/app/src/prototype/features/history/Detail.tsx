@@ -16,7 +16,7 @@ import {
 import { EyeOffIcon, Undo2Icon } from 'lucide-react';
 import * as React from 'react';
 import { Link } from 'react-router';
-import { QueryBoundary, useDemo, useProtoQuery, useRedactionText } from '../../shell';
+import { Facts, QueryBoundary, useDemo, useProtoQuery, useRedactionText } from '../../shell';
 import { RevisionBadge, TimeText, useEnumLabel, useTimeFormat } from '../memories/parts';
 import { useActorName } from './actors';
 import { FieldDiffTable, LineDiff, type DiffLine, type FieldChange } from './diff';
@@ -53,32 +53,40 @@ function Loaded({ commit, diffs }: { commit: Commit; diffs: MemoryDiff[] }) {
     <article className="flex flex-col gap-5" data-testid="commit-detail">
       <header className="flex flex-col gap-2">
         <h3 className="text-lg leading-snug font-semibold wrap-break-word">{redact(c.message)}</h3>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-          <dt className="text-muted-foreground">{t('product.history.detail.commit')}</dt>
-          <dd className="font-mono text-xs wrap-break-word">{c.commit_id}</dd>
-          <dt className="text-muted-foreground">{t('product.history.detail.actor')}</dt>
-          <dd>{actor(c.author)}</dd>
-          <dt className="text-muted-foreground">{t('product.history.detail.time')}</dt>
-          <dd>
-            <TimeText value={c.created_at} />{' '}
-            <span className="text-muted-foreground">({time.absolute(c.created_at)})</span>
-          </dd>
-          <dt className="text-muted-foreground">{t('product.history.detail.reason')}</dt>
-          <dd className="wrap-break-word">{redact(c.message)}</dd>
-          {c.parent_commit_id ? (
-            <>
-              <dt className="text-muted-foreground">{t('product.history.detail.parent')}</dt>
-              <dd>
-                <Link
-                  to={`/app/history/${c.parent_commit_id}`}
-                  className="font-mono text-xs underline underline-offset-4"
-                >
-                  {c.parent_commit_id}
-                </Link>
-              </dd>
-            </>
-          ) : null}
-        </dl>
+        <Facts
+          items={[
+            {
+              term: t('product.history.detail.commit'),
+              value: <span className="font-mono text-xs">{c.commit_id}</span>,
+            },
+            { term: t('product.history.detail.actor'), value: actor(c.author) },
+            {
+              term: t('product.history.detail.time'),
+              value: (
+                <>
+                  <TimeText value={c.created_at} />{' '}
+                  <span className="text-muted-foreground">({time.absolute(c.created_at)})</span>
+                </>
+              ),
+            },
+            ...(c.parent_commit_id
+              ? [
+                  {
+                    term: t('product.history.detail.parent'),
+                    value: (
+                      <Link
+                        to={`/app/history/${c.parent_commit_id}`}
+                        className="font-mono text-xs underline underline-offset-4"
+                      >
+                        {c.parent_commit_id}
+                      </Link>
+                    ),
+                  },
+                ]
+              : []),
+            { term: t('product.history.detail.reason'), value: redact(c.message), wide: true },
+          ]}
+        />
         <div>
           <Button variant="outline" size="sm" onClick={() => setRevertOpen(true)}>
             <Undo2Icon aria-hidden="true" />

@@ -481,7 +481,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     { enabled: Boolean(project) },
   );
   return (
-    <div className="flex flex-col" data-screen="projects">
+    <div className="flex flex-col gap-4" data-screen="projects">
       <PageHeader
         screen="projects"
         actions={

@@ -20,7 +20,7 @@ import * as React from 'react';
 import { Link } from 'react-router';
 import { useLocale } from '../../../state/appearance';
 import type { ProtoActivity } from '../../data';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import { PageHeader, QueryBoundary, Stats, useDemo, useProtoQuery } from '../../shell';
 import type { ChartDatum } from './BarChartView';
 import {
   AgentActivity,
@@ -28,7 +28,6 @@ import {
   OperationsCard,
   RecentChanges,
   Section,
-  Stat,
   StorageCard,
   SystemCard,
 } from './Cards';
@@ -81,7 +80,7 @@ export default function Page() {
     : t('product.shell.context.allProjects');
 
   return (
-    <div className="flex flex-col" data-screen="overview">
+    <div className="flex flex-col gap-4" data-screen="overview">
       <PageHeader
         screen="overview"
         actions={
@@ -174,18 +173,20 @@ export default function Page() {
                   title={t('product.overview.counts.title')}
                   description={t('product.overview.counts.description')}
                 >
-                  <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <Stat label={t('product.overview.counts.total')} value={n(items.length)} />
-                    <Stat label={t('product.shell.enums.status.active')} value={n(active)} />
-                    <Stat
-                      label={t('product.shell.enums.status.archived')}
-                      value={n(items.length - active)}
-                    />
-                    <Stat
-                      label={t('product.overview.counts.pinned')}
-                      value={n(items.filter((m) => m.pinned).length)}
-                    />
-                  </dl>
+                  <Stats
+                    items={[
+                      { label: t('product.overview.counts.total'), value: n(items.length) },
+                      { label: t('product.shell.enums.status.active'), value: n(active) },
+                      {
+                        label: t('product.shell.enums.status.archived'),
+                        value: n(items.length - active),
+                      },
+                      {
+                        label: t('product.overview.counts.pinned'),
+                        value: n(items.filter((m) => m.pinned).length),
+                      },
+                    ]}
+                  />
                 </Section>
                 <div className="grid gap-4 lg:grid-cols-2">
                   <ChartPanel
@@ -202,7 +203,6 @@ export default function Page() {
                     vertical
                   />
                   <Section
-                    plain
                     id="ov-recent"
                     title={t('product.overview.recent.title')}
                     description={t('product.overview.recent.description')}
@@ -271,7 +271,7 @@ export default function Page() {
             {t('product.overview.systemDetails')}
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid gap-4 lg:grid-cols-2 lg:[&>*:last-child:nth-child(odd)]:col-span-2">
               <AgentActivity activity={activity.data?.items} />
               <StorageCard />
               <IndexingCard />

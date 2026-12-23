@@ -34,7 +34,14 @@ import {
 import * as React from 'react';
 import { Link } from 'react-router';
 import { MAX_PAGE_LIMIT, isRedactedMemory, type ProtoBranch, type ProtoConflict } from '../../data';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery, useRedactionText } from '../../shell';
+import {
+  Facts,
+  PageHeader,
+  QueryBoundary,
+  useDemo,
+  useProtoQuery,
+  useRedactionText,
+} from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
 const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
@@ -183,36 +190,41 @@ function Overview({ ctx }: { ctx: Ctx }) {
   };
   const author = principals.find((p) => p.id === branch.createdBy)?.name ?? branch.createdBy;
   return (
-    <div className="flex flex-col gap-4">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">{t('product.branches.list.state')}</dt>
-        <dd>
-          <BranchState state={branch.state} />
-        </dd>
-        <dt className="text-muted-foreground">{t('product.branches.detail.base')}</dt>
-        <dd>{commitLabel(branch.baseCommitId)}</dd>
-        <dt className="text-muted-foreground">{t('product.branches.detail.head')}</dt>
-        <dd>{commitLabel(branch.headCommitId)}</dd>
-        <dt className="text-muted-foreground">{t('product.branches.detail.createdBy')}</dt>
-        <dd>{author}</dd>
-        <dt className="text-muted-foreground">{t('product.branches.detail.createdAt')}</dt>
-        <dd>{formatDateTime(locale, branch.createdAt)}</dd>
-      </dl>
+    <div className="grid min-w-0 items-start gap-6 lg:grid-cols-2">
+      <div className="flex min-w-0 flex-col gap-4">
+        <Facts
+          items={[
+            {
+              term: t('product.branches.list.state'),
+              value: <BranchState state={branch.state} />,
+            },
+            { term: t('product.branches.detail.base'), value: commitLabel(branch.baseCommitId) },
+            { term: t('product.branches.detail.head'), value: commitLabel(branch.headCommitId) },
+            { term: t('product.branches.detail.createdBy'), value: author },
+            {
+              term: t('product.branches.detail.createdAt'),
+              value: formatDateTime(locale, branch.createdAt),
+            },
+          ]}
+        />
+        <section aria-labelledby="branch-changed-title" className="flex flex-col gap-1">
+          <h3 id="branch-changed-title" className="text-sm font-medium">
+            {t('product.branches.detail.changed')}
+          </h3>
+          {visibleChanged(ctx).length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {t('product.branches.detail.noChanged')}
+            </p>
+          ) : (
+            <ul className="list-disc pl-5 text-sm">
+              {visibleChanged(ctx).map((id) => (
+                <li key={id}>{memoryName(t, ctx, id)}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
       <Divergence branch={branch} />
-      <section aria-labelledby="branch-changed-title" className="flex flex-col gap-1">
-        <h3 id="branch-changed-title" className="text-sm font-medium">
-          {t('product.branches.detail.changed')}
-        </h3>
-        {visibleChanged(ctx).length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('product.branches.detail.noChanged')}</p>
-        ) : (
-          <ul className="list-disc pl-5 text-sm">
-            {visibleChanged(ctx).map((id) => (
-              <li key={id}>{memoryName(t, ctx, id)}</li>
-            ))}
-          </ul>
-        )}
-      </section>
     </div>
   );
 }
@@ -241,7 +253,7 @@ function History({ ctx }: { ctx: Ctx }) {
         <p className="text-sm text-muted-foreground">{t('product.branches.history.empty')}</p>
       ) : (
         <Table>
-          <TableCaption>{t('product.branches.history.caption')}</TableCaption>
+          <TableCaption className="sr-only">{t('product.branches.history.caption')}</TableCaption>
           <TableHeader>
             <TableRow>
               <TableHead scope="col">{t('product.branches.history.seq')}</TableHead>
@@ -254,7 +266,7 @@ function History({ ctx }: { ctx: Ctx }) {
             {rows.map((c) => (
               <TableRow key={c.commit.commit_id}>
                 <TableCell>{c.commit.seq}</TableCell>
-                <TableCell>{redact(c.commit.message)}</TableCell>
+                <TableCell className="whitespace-normal">{redact(c.commit.message)}</TableCell>
                 <TableCell>
                   {principals.find((p) => p.id === c.commit.author)?.name ?? c.commit.author}
                 </TableCell>
@@ -287,7 +299,7 @@ function MergePreview({ ctx }: { ctx: Ctx }) {
       <p className="text-sm text-muted-foreground">{t('product.branches.merge.intro')}</p>
       {visibleChanged(ctx).length > 0 ? (
         <Table>
-          <TableCaption>{t('product.branches.merge.caption')}</TableCaption>
+          <TableCaption className="sr-only">{t('product.branches.merge.caption')}</TableCaption>
           <TableHeader>
             <TableRow>
               <TableHead scope="col">{t('product.branches.merge.memory')}</TableHead>
@@ -297,7 +309,7 @@ function MergePreview({ ctx }: { ctx: Ctx }) {
           <TableBody>
             {visibleChanged(ctx).map((id) => (
               <TableRow key={id}>
-                <TableCell>{memoryName(t, ctx, id)}</TableCell>
+                <TableCell className="whitespace-normal">{memoryName(t, ctx, id)}</TableCell>
                 <TableCell>{outcome(id)}</TableCell>
               </TableRow>
             ))}
@@ -348,7 +360,7 @@ function BranchList({
   const { locale } = useLocale();
   return (
     <Table>
-      <TableCaption>{t('product.branches.list.caption')}</TableCaption>
+      <TableCaption className="sr-only">{t('product.branches.list.caption')}</TableCaption>
       <TableHeader>
         <TableRow>
           <TableHead scope="col">{t('product.branches.list.name')}</TableHead>
@@ -424,7 +436,7 @@ function BranchesBody({
     principals: principals.data?.items ?? [],
   };
   return (
-    <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <div className="flex min-w-0 flex-col gap-6">
       <section aria-labelledby="branch-list-title" className="min-w-0">
         <h2 id="branch-list-title" className="mb-2 text-lg font-semibold">
           {t('product.branches.list.title')}

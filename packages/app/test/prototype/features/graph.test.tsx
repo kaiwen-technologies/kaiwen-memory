@@ -83,7 +83,8 @@ describe('graph screen', () => {
     const user = userEvent.setup();
     await open('/app/graph?scenario=redacted');
     // the redacted project's memories have no title: they are drawn as anonymous redacted nodes
-    await user.selectOptions(screen.getByLabelText('Project filter'), 'Customer Portal');
+    await user.click(screen.getByRole('combobox', { name: 'Project filter' }));
+    await user.click(await screen.findByRole('option', { name: 'Customer Portal' }));
     const redacted = nodes().filter((n) =>
       /Redacted memory/.test(n.getAttribute('aria-label') ?? ''),
     );

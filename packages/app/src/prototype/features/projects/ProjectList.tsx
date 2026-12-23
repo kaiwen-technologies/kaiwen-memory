@@ -67,7 +67,7 @@ export function ProjectList() {
   const wsName = items.find((i) => i.value === wsId)?.label ?? wsId;
 
   return (
-    <div className="flex flex-col" data-screen="projects">
+    <div className="flex flex-col gap-4" data-screen="projects">
       <PageHeader screen="projects" />
       <div className="flex flex-col gap-4">
         <Unsupported />

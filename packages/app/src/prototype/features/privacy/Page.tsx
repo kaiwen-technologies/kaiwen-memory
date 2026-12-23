@@ -25,14 +25,13 @@ import {
 } from '@kaiwen-technologies/ui';
 import * as React from 'react';
 import type { ProtoAgent } from '../../data';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
-import { Section } from './parts';
+import { PageHeader, QueryBoundary, Section, useDemo, useProtoQuery } from '../../shell';
 
 const LABELS = ['local_only', 'trusted_agents', 'shareable'] as const;
 
 function Term({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="grid gap-1 text-sm">
+    <div className="grid content-start gap-1 text-sm">
       <h3 className="font-medium">{title}</h3>
       <p className="text-muted-foreground">{children}</p>
     </div>
@@ -48,9 +47,9 @@ function AccessTab() {
         description={t('product.privacy.visibility.description')}
       >
         <h3 className="text-sm font-medium">{t('product.privacy.visibility.labels')}</h3>
-        <ul className="grid gap-3">
+        <ul className="grid gap-4 sm:grid-cols-3">
           {LABELS.map((id) => (
-            <li key={id} className="grid gap-1 text-sm">
+            <li key={id} className="grid content-start gap-1 text-sm">
               <span className="font-medium">{t(`product.privacy.visibility.${id}`)}</span>
               <span className="text-muted-foreground">
                 {t(`product.privacy.visibility.${id}_body`)}
@@ -64,18 +63,20 @@ function AccessTab() {
         title={t('product.privacy.sharing.title')}
         description={t('product.privacy.sharing.description')}
       >
-        <Term title={t('product.privacy.sharing.local')}>
-          {t('product.privacy.sharing.localBody')}
-        </Term>
-        <Term title={t('product.privacy.sharing.providers')}>
-          {t('product.privacy.sharing.providersBody')}
-        </Term>
-        <Term title={t('product.privacy.sharing.unknownTitle')}>
-          {t('product.privacy.sharing.unknownBody')}
-        </Term>
-        <Term title={t('product.privacy.sharing.forbiddenTitle')}>
-          {t('product.privacy.sharing.forbiddenBody')}
-        </Term>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Term title={t('product.privacy.sharing.local')}>
+            {t('product.privacy.sharing.localBody')}
+          </Term>
+          <Term title={t('product.privacy.sharing.providers')}>
+            {t('product.privacy.sharing.providersBody')}
+          </Term>
+          <Term title={t('product.privacy.sharing.unknownTitle')}>
+            {t('product.privacy.sharing.unknownBody')}
+          </Term>
+          <Term title={t('product.privacy.sharing.forbiddenTitle')}>
+            {t('product.privacy.sharing.forbiddenBody')}
+          </Term>
+        </div>
         <p className="text-sm text-muted-foreground">{t('product.privacy.sharing.ledger')}</p>
       </Section>
     </div>
@@ -216,7 +217,7 @@ function ConsentsTab({ locale }: { locale: Locale }) {
       >
         {(data) => (
           <div className="overflow-x-auto rounded-lg border">
-            <Table>
+            <Table className="[&_td]:whitespace-normal [&_th]:whitespace-normal">
               <TableCaption className="sr-only">{t('product.privacy.consents.table')}</TableCaption>
               <TableHeader>
                 <TableRow>
@@ -274,22 +275,24 @@ function RedactionTab() {
         title={t('product.privacy.redaction.title')}
         description={t('product.privacy.redaction.description')}
       >
-        <Term title={t('product.privacy.redaction.does')}>
-          {t('product.privacy.redaction.doesBody')}
-        </Term>
-        <Term title={t('product.privacy.redaction.doesNot')}>
-          {t('product.privacy.redaction.doesNotBody')}
-        </Term>
-        <Term title={t('product.privacy.redaction.discard')}>
-          {t('product.privacy.redaction.discardBody')}
-        </Term>
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Term title={t('product.privacy.redaction.does')}>
+            {t('product.privacy.redaction.doesBody')}
+          </Term>
+          <Term title={t('product.privacy.redaction.doesNot')}>
+            {t('product.privacy.redaction.doesNotBody')}
+          </Term>
+          <Term title={t('product.privacy.redaction.discard')}>
+            {t('product.privacy.redaction.discardBody')}
+          </Term>
+        </div>
         <p className="text-sm text-muted-foreground">{t('product.privacy.redaction.owner')}</p>
       </Section>
       <Section
         title={t('product.privacy.handling.title')}
         description={t('product.privacy.handling.description')}
       >
-        <ul className="grid list-disc gap-2 ps-5 text-sm text-muted-foreground">
+        <ul className="grid list-disc gap-x-10 gap-y-2 ps-5 text-sm text-muted-foreground lg:grid-cols-2">
           {(['local', 'secrets', 'untrusted', 'capture', 'backups', 'os', 'demo'] as const).map(
             (k) => (
               <li key={k}>{t(`product.privacy.handling.${k}`)}</li>

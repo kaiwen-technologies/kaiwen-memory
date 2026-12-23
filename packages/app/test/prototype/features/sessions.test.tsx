@@ -47,11 +47,13 @@ describe('sessions screen', () => {
     await waitFor(() =>
       expect(within(list).getByText('Operation outcome unknown')).toBeInTheDocument(),
     );
-    await user.selectOptions(screen.getByLabelText('Event type'), 'error');
+    await user.click(screen.getByRole('combobox', { name: 'Event type' }));
+    await user.click(await screen.findByRole('option', { name: 'Errors' }));
     expect(
       within(screen.getByRole('list', { name: 'Session events' })).getAllByRole('listitem'),
     ).toHaveLength(1);
-    await user.selectOptions(screen.getByLabelText('Event type'), 'memory');
+    await user.click(screen.getByRole('combobox', { name: 'Event type' }));
+    await user.click(await screen.findByRole('option', { name: 'Memory' }));
     expect(
       within(screen.getByRole('list', { name: 'Session events' })).getByText('Memory read'),
     ).toBeInTheDocument();

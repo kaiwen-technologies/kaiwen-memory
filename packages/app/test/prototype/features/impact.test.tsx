@@ -10,6 +10,15 @@ async function open(path = '/app/impact') {
   return view;
 }
 
+/** Opens the memory picker, takes its last option and returns the names that were offered. */
+async function pickLastMemory(user: ReturnType<typeof userEvent.setup>): Promise<string[]> {
+  await user.click(screen.getByRole('combobox', { name: 'Memory to analyse' }));
+  const options = await screen.findAllByRole('option');
+  const names = options.map((o) => o.textContent ?? '');
+  await user.click(options.at(-1)!);
+  return names;
+}
+
 describe('impact screen', () => {
   it('analyses a memory: summary, relations, potential impact and evidence, with incomplete-analysis notes', async () => {
     await open();
@@ -22,14 +31,18 @@ describe('impact screen', () => {
     expect(
       screen.getByRole('table', { name: 'Relations of the selected memory' }),
     ).toBeInTheDocument();
-    const dependents = screen.getByRole('table', { name: /Memories that would need review/ });
+    const dependents = screen.getByRole('table', {
+      name: /Memories that would need review/,
+    });
     expect(within(dependents).getAllByRole('row').length).toBeGreaterThan(1);
   });
 
   it('selects an evidence record and shows its detail', async () => {
     const user = userEvent.setup();
     await open();
-    const buttons = await screen.findAllByRole('button', { name: /^Show evidence / });
+    const buttons = await screen.findAllByRole('button', {
+      name: /^Show evidence /,
+    });
     await user.click(buttons[0]!);
     expect(buttons[0]).toHaveAttribute('aria-pressed', 'true');
     const detail = screen
@@ -41,21 +54,27 @@ describe('impact screen', () => {
   it('changes the analysed memory and the proposal', async () => {
     const user = userEvent.setup();
     await open();
-    const select = screen.getByLabelText('Memory to analyse') as HTMLSelectElement;
-    const options = Array.from(select.options).map((o) => o.value);
-    expect(options.length).toBeGreaterThan(1);
-    await user.selectOptions(select, options[options.length - 1]!);
-    await waitFor(() => expect(select.value).toBe(options[options.length - 1]));
-    await user.selectOptions(screen.getByLabelText('Proposed change'), 'archive');
+    const memory = screen.getByRole('combobox', { name: 'Memory to analyse' });
+    const before = memory.textContent;
+    const names = await pickLastMemory(user);
+    expect(names.length).toBeGreaterThan(1);
+    expect(names.at(-1)).not.toBe(before);
+    await waitFor(() => expect(memory).toHaveTextContent(names.at(-1)!));
+    await user.click(screen.getByRole('combobox', { name: 'Proposed change' }));
+    await user.click(await screen.findByRole('option', { name: 'Archive it' }));
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Proposed change' })).toHaveTextContent(
+        'Archive it',
+      ),
+    );
     expect(await screen.findByRole('heading', { level: 2, name: 'Summary' })).toBeInTheDocument();
   });
 
   it('says so when nothing depends on a memory and never claims it proves anything', async () => {
     const user = userEvent.setup();
     await open();
-    const select = screen.getByLabelText('Memory to analyse') as HTMLSelectElement;
     // the last memory of the list is a leaf of the synthetic dependency chains
-    await user.selectOptions(select, Array.from(select.options).at(-1)!.value);
+    await pickLastMemory(user);
     await screen.findByRole('heading', { level: 2, name: 'Summary' });
     await waitFor(() =>
       expect(
@@ -65,10 +84,12 @@ describe('impact screen', () => {
   });
 
   it('never names a redacted memory and lists no hidden ones (redacted scenario)', async () => {
+    const user = userEvent.setup();
     await open('/app/impact?scenario=redacted');
-    const select = screen.getByLabelText('Memory to analyse') as HTMLSelectElement;
-    expect(select.options.length).toBeGreaterThan(0);
-    for (const o of Array.from(select.options)) expect(o.textContent).not.toBe('');
+    await user.click(screen.getByRole('combobox', { name: 'Memory to analyse' }));
+    const options = await screen.findAllByRole('option');
+    expect(options.length).toBeGreaterThan(0);
+    for (const o of options) expect(o.textContent).not.toBe('');
   });
 
   it('shows a disconnected state in an outage', async () => {
@@ -77,7 +98,10 @@ describe('impact screen', () => {
   });
 
   it('renders the title in Turkish', async () => {
-    renderPrototype({ path: '/app/impact', adapterOptions: { systemLocale: 'tr' } });
+    renderPrototype({
+      path: '/app/impact',
+      adapterOptions: { systemLocale: 'tr' },
+    });
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Etki analizi' }),
     ).toBeInTheDocument();

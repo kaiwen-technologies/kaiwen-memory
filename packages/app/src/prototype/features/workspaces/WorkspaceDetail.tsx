@@ -109,7 +109,7 @@ function Counts({ workspaceId, locale }: { workspaceId: string; locale: Locale }
                     </div>
                   ))}
                 </dl>
-                <div className="grid gap-4 md:grid-cols-2">
+                <div className="grid items-start gap-4 md:grid-cols-2">
                   <section
                     aria-labelledby="ws-by-kind"
                     className="overflow-x-auto rounded-lg border"
@@ -303,7 +303,7 @@ export function WorkspaceDetail({ workspaceId: id }: { workspaceId: string }) {
       : (principals.data?.items.find((p) => p.id === row.createdBy)?.name ?? row.createdBy);
 
   return (
-    <div className="flex flex-col" data-screen="workspaces">
+    <div className="flex flex-col gap-4" data-screen="workspaces">
       <PageHeader
         screen="workspaces"
         actions={
@@ -365,7 +365,7 @@ export function WorkspaceDetail({ workspaceId: id }: { workspaceId: string }) {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                  <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
                     <div>
                       <dt className="text-muted-foreground">{t('product.workspaces.col.id')}</dt>
                       <dd className="font-mono text-xs">{row.id}</dd>
@@ -411,9 +411,11 @@ export function WorkspaceDetail({ workspaceId: id }: { workspaceId: string }) {
               </Card>
               {row.simulated ? null : (
                 <>
-                  <ProjectsCard workspaceId={row.id} />
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <ProjectsCard workspaceId={row.id} />
+                    <Principals workspaceId={row.id} createdBy={row.createdBy} />
+                  </div>
                   <Counts workspaceId={row.id} locale={locale} />
-                  <Principals workspaceId={row.id} createdBy={row.createdBy} />
                 </>
               )}
             </div>

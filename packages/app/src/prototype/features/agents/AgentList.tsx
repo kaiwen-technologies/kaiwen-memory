@@ -30,7 +30,7 @@ export function AgentList() {
     operationId: 'proto.list_agents',
   });
   return (
-    <div className="flex flex-col" data-screen="agents">
+    <div className="flex flex-col gap-4" data-screen="agents">
       <PageHeader screen="agents" />
       <div className="flex flex-col gap-4">
         <Alert>

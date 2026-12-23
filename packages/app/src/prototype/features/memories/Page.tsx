@@ -150,52 +150,55 @@ export default function Page() {
         })}{' '}
         {t('product.memories.scope.hint')}
       </p>
-      <div className="flex flex-col gap-3">
-        <SearchInput
-          label={t('product.memories.search.label')}
-          clearLabel={t('product.memories.search.clear')}
-          placeholder={t('product.memories.search.placeholder')}
-          value={text}
-          onValueChange={setText}
-          className="max-w-xl"
-        />
-        <FilterBar
-          label={t('product.memories.filters.label')}
-          activeCount={count}
-          resetLabel={t('product.memories.filters.reset')}
-          activeSummary={t('product.memories.filters.active', { count })}
-          onReset={() => {
-            setText('');
-            setParams(new URLSearchParams(), { replace: true });
-          }}
-        >
-          <FilterSelect
-            label={t('product.memories.filters.kind')}
-            value={filters.kind}
-            items={kindItems}
-            onChange={(v) => update({ kind: v === ANY ? null : v })}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <SearchInput
+            label={t('product.memories.search.label')}
+            clearLabel={t('product.memories.search.clear')}
+            placeholder={t('product.memories.search.placeholder')}
+            value={text}
+            onValueChange={setText}
+            className="max-w-xl lg:w-80 lg:shrink-0"
           />
-          <FilterSelect
-            label={t('product.memories.filters.status')}
-            value={filters.status}
-            items={statusItems}
-            onChange={(v) => update({ status: v === 'active' ? null : v })}
-          />
-          <FilterSelect
-            label={t('product.memories.filters.validity')}
-            value={filters.validity}
-            items={validityItems}
-            onChange={(v) => update({ validity: v === ANY ? null : v })}
-          />
-          <div className="flex items-center gap-2">
-            <Switch
-              id="memories-pinned"
-              checked={filters.pinned}
-              onCheckedChange={(on) => update({ pinned: on ? '1' : null })}
+          <FilterBar
+            className="min-w-0 lg:flex-1"
+            label={t('product.memories.filters.label')}
+            activeCount={count}
+            resetLabel={t('product.memories.filters.reset')}
+            activeSummary={t('product.memories.filters.active', { count })}
+            onReset={() => {
+              setText('');
+              setParams(new URLSearchParams(), { replace: true });
+            }}
+          >
+            <FilterSelect
+              label={t('product.memories.filters.kind')}
+              value={filters.kind}
+              items={kindItems}
+              onChange={(v) => update({ kind: v === ANY ? null : v })}
             />
-            <Label htmlFor="memories-pinned">{t('product.memories.filters.pinned')}</Label>
-          </div>
-        </FilterBar>
+            <FilterSelect
+              label={t('product.memories.filters.status')}
+              value={filters.status}
+              items={statusItems}
+              onChange={(v) => update({ status: v === 'active' ? null : v })}
+            />
+            <FilterSelect
+              label={t('product.memories.filters.validity')}
+              value={filters.validity}
+              items={validityItems}
+              onChange={(v) => update({ validity: v === ANY ? null : v })}
+            />
+            <div className="flex items-center gap-2">
+              <Switch
+                id="memories-pinned"
+                checked={filters.pinned}
+                onCheckedChange={(on) => update({ pinned: on ? '1' : null })}
+              />
+              <Label htmlFor="memories-pinned">{t('product.memories.filters.pinned')}</Label>
+            </div>
+          </FilterBar>
+        </div>
         <p className="text-xs text-muted-foreground">{t('product.memories.sortNote')}</p>
       </div>
 

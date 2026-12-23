@@ -223,9 +223,9 @@ export default function Page() {
   }, [index]);
 
   return (
-    <div className="flex flex-col" data-screen="onboarding">
+    <div className="flex flex-col gap-4" data-screen="onboarding">
       <PageHeader screen="onboarding" />
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+      <div className="flex w-full max-w-4xl flex-col gap-4">
         <ol
           aria-label={t('product.onboarding.stepper')}
           className="flex flex-wrap gap-x-4 gap-y-1 text-sm"

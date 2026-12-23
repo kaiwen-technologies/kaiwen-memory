@@ -7,6 +7,7 @@ import {
   Badge,
   Button,
   buttonVariants,
+  cn,
   EmptyState,
   FormField,
   Input,
@@ -68,11 +69,17 @@ export default function Page() {
   });
   const projectItems = [
     { value: ANY, label: t('product.search.scope.allProjects') },
-    ...(projects.data?.items ?? []).map((p) => ({ value: p.id, label: p.name })),
+    ...(projects.data?.items ?? []).map((p) => ({
+      value: p.id,
+      label: p.name,
+    })),
   ];
   const kindItems = [
     { value: ANY, label: t('product.search.filters.allKinds') },
-    ...KINDS.map((k) => ({ value: k, label: t(`product.shell.enums.kind.${k}`) })),
+    ...KINDS.map((k) => ({
+      value: k,
+      label: t(`product.shell.enums.kind.${k}`),
+    })),
   ];
 
   const set = (patch: Record<string, string | null>) => {
@@ -102,7 +109,10 @@ export default function Page() {
         }}
       >
         <div className="flex flex-wrap items-end gap-3">
-          <FormField label={t('product.search.query')} className="min-w-64 flex-1">
+          <FormField
+            label={t('product.search.query')}
+            className="min-w-0 gap-1.5 sm:flex-1 sm:basis-64"
+          >
             {(control) => (
               <Input
                 {...control}
@@ -114,7 +124,7 @@ export default function Page() {
               />
             )}
           </FormField>
-          <FormField label={t('product.search.scope.label')}>
+          <FormField label={t('product.search.scope.label')} className="gap-1.5 sm:w-auto">
             {(control) => (
               <Select
                 items={projectItems}
@@ -123,7 +133,7 @@ export default function Page() {
                   if (typeof v === 'string') set({ project: v === ANY ? null : v });
                 }}
               >
-                <SelectTrigger id={control.id}>
+                <SelectTrigger id={control.id} className="sm:min-w-44">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
@@ -136,7 +146,7 @@ export default function Page() {
               </Select>
             )}
           </FormField>
-          <FormField label={t('product.search.filters.kind')}>
+          <FormField label={t('product.search.filters.kind')} className="gap-1.5 sm:w-auto">
             {(control) => (
               <Select
                 items={kindItems}
@@ -145,7 +155,7 @@ export default function Page() {
                   if (typeof v === 'string') set({ kind: v === ANY ? null : v });
                 }}
               >
-                <SelectTrigger id={control.id}>
+                <SelectTrigger id={control.id} className="sm:min-w-44">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
@@ -213,7 +223,9 @@ function Results({
     },
   };
   const attempt = `${cursors.length}`;
-  const query = useProtoQuery<SearchPage>(call, { enabled: cancelled !== attempt });
+  const query = useProtoQuery<SearchPage>(call, {
+    enabled: cancelled !== attempt,
+  });
   const tokens = text.toLowerCase().split(/\s+/).filter(Boolean);
 
   const cancel = () => {
@@ -257,7 +269,12 @@ function Results({
           const top = Math.max(...data.items.map((h) => h.score), 0);
           const selected = shown.find((h) => h.memory.id === selectedId) ?? null;
           return (
-            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+            <div
+              className={cn(
+                'grid items-start gap-4',
+                selected && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]',
+              )}
+            >
               <div className="flex min-w-0 flex-col gap-3">
                 <p className="text-sm text-muted-foreground" role="status">
                   {t('product.search.count', {
@@ -300,7 +317,9 @@ function Results({
                     {t('product.search.previous')}
                   </Button>
                   <span className="text-xs text-muted-foreground">
-                    {t('product.search.page', { page: formatNumber(locale, cursors.length) })}
+                    {t('product.search.page', {
+                      page: formatNumber(locale, cursors.length),
+                    })}
                   </span>
                   <Button
                     variant="outline"
@@ -315,7 +334,7 @@ function Results({
               {selected ? (
                 <section
                   aria-label={t('product.search.detail.label')}
-                  className="min-w-0 rounded-lg border bg-card p-4 text-card-foreground"
+                  className="min-w-0 rounded-lg border bg-card p-4 text-card-foreground lg:sticky lg:top-20"
                   data-testid="search-detail"
                 >
                   <h2 className="mb-2 text-base font-semibold wrap-break-word">
@@ -334,7 +353,10 @@ function Results({
                   </p>
                   <Link
                     to={`/app/memories/${selected.memory.id}`}
-                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                    className={buttonVariants({
+                      variant: 'outline',
+                      size: 'sm',
+                    })}
                   >
                     {t('product.search.detail.open')}
                   </Link>
@@ -367,34 +389,45 @@ function HitItem({
   const relative = top > 0 ? Math.round((hit.score / top) * 100) : 0;
   const m = hit.memory;
   return (
-    <li className="flex flex-col gap-2 rounded-lg border p-3" data-testid="search-hit">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-base font-medium wrap-break-word">{m.title}</h2>
-        <KindBadge kind={m.kind} />
-        {m.pinned ? <Badge variant="outline">{t('product.shell.common.pinned')}</Badge> : null}
-      </div>
-      <p className="text-sm text-muted-foreground">
-        <Snippet text={m.content} tokens={tokens} />
-      </p>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <EvidenceIndicator memory={m} />
-        <span>{t('product.search.source', { source: label('authorKind', m.source_kind) })}</span>
-        <TimeText value={m.updated_at} />
-        <span className="inline-flex items-center gap-2">
-          <span aria-hidden="true" className="h-1.5 w-20 rounded-full bg-muted">
-            <span
-              className="block h-full rounded-full bg-primary"
-              style={{ width: `${relative}%` }}
-            />
-          </span>
+    <li
+      className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+      data-testid="search-hit"
+    >
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base font-medium wrap-break-word">{m.title}</h2>
+          <KindBadge kind={m.kind} />
+          {m.pinned ? <Badge variant="outline">{t('product.shell.common.pinned')}</Badge> : null}
+        </div>
+        <p className="text-sm text-muted-foreground">
+          <Snippet text={m.content} tokens={tokens} />
+        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <EvidenceIndicator memory={m} />
           <span>
-            {t('product.search.score', {
-              percent: formatNumber(locale, relative / 100, { style: 'percent' }),
+            {t('product.search.source', {
+              source: label('authorKind', m.source_kind),
             })}
           </span>
-        </span>
+          <TimeText value={m.updated_at} />
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden="true" className="h-1.5 w-20 rounded-full bg-muted">
+              <span
+                className="block h-full rounded-full bg-primary"
+                style={{ width: `${relative}%` }}
+              />
+            </span>
+            <span>
+              {t('product.search.score', {
+                percent: formatNumber(locale, relative / 100, {
+                  style: 'percent',
+                }),
+              })}
+            </span>
+          </span>
+        </div>
       </div>
-      <div>
+      <div className="shrink-0">
         <Button
           variant="outline"
           size="sm"

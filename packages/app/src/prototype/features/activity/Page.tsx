@@ -1,16 +1,6 @@
 import type { Principal } from '@kaiwen-technologies/api-client';
 import { formatNumber, useTranslation } from '@kaiwen-technologies/i18n';
-import {
-  Badge,
-  Button,
-  EmptyState,
-  FormField,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@kaiwen-technologies/ui';
+import { Badge, Button, EmptyState } from '@kaiwen-technologies/ui';
 import {
   ArchiveIcon,
   CircleDotIcon,
@@ -25,7 +15,15 @@ import * as React from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useLocale } from '../../../state/appearance';
 import type { ProtoActivity } from '../../data';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery, useRedactionText } from '../../shell';
+import {
+  FilterBar,
+  PageHeader,
+  QueryBoundary,
+  SelectField,
+  useDemo,
+  useProtoQuery,
+  useRedactionText,
+} from '../../shell';
 import { TimeText } from '../memories/parts';
 
 const PAGE_SIZE = 20;
@@ -89,34 +87,19 @@ export default function Page() {
   return (
     <div className="flex flex-col gap-4" data-screen="activity">
       <PageHeader screen="activity" />
-      <div className="flex flex-wrap items-end gap-3">
-        <FormField label={t('product.activity.filter.label')}>
-          {(control) => (
-            <Select
-              items={items}
-              value={items.some((i) => i.value === type) ? type : ANY}
-              onValueChange={(v) => {
-                if (typeof v !== 'string') return;
-                setParams(v === ANY ? new URLSearchParams() : new URLSearchParams({ type: v }), {
-                  replace: true,
-                });
-              }}
-            >
-              <SelectTrigger id={control.id}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                {items.map((i) => (
-                  <SelectItem key={i.value} value={i.value}>
-                    {i.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </FormField>
+      <FilterBar>
+        <SelectField
+          label={t('product.activity.filter.label')}
+          items={items}
+          value={items.some((i) => i.value === type) ? type : ANY}
+          onChange={(v) => {
+            setParams(v === ANY ? new URLSearchParams() : new URLSearchParams({ type: v }), {
+              replace: true,
+            });
+          }}
+        />
         <p className="pb-2 text-xs text-muted-foreground">{t('product.activity.filter.hint')}</p>
-      </div>
+      </FilterBar>
       <Feed
         key={`${demo.workspaceId}|${type}`}
         workspaceId={demo.workspaceId}

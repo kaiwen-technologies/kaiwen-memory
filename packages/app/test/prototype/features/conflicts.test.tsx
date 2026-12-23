@@ -14,9 +14,13 @@ describe('conflicts screen', () => {
   it('lists conflicts and compares base, current and incoming versions side by side', async () => {
     await open();
     expect(screen.getByRole('heading', { level: 1, name: 'Conflicts' })).toBeInTheDocument();
-    const table = screen.getByRole('table', { name: 'Conflicts of this workspace' });
+    const table = screen.getByRole('table', {
+      name: 'Conflicts of this workspace',
+    });
     expect(within(table).getAllByRole('row')).toHaveLength(4);
-    const group = await screen.findByRole('group', { name: /Three-way comparison/ });
+    const group = await screen.findByRole('group', {
+      name: /Three-way comparison/,
+    });
     expect(within(group).getByRole('region', { name: 'Base' })).toBeInTheDocument();
     expect(within(group).getByRole('region', { name: 'Current (main)' })).toBeInTheDocument();
     expect(within(group).getByRole('region', { name: 'Incoming (branch)' })).toBeInTheDocument();
@@ -31,7 +35,9 @@ describe('conflicts screen', () => {
   it('resolves a conflict in simulation only after a choice is made, and shows the result', async () => {
     const user = userEvent.setup();
     await open();
-    const apply = await screen.findByRole('button', { name: 'Apply resolution (simulated)' });
+    const apply = await screen.findByRole('button', {
+      name: 'Apply resolution (simulated)',
+    });
     expect(apply).toBeDisabled();
     await user.click(screen.getByRole('radio', { name: 'Take the incoming version (branch)' }));
     expect(apply).toBeEnabled();
@@ -39,7 +45,8 @@ describe('conflicts screen', () => {
     expect(
       await screen.findByText('Resolved by keeping the incoming version (simulated).'),
     ).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Show conflicts'), 'resolved');
+    await user.click(screen.getByRole('combobox', { name: 'Show conflicts' }));
+    await user.click(await screen.findByRole('option', { name: 'Resolved only' }));
     await waitFor(() =>
       expect(
         within(screen.getByRole('table', { name: 'Conflicts of this workspace' })).getAllByRole(
@@ -62,7 +69,11 @@ describe('conflicts screen', () => {
       await user.click(retry);
       await screen.findByRole('heading', { level: 1, name: 'Conflicts' });
     }
-    await user.click(await screen.findByRole('radio', { name: 'Keep the current version (main)' }));
+    await user.click(
+      await screen.findByRole('radio', {
+        name: 'Keep the current version (main)',
+      }),
+    );
     await user.click(screen.getByRole('button', { name: 'Apply resolution (simulated)' }));
     expect(await screen.findByText(/the outcome is unknown/)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Keep the current version (main)' })).toBeChecked();
@@ -75,7 +86,9 @@ describe('conflicts screen', () => {
   it('never shows the content of a redacted memory in a conflict', async () => {
     const user = userEvent.setup();
     await open('/app/conflicts?scenario=redacted');
-    const row = screen.getAllByRole('button', { name: /Show conflict on Redacted memory/ });
+    const row = screen.getAllByRole('button', {
+      name: /Show conflict on Redacted memory/,
+    });
     expect(row.length).toBeGreaterThan(0);
     await user.click(row[0]!);
     expect((await screen.findAllByText('Redacted content')).length).toBeGreaterThan(0);
@@ -98,7 +111,10 @@ describe('conflicts screen', () => {
   });
 
   it('renders the title in Turkish', async () => {
-    renderPrototype({ path: '/app/conflicts', adapterOptions: { systemLocale: 'tr' } });
+    renderPrototype({
+      path: '/app/conflicts',
+      adapterOptions: { systemLocale: 'tr' },
+    });
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Çakışmalar' }),
     ).toBeInTheDocument();

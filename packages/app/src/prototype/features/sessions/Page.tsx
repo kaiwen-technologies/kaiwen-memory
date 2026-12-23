@@ -25,9 +25,6 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
-  Label,
-  NativeSelect,
-  NativeSelectOption,
   StatusIndicator,
   Table,
   TableBody,
@@ -41,7 +38,15 @@ import {
 import * as React from 'react';
 import { Link, useParams } from 'react-router';
 import { MAX_PAGE_LIMIT, type ProtoAgent, type ProtoSessionEvent } from '../../data';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import {
+  Facts,
+  FilterBar,
+  PageHeader,
+  QueryBoundary,
+  SelectField,
+  useDemo,
+  useProtoQuery,
+} from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
 const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
@@ -256,31 +261,20 @@ function Timeline({ session }: { session: Session }) {
           {t('product.sessions.timeline.description', { limit: TIMELINE_STEP })}
         </p>
       </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="ses-category">{t('product.sessions.timeline.filter')}</Label>
-        <NativeSelect
-          id="ses-category"
+      <FilterBar>
+        <SelectField
+          label={t('product.sessions.timeline.filter')}
+          items={(['all', 'memory', 'context', 'error', 'checkpoint'] as const).map((v) => ({
+            value: v,
+            label: tk(t, `product.sessions.timeline.${v}`),
+          }))}
           value={category}
-          onChange={(e) => {
-            setCategory(e.target.value as 'all' | Category);
+          onChange={(v) => {
+            setCategory(v as 'all' | Category);
             setShown(TIMELINE_STEP);
           }}
-        >
-          <NativeSelectOption value="all">{t('product.sessions.timeline.all')}</NativeSelectOption>
-          <NativeSelectOption value="memory">
-            {t('product.sessions.timeline.memory')}
-          </NativeSelectOption>
-          <NativeSelectOption value="context">
-            {t('product.sessions.timeline.context')}
-          </NativeSelectOption>
-          <NativeSelectOption value="error">
-            {t('product.sessions.timeline.error')}
-          </NativeSelectOption>
-          <NativeSelectOption value="checkpoint">
-            {t('product.sessions.timeline.checkpoint')}
-          </NativeSelectOption>
-        </NativeSelect>
-      </div>
+        />
+      </FilterBar>
       {visible.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('product.sessions.timeline.empty')}</p>
       ) : (
@@ -302,7 +296,7 @@ function Timeline({ session }: { session: Session }) {
                   label={tk(t, `product.sessions.timeline.${e.category}`)}
                 />
                 <span className="text-sm font-medium">{e.label}</span>
-                <time dateTime={e.at} className="text-xs text-muted-foreground">
+                <time dateTime={e.at} className="text-xs text-muted-foreground sm:ml-auto">
                   {formatDateTime(locale, e.at)}
                 </time>
               </div>
@@ -362,9 +356,11 @@ function Checkpoints({ sessionId }: { sessionId: string }) {
         {(d) => {
           const current = d.items.find((c) => c.id === picked);
           return (
-            <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <div className="flex min-w-0 flex-col gap-4">
               <Table>
-                <TableCaption>{t('product.sessions.checkpoints.caption')}</TableCaption>
+                <TableCaption className="sr-only">
+                  {t('product.sessions.checkpoints.caption')}
+                </TableCaption>
                 <TableHeader>
                   <TableRow>
                     <TableHead scope="col">{t('product.sessions.checkpoints.number')}</TableHead>
@@ -401,23 +397,22 @@ function Checkpoints({ sessionId }: { sessionId: string }) {
                   ))}
                 </TableBody>
               </Table>
-              <Card>
-                <CardHeader>
-                  <CardTitle>
-                    <h3>
-                      {current
-                        ? t('product.sessions.checkpoints.detail', { number: current.number })
-                        : t('product.sessions.checkpoints.title')}
-                    </h3>
-                  </CardTitle>
-                  {!current ? (
-                    <CardDescription>
-                      {t('product.sessions.checkpoints.detailNone')}
-                    </CardDescription>
-                  ) : null}
-                </CardHeader>
-                {current ? <CheckpointDetail checkpoint={current} /> : null}
-              </Card>
+              {current ? (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>
+                      <h3>
+                        {t('product.sessions.checkpoints.detail', { number: current.number })}
+                      </h3>
+                    </CardTitle>
+                  </CardHeader>
+                  <CheckpointDetail checkpoint={current} />
+                </Card>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {t('product.sessions.checkpoints.detailNone')}
+                </p>
+              )}
             </div>
           );
         }}
@@ -440,26 +435,38 @@ function CheckpointDetail({ checkpoint: c }: { checkpoint: Checkpoint }) {
     );
   return (
     <CardContent>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-        <dt className="text-muted-foreground">{t('product.sessions.checkpoints.task')}</dt>
-        <dd lang="en">{c.task}</dd>
-        <dt className="text-muted-foreground">{t('product.sessions.checkpoints.completed')}</dt>
-        <dd lang="en">{list(c.completed)}</dd>
-        <dt className="text-muted-foreground">{t('product.sessions.checkpoints.remaining')}</dt>
-        <dd lang="en">{list(c.remaining)}</dd>
-        <dt className="text-muted-foreground">{t('product.sessions.checkpoints.blockers')}</dt>
-        <dd lang="en">{list(c.blockers)}</dd>
-        <dt className="text-muted-foreground">{t('product.sessions.checkpoints.nextAction')}</dt>
-        <dd lang="en">{c.next_action ?? t('product.sessions.checkpoints.none')}</dd>
-        <dt className="text-muted-foreground">{t('product.sessions.checkpoints.decisions')}</dt>
-        <dd>{c.decisions.length}</dd>
-        <dt className="text-muted-foreground">{t('product.sessions.checkpoints.references')}</dt>
-        <dd>{c.references.length}</dd>
-        <dt className="text-muted-foreground">{t('product.sessions.checkpoints.branch')}</dt>
-        <dd>{c.git_branch ?? t('product.sessions.checkpoints.none')}</dd>
-        <dt className="text-muted-foreground">{t('product.sessions.checkpoints.privacy')}</dt>
-        <dd>{c.privacy}</dd>
-      </dl>
+      <Facts
+        items={[
+          {
+            term: t('product.sessions.checkpoints.task'),
+            value: <div lang="en">{c.task}</div>,
+            wide: true,
+          },
+          {
+            term: t('product.sessions.checkpoints.completed'),
+            value: <div lang="en">{list(c.completed)}</div>,
+          },
+          {
+            term: t('product.sessions.checkpoints.remaining'),
+            value: <div lang="en">{list(c.remaining)}</div>,
+          },
+          {
+            term: t('product.sessions.checkpoints.blockers'),
+            value: <div lang="en">{list(c.blockers)}</div>,
+          },
+          {
+            term: t('product.sessions.checkpoints.nextAction'),
+            value: <div lang="en">{c.next_action ?? t('product.sessions.checkpoints.none')}</div>,
+          },
+          { term: t('product.sessions.checkpoints.decisions'), value: c.decisions.length },
+          { term: t('product.sessions.checkpoints.references'), value: c.references.length },
+          {
+            term: t('product.sessions.checkpoints.branch'),
+            value: c.git_branch ?? t('product.sessions.checkpoints.none'),
+          },
+          { term: t('product.sessions.checkpoints.privacy'), value: c.privacy },
+        ]}
+      />
     </CardContent>
   );
 }
@@ -486,22 +493,23 @@ function SessionDetail({ sessionId, lookups }: { sessionId: string; lookups: Loo
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-                <dt className="text-muted-foreground">{t('product.sessions.detail.agent')}</dt>
-                <dd>{agentName(t, s, lookups)}</dd>
-                <dt className="text-muted-foreground">{t('product.sessions.detail.client')}</dt>
-                <dd>{s.client_type}</dd>
-                <dt className="text-muted-foreground">{t('product.sessions.detail.project')}</dt>
-                <dd>{projectName(t, s, lookups)}</dd>
-                <dt className="text-muted-foreground">{t('product.sessions.detail.started')}</dt>
-                <dd>{formatDateTime(locale, s.created_at)}</dd>
-                <dt className="text-muted-foreground">{t('product.sessions.detail.activity')}</dt>
-                <dd>{formatDateTime(locale, s.last_activity_at)}</dd>
-                <dt className="text-muted-foreground">{t('product.sessions.detail.epoch')}</dt>
-                <dd>{s.epoch}</dd>
-                <dt className="text-muted-foreground">{t('product.sessions.detail.unsaved')}</dt>
-                <dd>{s.unsaved_events}</dd>
-              </dl>
+              <Facts
+                items={[
+                  { term: t('product.sessions.detail.agent'), value: agentName(t, s, lookups) },
+                  { term: t('product.sessions.detail.client'), value: s.client_type },
+                  { term: t('product.sessions.detail.project'), value: projectName(t, s, lookups) },
+                  {
+                    term: t('product.sessions.detail.started'),
+                    value: formatDateTime(locale, s.created_at),
+                  },
+                  {
+                    term: t('product.sessions.detail.activity'),
+                    value: formatDateTime(locale, s.last_activity_at),
+                  },
+                  { term: t('product.sessions.detail.epoch'), value: s.epoch },
+                  { term: t('product.sessions.detail.unsaved'), value: s.unsaved_events },
+                ]}
+              />
               {s.checkpoint_recommended ? (
                 <p className="text-sm font-medium">
                   {t('product.sessions.detail.checkpointRecommended')}

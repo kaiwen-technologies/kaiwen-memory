@@ -12,8 +12,6 @@ import {
   CardHeader,
   CardTitle,
   Label,
-  NativeSelect,
-  NativeSelectOption,
   RadioGroup,
   RadioGroupItem,
   StatusIndicator,
@@ -35,8 +33,10 @@ import {
   type Revision,
 } from '../../data';
 import {
+  FilterBar,
   PageHeader,
   QueryBoundary,
+  SelectField,
   asApiError,
   useDemo,
   useIdempotencyKey,
@@ -223,7 +223,12 @@ function Detail({
           <h2>{t('product.conflicts.detail.title', { memory: name })}</h2>
         </CardTitle>
         <CardDescription className="flex flex-wrap items-center gap-2">
-          <span>{t('product.conflicts.detail.branch', { branch: branch?.name ?? '', field })}</span>
+          <span>
+            {t('product.conflicts.detail.branch', {
+              branch: branch?.name ?? '',
+              field,
+            })}
+          </span>
           <StateBadge state={conflict.state} />
         </CardDescription>
       </CardHeader>
@@ -301,30 +306,31 @@ function ConflictsBody({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="cfl-filter">{t('product.conflicts.filter.label')}</Label>
-        <NativeSelect
-          id="cfl-filter"
+      <FilterBar>
+        <SelectField
+          label={t('product.conflicts.filter.label')}
+          items={[
+            { value: 'all', label: t('product.conflicts.filter.all') },
+            { value: 'open', label: t('product.conflicts.filter.open') },
+            {
+              value: 'resolved',
+              label: t('product.conflicts.filter.resolved'),
+            },
+          ]}
           value={filter}
-          onChange={(e) => setFilter(e.target.value as Filter)}
-        >
-          <NativeSelectOption value="all">{t('product.conflicts.filter.all')}</NativeSelectOption>
-          <NativeSelectOption value="open">{t('product.conflicts.filter.open')}</NativeSelectOption>
-          <NativeSelectOption value="resolved">
-            {t('product.conflicts.filter.resolved')}
-          </NativeSelectOption>
-        </NativeSelect>
-      </div>
+          onChange={(v) => setFilter(v as Filter)}
+        />
+      </FilterBar>
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('product.conflicts.list.empty')}</p>
       ) : (
-        <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="flex min-w-0 flex-col gap-6">
           <section aria-labelledby="cfl-list-title" className="min-w-0">
             <h2 id="cfl-list-title" className="mb-2 text-lg font-semibold">
               {t('product.conflicts.list.title')}
             </h2>
             <Table>
-              <TableCaption>{t('product.conflicts.list.caption')}</TableCaption>
+              <TableCaption className="sr-only">{t('product.conflicts.list.caption')}</TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead scope="col">{t('product.conflicts.list.memory')}</TableHead>
@@ -346,7 +352,9 @@ function ConflictsBody({
                           type="button"
                           className="text-left font-medium underline underline-offset-4 focus-visible:ring-3 focus-visible:ring-ring/50"
                           aria-pressed={selected}
-                          aria-label={t('product.conflicts.list.select', { memory: name })}
+                          aria-label={t('product.conflicts.list.select', {
+                            memory: name,
+                          })}
                           onClick={() => setPicked(c.id)}
                         >
                           {name}

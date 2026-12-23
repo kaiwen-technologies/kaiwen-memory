@@ -485,7 +485,7 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
                     disabled={archived}
                     rows={14}
                     spellCheck
-                    className="font-mono text-sm"
+                    className="font-mono text-sm lg:min-h-80"
                     onChange={(e) => edit({ content: e.currentTarget.value })}
                   />
                 )}

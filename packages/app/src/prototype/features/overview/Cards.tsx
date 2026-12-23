@@ -69,16 +69,14 @@ export function Section({
       </section>
     );
   return (
-    <Card>
+    <Card role="region" aria-labelledby={id}>
       <CardHeader>
         <CardTitle>
           <h2 id={id}>{title}</h2>
         </CardTitle>
         {description ? <CardDescription>{description}</CardDescription> : null}
       </CardHeader>
-      <CardContent aria-labelledby={id} className="flex flex-col gap-3 text-sm">
-        {children}
-      </CardContent>
+      <CardContent className="flex flex-col gap-3 text-sm">{children}</CardContent>
     </Card>
   );
 }

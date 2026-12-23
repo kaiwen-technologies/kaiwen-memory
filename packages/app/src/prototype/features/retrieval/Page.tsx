@@ -26,7 +26,7 @@ import {
 } from '@kaiwen-technologies/ui';
 import * as React from 'react';
 import { isRedactedMemory, type ProtoIndexSpace } from '../../data';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import { PageHeader, QueryBoundary, Stats, useDemo, useProtoQuery } from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
 const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
@@ -55,7 +55,9 @@ function Capabilities() {
         {t('product.retrieval.capabilities.title')}
       </h2>
       <Table>
-        <TableCaption>{t('product.retrieval.capabilities.caption')}</TableCaption>
+        <TableCaption className="sr-only">
+          {t('product.retrieval.capabilities.caption')}
+        </TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead scope="col">{t('product.retrieval.capabilities.name')}</TableHead>
@@ -121,7 +123,7 @@ function Spaces() {
       >
         {(d) => (
           <Table>
-            <TableCaption>{t('product.retrieval.spaces.caption')}</TableCaption>
+            <TableCaption className="sr-only">{t('product.retrieval.spaces.caption')}</TableCaption>
             <TableHeader>
               <TableRow>
                 <TableHead scope="col">{t('product.retrieval.spaces.model')}</TableHead>
@@ -156,15 +158,15 @@ function Spaces() {
         )}
       </QueryBoundary>
       {status.data ? (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:max-w-xs">
-          <dt className="col-span-2 font-medium">{t('product.retrieval.spaces.status')}</dt>
-          <dt className="text-muted-foreground">{t('product.retrieval.spaces.pending')}</dt>
-          <dd>{formatNumber(locale, status.data.pending)}</dd>
-          <dt className="text-muted-foreground">{t('product.retrieval.spaces.failed')}</dt>
-          <dd>{formatNumber(locale, status.data.failed)}</dd>
-          <dt className="text-muted-foreground">{t('product.retrieval.spaces.stored')}</dt>
-          <dd>{formatNumber(locale, status.data.stored)}</dd>
-        </dl>
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-medium">{t('product.retrieval.spaces.status')}</p>
+          <Stats
+            items={(['pending', 'failed', 'stored'] as const).map((k) => ({
+              label: t(`product.retrieval.spaces.${k}`),
+              value: formatNumber(locale, status.data[k]),
+            }))}
+          />
+        </div>
       ) : null}
     </section>
   );
@@ -189,7 +191,7 @@ function Results({ query }: { query: string }) {
         <div className="flex flex-col gap-2">
           <h3 className="font-medium">{t('product.retrieval.sample.results')}</h3>
           <Table>
-            <TableCaption>{t('product.retrieval.sample.caption')}</TableCaption>
+            <TableCaption className="sr-only">{t('product.retrieval.sample.caption')}</TableCaption>
             <TableHeader>
               <TableRow>
                 <TableHead scope="col">{t('product.retrieval.sample.rank')}</TableHead>
@@ -240,6 +242,7 @@ function Sample() {
       >
         <FormField
           label={t('product.retrieval.sample.query')}
+          className="min-w-0 basis-64 sm:max-w-md sm:flex-1"
           error={error ? t('product.retrieval.sample.required') : undefined}
         >
           {(c) => (
@@ -254,7 +257,7 @@ function Sample() {
         <Button type="submit">{t('product.retrieval.sample.run')}</Button>
       </form>
       {submitted ? (
-        <div className="flex flex-col gap-3">
+        <div className="grid items-start gap-6 lg:grid-cols-[auto_minmax(0,1fr)]">
           <div>
             <h3 className="font-medium">{t('product.retrieval.sample.steps')}</h3>
             <ol className="list-decimal pl-5 text-sm">
@@ -276,7 +279,7 @@ function Sample() {
 export default function Page() {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-col gap-6" data-screen="retrieval">
+    <div className="flex flex-col gap-4" data-screen="retrieval">
       <PageHeader screen="retrieval" />
       <Alert>
         <AlertTitle>{t('product.retrieval.notice.title')}</AlertTitle>

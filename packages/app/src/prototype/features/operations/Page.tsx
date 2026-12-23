@@ -34,6 +34,7 @@ import {
 } from '@kaiwen-technologies/ui';
 import * as React from 'react';
 import {
+  Facts,
   PageHeader,
   QueryBoundary,
   asApiError,
@@ -78,8 +79,8 @@ function Explanation({ op }: { op: Op }) {
       <Alert>
         <AlertTitle>{t('product.operations.explain.unknown.title')}</AlertTitle>
         <AlertDescription>
-          <div className="flex flex-col gap-3">
-            <p>{t('product.operations.explain.unknown.why')}</p>
+          <div className="grid gap-3 lg:grid-cols-2">
+            <p className="lg:col-span-2">{t('product.operations.explain.unknown.why')}</p>
             <div>
               <h3 className="font-medium">{t('product.operations.explain.unknown.safeTitle')}</h3>
               <ul className="list-disc pl-5">
@@ -94,7 +95,7 @@ function Explanation({ op }: { op: Op }) {
                 <li>{t('product.operations.explain.unknown.unsafe2')}</li>
               </ul>
             </div>
-            <p>{t('product.operations.explain.unknown.key')}</p>
+            <p className="lg:col-span-2">{t('product.operations.explain.unknown.key')}</p>
           </div>
         </AlertDescription>
       </Alert>
@@ -179,28 +180,28 @@ function Detail({ op }: { op: Op }) {
             <AlertDescription>{t('product.operations.detail.redactedBody')}</AlertDescription>
           </Alert>
         ) : (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted-foreground">{t('product.operations.detail.tool')}</dt>
-            <dd>{op.tool ?? '–'}</dd>
-            <dt className="text-muted-foreground">{t('product.operations.detail.session')}</dt>
-            <dd>{op.session_id ?? '–'}</dd>
-            <dt className="text-muted-foreground">{t('product.operations.detail.generation')}</dt>
-            <dd>{op.generation ?? '–'}</dd>
-            <dt className="text-muted-foreground">
-              {t('product.operations.detail.currentGeneration')}
-            </dt>
-            <dd>{op.current_generation ?? '–'}</dd>
-            <dt className="text-muted-foreground">{t('product.operations.detail.recorded')}</dt>
-            <dd>{yesNo(op.recorded)}</dd>
-            <dt className="text-muted-foreground">{t('product.operations.detail.resultRef')}</dt>
-            <dd className="break-all">{op.result_ref ?? '–'}</dd>
-            <dt className="text-muted-foreground">{t('product.operations.list.when')}</dt>
-            <dd>
-              {op.committed_at
-                ? formatDateTime(locale, op.committed_at)
-                : t('product.operations.list.never')}
-            </dd>
-          </dl>
+          <Facts
+            items={[
+              { term: t('product.operations.detail.tool'), value: op.tool ?? '–' },
+              { term: t('product.operations.detail.session'), value: op.session_id ?? '–' },
+              { term: t('product.operations.detail.generation'), value: op.generation ?? '–' },
+              {
+                term: t('product.operations.detail.currentGeneration'),
+                value: op.current_generation ?? '–',
+              },
+              { term: t('product.operations.detail.recorded'), value: yesNo(op.recorded) },
+              {
+                term: t('product.operations.detail.resultRef'),
+                value: <span className="break-all">{op.result_ref ?? '–'}</span>,
+              },
+              {
+                term: t('product.operations.list.when'),
+                value: op.committed_at
+                  ? formatDateTime(locale, op.committed_at)
+                  : t('product.operations.list.never'),
+              },
+            ]}
+          />
         )}
         {changed ? (
           <p className="text-sm">{t('product.operations.detail.generationChanged')}</p>
@@ -259,13 +260,13 @@ function Body({ ops }: { ops: Op[] }) {
     ops.find((o) => o.operation_id === picked) ?? ops.find((o) => o.state === 'unknown') ?? ops[0]!;
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="flex min-w-0 flex-col gap-6">
         <section aria-labelledby="ops-list-title" className="min-w-0">
           <h2 id="ops-list-title" className="mb-2 text-lg font-semibold">
             {t('product.operations.list.title')}
           </h2>
           <Table>
-            <TableCaption>{t('product.operations.list.caption')}</TableCaption>
+            <TableCaption className="sr-only">{t('product.operations.list.caption')}</TableCaption>
             <TableHeader>
               <TableRow>
                 <TableHead scope="col">{t('product.operations.list.id')}</TableHead>
@@ -314,7 +315,7 @@ function Body({ ops }: { ops: Op[] }) {
         </section>
         <Detail key={current.operation_id} op={current} />
       </div>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <Guidance />
         <ErrorGuide />
       </div>

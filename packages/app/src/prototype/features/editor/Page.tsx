@@ -8,7 +8,7 @@ import { MemoryForm } from './Form';
 export default function Page() {
   const { memoryId } = useParams();
   return (
-    <div className="flex flex-col" data-screen="editor">
+    <div className="flex flex-col gap-4" data-screen="editor">
       <PageHeader screen="editor" />
       {memoryId ? <EditExisting memoryId={memoryId} /> : <MemoryForm memory={null} />}
     </div>

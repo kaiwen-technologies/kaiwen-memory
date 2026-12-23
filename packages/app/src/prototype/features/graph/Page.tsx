@@ -11,8 +11,6 @@ import {
   CardHeader,
   CardTitle,
   Label,
-  NativeSelect,
-  NativeSelectOption,
   StatusIndicator,
   Switch,
   Table,
@@ -32,7 +30,14 @@ import {
 import * as React from 'react';
 import { Link } from 'react-router';
 import { MAX_PAGE_LIMIT } from '../../data';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import {
+  FilterBar,
+  PageHeader,
+  QueryBoundary,
+  SelectField,
+  useDemo,
+  useProtoQuery,
+} from '../../shell';
 import {
   EDGE_CAP,
   EDGE_KINDS,
@@ -46,6 +51,9 @@ import {
   type GraphModel,
   type GraphNode,
 } from './layout';
+
+/** Select value for "no project filter". */
+const ALL_PROJECTS = '__all';
 
 const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
 
@@ -92,7 +100,7 @@ function Legend() {
         {t('product.graph.legend.title')}
       </h2>
       <p className="text-xs text-muted-foreground">{t('product.graph.legend.direction')}</p>
-      <ul className="grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-x-4 gap-y-1 text-sm">
         {EDGE_KINDS.map((kind) => (
           <li key={kind} className="flex items-center gap-2">
             <EdgeSample kind={kind} />
@@ -402,7 +410,7 @@ function TableView({
   return (
     <div className="flex flex-col gap-6">
       <Table>
-        <TableCaption>{t('product.graph.table.nodesCaption')}</TableCaption>
+        <TableCaption className="sr-only">{t('product.graph.table.nodesCaption')}</TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead scope="col">{t('product.graph.table.title')}</TableHead>
@@ -450,7 +458,7 @@ function TableView({
         <p className="text-sm text-muted-foreground">{t('product.graph.table.noEdges')}</p>
       ) : (
         <Table>
-          <TableCaption>{t('product.graph.table.edgesCaption')}</TableCaption>
+          <TableCaption className="sr-only">{t('product.graph.table.edgesCaption')}</TableCaption>
           <TableHeader>
             <TableRow>
               <TableHead scope="col">{t('product.graph.table.source')}</TableHead>
@@ -516,11 +524,11 @@ function GraphFilters(p: FilterProps) {
           <ToggleGroupItem value="2">{t('product.graph.filters.depthTwo')}</ToggleGroupItem>
         </ToggleGroup>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex h-8 items-center gap-2">
         <Switch id="graph-archived" checked={p.showArchived} onCheckedChange={p.setShowArchived} />
         <Label htmlFor="graph-archived">{t('product.graph.filters.showArchived')}</Label>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex h-8 items-center gap-2">
         <Switch id="graph-redacted" checked={p.showRedacted} onCheckedChange={p.setShowRedacted} />
         <Label htmlFor="graph-redacted">{t('product.graph.filters.showRedacted')}</Label>
       </div>
@@ -605,7 +613,7 @@ function GraphBody({
           <AlertDescription>{t('product.graph.limits.truncated')}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Tabs defaultValue="diagram" className="min-w-0">
           <TabsList aria-label={t('product.graph.views.label')}>
             <TabsTrigger value="diagram">{t('product.graph.views.diagram')}</TabsTrigger>
@@ -657,40 +665,29 @@ export default function Page() {
           {t('product.graph.limits.body', { nodes: NODE_CAP, edges: EDGE_CAP })}
         </AlertDescription>
       </Alert>
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="graph-workspace">{t('product.graph.filters.workspace')}</Label>
-          <NativeSelect
-            id="graph-workspace"
-            value={ws}
-            onChange={(e) => demo.setWorkspaceId(e.target.value)}
-          >
-            {(workspaces.data?.items ?? [{ id: ws, name: ws }]).map((w) => (
-              <NativeSelectOption key={w.id} value={w.id}>
-                {w.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+      <FilterBar>
+        <SelectField
+          label={t('product.graph.filters.workspace')}
+          items={(workspaces.data?.items ?? [{ id: ws, name: ws }]).map((w) => ({
+            value: w.id,
+            label: w.name,
+          }))}
+          value={ws}
+          onChange={demo.setWorkspaceId}
+        />
+        <SelectField
+          label={t('product.graph.filters.project')}
+          items={[
+            { value: ALL_PROJECTS, label: t('product.graph.filters.allProjects') },
+            ...projectItems.map((p) => ({ value: p.id, label: p.name })),
+          ]}
+          value={activeProject ?? ALL_PROJECTS}
+          onChange={(v) => setProjectId(v === ALL_PROJECTS ? null : v)}
+        />
+        <div className="flex h-8 items-center">
+          <StatusIndicator status="info" label={t('product.shell.common.synthetic')} />
         </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="graph-project">{t('product.graph.filters.project')}</Label>
-          <NativeSelect
-            id="graph-project"
-            value={activeProject ?? ''}
-            onChange={(e) => setProjectId(e.target.value === '' ? null : e.target.value)}
-          >
-            <NativeSelectOption value="">
-              {t('product.graph.filters.allProjects')}
-            </NativeSelectOption>
-            {projectItems.map((p) => (
-              <NativeSelectOption key={p.id} value={p.id}>
-                {p.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </div>
-        <StatusIndicator status="info" label={t('product.shell.common.synthetic')} />
-      </div>
+      </FilterBar>
       <QueryBoundary query={memories} isEmpty={(d) => d.items.length === 0}>
         {(mem) => (
           <QueryBoundary query={relations}>

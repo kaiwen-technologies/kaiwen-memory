@@ -29,8 +29,6 @@ import {
   ChartTooltipContent,
   FormField,
   Input,
-  NativeSelect,
-  NativeSelectOption,
   StatusIndicator,
   Table,
   TableBody,
@@ -47,8 +45,10 @@ import * as React from 'react';
 import { Bar, BarChart, Cell, LabelList, XAxis, YAxis } from 'recharts';
 import { MAX_PAGE_LIMIT, isRedactedMemory } from '../../data';
 import {
+  Facts,
   PageHeader,
   QueryBoundary,
+  SelectField,
   asApiError,
   useDemo,
   useIdempotencyKey,
@@ -61,6 +61,8 @@ import { useLocale } from '../../../state/appearance';
 const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
 const BUDGET_MIN = 100;
 const BUDGET_MAX = 8000;
+/** Select value of the default scope (no project in the request). */
+const DEFAULT_SCOPE = '__default';
 
 /** A catalogue label for a code, or the code itself when the catalogue does not know it. */
 function useCodeLabel(prefix: string) {
@@ -104,7 +106,7 @@ function BudgetChart({ receipt }: { receipt: ContextReceipt }) {
           {t('product.context.budget.estimateLabel')}
         </p>
       </div>
-      <div className="grid min-w-0 gap-4 md:grid-cols-2">
+      <div className="grid min-w-0 items-start gap-4 md:grid-cols-2">
         <figure className="min-w-0">
           <figcaption className="mb-1 text-sm font-medium">
             {t('product.context.budget.chartTitle')}
@@ -150,7 +152,9 @@ function BudgetChart({ receipt }: { receipt: ContextReceipt }) {
           </ChartContainer>
         </figure>
         <Table>
-          <TableCaption>{t('product.context.budget.tableCaption')}</TableCaption>
+          <TableCaption className="sr-only">
+            {t('product.context.budget.tableCaption')}
+          </TableCaption>
           <TableHeader>
             <TableRow>
               <TableHead scope="col">{t('product.context.budget.measure')}</TableHead>
@@ -249,7 +253,9 @@ function Inspector({ inspected, byId }: { inspected: Inspected; byId: Map<string
             <p className="text-sm text-muted-foreground">{t('product.context.selected.empty')}</p>
           ) : (
             <Table>
-              <TableCaption>{t('product.context.selected.caption')}</TableCaption>
+              <TableCaption className="sr-only">
+                {t('product.context.selected.caption')}
+              </TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead scope="col">{t('product.context.selected.memory')}</TableHead>
@@ -265,7 +271,9 @@ function Inspector({ inspected, byId }: { inspected: Inspected; byId: Map<string
                   const ev = m.evidence_summary;
                   return (
                     <TableRow key={i.memory_id}>
-                      <TableCell>{memoryName(t, byId, i.memory_id)}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        {memoryName(t, byId, i.memory_id)}
+                      </TableCell>
                       <TableCell>{i.revision}</TableCell>
                       <TableCell>{reason(i.reason)}</TableCell>
                       <TableCell>
@@ -298,7 +306,9 @@ function Inspector({ inspected, byId }: { inspected: Inspected; byId: Map<string
             <p className="text-sm text-muted-foreground">{t('product.context.excluded.empty')}</p>
           ) : (
             <Table>
-              <TableCaption>{t('product.context.excluded.caption')}</TableCaption>
+              <TableCaption className="sr-only">
+                {t('product.context.excluded.caption')}
+              </TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead scope="col">{t('product.context.excluded.memory')}</TableHead>
@@ -308,7 +318,9 @@ function Inspector({ inspected, byId }: { inspected: Inspected; byId: Map<string
               <TableBody>
                 {excluded.map((e) => (
                   <TableRow key={`${e.memory_id}:${e.reason}`}>
-                    <TableCell>{memoryName(t, byId, e.memory_id)}</TableCell>
+                    <TableCell className="whitespace-normal">
+                      {memoryName(t, byId, e.memory_id)}
+                    </TableCell>
                     <TableCell>{exclusion(e.reason)}</TableCell>
                   </TableRow>
                 ))}
@@ -323,32 +335,28 @@ function Inspector({ inspected, byId }: { inspected: Inspected; byId: Map<string
           <h3 id="ctx-diag-title" className="font-medium">
             {t('product.context.diagnostics.title')}
           </h3>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:max-w-md">
-            <dt className="text-muted-foreground">{t('product.context.diagnostics.kind')}</dt>
-            <dd>{receipt.kind}</dd>
-            <dt className="text-muted-foreground">{t('product.context.diagnostics.profile')}</dt>
-            <dd>{receipt.profile}</dd>
-            <dt className="text-muted-foreground">{t('product.context.diagnostics.compiler')}</dt>
-            <dd>{receipt.compiler_version}</dd>
-            <dt className="text-muted-foreground">{t('product.context.diagnostics.policy')}</dt>
-            <dd>{receipt.policy_version}</dd>
-            <dt className="text-muted-foreground">{t('product.context.diagnostics.epoch')}</dt>
-            <dd>{receipt.epoch}</dd>
-            <dt className="text-muted-foreground">{t('product.context.diagnostics.latency')}</dt>
-            <dd>
-              {t('product.context.diagnostics.latencyValue', {
-                value: formatNumber(locale, receipt.latency_us),
-              })}
-            </dd>
-            <dt className="text-muted-foreground">{t('product.context.diagnostics.commitSeq')}</dt>
-            <dd>{receipt.memory_commit_seq ?? '–'}</dd>
-            <dt className="text-muted-foreground">{t('product.context.diagnostics.selected')}</dt>
-            <dd>{items.length}</dd>
-            <dt className="text-muted-foreground">{t('product.context.diagnostics.excluded')}</dt>
-            <dd>{excluded.length}</dd>
-            <dt className="text-muted-foreground">{t('product.context.diagnostics.delivery')}</dt>
-            <dd>{receipt.delivery_state}</dd>
-          </dl>
+          <Facts
+            items={[
+              { term: t('product.context.diagnostics.kind'), value: receipt.kind },
+              { term: t('product.context.diagnostics.profile'), value: receipt.profile },
+              { term: t('product.context.diagnostics.compiler'), value: receipt.compiler_version },
+              { term: t('product.context.diagnostics.policy'), value: receipt.policy_version },
+              { term: t('product.context.diagnostics.epoch'), value: receipt.epoch },
+              {
+                term: t('product.context.diagnostics.latency'),
+                value: t('product.context.diagnostics.latencyValue', {
+                  value: formatNumber(locale, receipt.latency_us),
+                }),
+              },
+              {
+                term: t('product.context.diagnostics.commitSeq'),
+                value: receipt.memory_commit_seq ?? '–',
+              },
+              { term: t('product.context.diagnostics.selected'), value: items.length },
+              { term: t('product.context.diagnostics.excluded'), value: excluded.length },
+              { term: t('product.context.diagnostics.delivery'), value: receipt.delivery_state },
+            ]}
+          />
           <p className="text-xs text-muted-foreground">{t('product.context.diagnostics.note')}</p>
         </section>
 
@@ -441,46 +449,50 @@ function RequestForm({
     return <p className="text-sm text-muted-foreground">{t('product.context.form.noSessions')}</p>;
   return (
     <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
-      <div className="grid gap-4 md:grid-cols-2">
-        <FormField
+      <div className="flex flex-wrap items-start gap-4">
+        <SelectField
           label={t('product.context.form.session')}
+          items={sessions.map((s) => ({
+            value: s.id,
+            label: t('product.context.form.sessionOption', {
+              id: s.id,
+              project: projects.find((p) => p.id === s.project_id)?.name ?? '–',
+            }),
+          }))}
+          value={sessionId}
+          onChange={setSessionId}
           error={errors.session ? t('product.context.form.sessionError') : undefined}
+        />
+        <SelectField
+          label={t('product.context.form.scope')}
+          items={[
+            { value: DEFAULT_SCOPE, label: t('product.context.form.scopeDefault') },
+            ...projects.map((p) => ({ value: p.id, label: p.name })),
+          ]}
+          value={projectId || DEFAULT_SCOPE}
+          onChange={(v) => setProjectId(v === DEFAULT_SCOPE ? '' : v)}
+        />
+        <FormField
+          className="gap-1.5 sm:w-72"
+          label={t('product.context.form.budget')}
+          description={t('product.context.form.budgetHint', { min: BUDGET_MIN, max: BUDGET_MAX })}
+          error={
+            errors.budget
+              ? t('product.context.form.budgetError', { min: BUDGET_MIN, max: BUDGET_MAX })
+              : undefined
+          }
         >
           {(c) => (
-            <NativeSelect
+            <Input
               {...c}
-              className="w-full"
-              value={sessionId}
-              onChange={(e) => setSessionId(e.target.value)}
-            >
-              {sessions.map((s) => (
-                <NativeSelectOption key={s.id} value={s.id}>
-                  {t('product.context.form.sessionOption', {
-                    id: s.id,
-                    project: projects.find((p) => p.id === s.project_id)?.name ?? '–',
-                  })}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          )}
-        </FormField>
-        <FormField label={t('product.context.form.scope')}>
-          {(c) => (
-            <NativeSelect
-              {...c}
-              className="w-full"
-              value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-            >
-              <NativeSelectOption value="">
-                {t('product.context.form.scopeDefault')}
-              </NativeSelectOption>
-              {projects.map((p) => (
-                <NativeSelectOption key={p.id} value={p.id}>
-                  {p.name}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+              inputMode="numeric"
+              className="max-w-40"
+              value={budget}
+              onChange={(e) => {
+                setBudget(e.target.value);
+                key.renew();
+              }}
+            />
           )}
         </FormField>
       </div>
@@ -494,28 +506,6 @@ function RequestForm({
             value={task}
             placeholder={t('product.context.form.taskPlaceholder')}
             onChange={(e) => setTask(e.target.value)}
-          />
-        )}
-      </FormField>
-      <FormField
-        label={t('product.context.form.budget')}
-        description={t('product.context.form.budgetHint', { min: BUDGET_MIN, max: BUDGET_MAX })}
-        error={
-          errors.budget
-            ? t('product.context.form.budgetError', { min: BUDGET_MIN, max: BUDGET_MAX })
-            : undefined
-        }
-      >
-        {(c) => (
-          <Input
-            {...c}
-            inputMode="numeric"
-            className="max-w-40"
-            value={budget}
-            onChange={(e) => {
-              setBudget(e.target.value);
-              key.renew();
-            }}
           />
         )}
       </FormField>
@@ -559,7 +549,7 @@ function Receipts({
         <p className="text-sm text-muted-foreground">{t('product.context.receipts.empty')}</p>
       ) : (
         <Table>
-          <TableCaption>{t('product.context.receipts.caption')}</TableCaption>
+          <TableCaption className="sr-only">{t('product.context.receipts.caption')}</TableCaption>
           <TableHeader>
             <TableRow>
               <TableHead scope="col">{t('product.context.receipts.id')}</TableHead>

@@ -61,7 +61,7 @@ export default function Page() {
           <div className="min-w-0">{list}</div>
           <section
             aria-labelledby="commit-detail-heading"
-            className="min-w-0 rounded-lg border bg-card p-4 text-card-foreground"
+            className="min-w-0 rounded-lg border bg-card p-4 text-card-foreground lg:sticky lg:top-20"
           >
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 id="commit-detail-heading" className="text-sm font-semibold">
@@ -146,27 +146,29 @@ function Timeline({
             {data.items.map((c) => {
               const selected = c.commit.commit_id === selectedId;
               return (
-                <li key={c.commit.commit_id}>
+                <li key={c.commit.commit_id} className="@container">
                   <Link
                     to={{ pathname: `/app/history/${c.commit.commit_id}`, search }}
                     aria-current={selected ? 'true' : undefined}
-                    className="flex flex-col gap-1 p-3 text-sm outline-none hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=true]:bg-muted"
+                    className="flex flex-col gap-1 p-3 text-sm outline-none @xl:flex-row @xl:items-center @xl:justify-between @xl:gap-4 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=true]:bg-muted"
                   >
-                    <span className="flex items-start gap-2">
-                      <GitCommitHorizontalIcon
-                        aria-hidden="true"
-                        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                      />
-                      <span className="min-w-0 font-medium wrap-break-word">
-                        {redact(c.commit.message)}
+                    <span className="flex min-w-0 flex-col gap-1">
+                      <span className="flex items-start gap-2">
+                        <GitCommitHorizontalIcon
+                          aria-hidden="true"
+                          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                        />
+                        <span className="min-w-0 font-medium wrap-break-word">
+                          {redact(c.commit.message)}
+                        </span>
+                      </span>
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 ps-6 text-xs text-muted-foreground">
+                        <span className="font-mono">#{formatNumber(locale, c.commit.seq)}</span>
+                        <span>{actor(c.commit.author)}</span>
+                        <TimeText value={c.commit.created_at} />
                       </span>
                     </span>
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 ps-6 text-xs text-muted-foreground">
-                      <span className="font-mono">#{formatNumber(locale, c.commit.seq)}</span>
-                      <span>{actor(c.commit.author)}</span>
-                      <TimeText value={c.commit.created_at} />
-                    </span>
-                    <span className="flex flex-wrap items-center gap-1.5 ps-6">
+                    <span className="flex shrink-0 flex-wrap items-center gap-1.5 ps-6 @xl:justify-end @xl:ps-0">
                       {c.changes.map((ch) => (
                         <Badge key={`${ch.memory_id}-${ch.after_revision}`} variant="outline">
                           {label('op', ch.op)}

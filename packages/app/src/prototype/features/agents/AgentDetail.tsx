@@ -174,7 +174,7 @@ function ConnectCard({ agent, refetch }: { agent: ProtoAgent; refetch: () => voi
         <CardDescription>{t('product.agents.status.description')}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <dt className="text-muted-foreground">{t('product.agents.col.integration')}</dt>
             <dd>
@@ -395,7 +395,7 @@ export function AgentDetail({ agentId }: { agentId: string }) {
     operationId: 'proto.list_agents',
   });
   return (
-    <div className="flex flex-col" data-screen="agents">
+    <div className="flex flex-col gap-4" data-screen="agents">
       <PageHeader
         screen="agents"
         actions={

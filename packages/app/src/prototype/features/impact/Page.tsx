@@ -13,12 +13,8 @@ import {
   Badge,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
-  Label,
-  NativeSelect,
-  NativeSelectOption,
   StatusIndicator,
   Table,
   TableBody,
@@ -31,7 +27,16 @@ import {
 import * as React from 'react';
 import { useSearchParams } from 'react-router';
 import { MAX_PAGE_LIMIT, isRedactedMemory, type EvidenceRecord } from '../../data';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import {
+  Facts,
+  FilterBar,
+  PageHeader,
+  QueryBoundary,
+  SelectField,
+  Stats,
+  useDemo,
+  useProtoQuery,
+} from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
 const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
@@ -85,7 +90,9 @@ function Incomplete({ report, byId }: { report: ImpactReport; byId: Map<string, 
     t('product.impact.incomplete.visibility'),
     report.truncated ? t('product.impact.incomplete.truncated') : null,
     report.warnings.length > 0
-      ? t('product.impact.incomplete.warning', { count: report.warnings.length })
+      ? t('product.impact.incomplete.warning', {
+          count: report.warnings.length,
+        })
       : null,
     dependents.length === 0 ? t('product.impact.incomplete.noDependents') : null,
     report.evidence.length === 0 ? t('product.impact.incomplete.noEvidence') : null,
@@ -118,7 +125,11 @@ function Related({
   // a relation to a memory the caller cannot see is not listed (and not counted)
   const rows = relations
     .filter((r) => !r.removed_at && (r.src === memoryId || r.dst === memoryId))
-    .map((r) => ({ r, other: r.src === memoryId ? r.dst : r.src, outgoing: r.src === memoryId }))
+    .map((r) => ({
+      r,
+      other: r.src === memoryId ? r.dst : r.src,
+      outgoing: r.src === memoryId,
+    }))
     .filter((x) => byId.has(x.other));
   return (
     <section aria-labelledby="imp-related-title" className="flex flex-col gap-2">
@@ -129,7 +140,7 @@ function Related({
         <p className="text-sm text-muted-foreground">{t('product.impact.related.empty')}</p>
       ) : (
         <Table>
-          <TableCaption>{t('product.impact.related.caption')}</TableCaption>
+          <TableCaption className="sr-only">{t('product.impact.related.caption')}</TableCaption>
           <TableHeader>
             <TableRow>
               <TableHead scope="col">{t('product.impact.related.direction')}</TableHead>
@@ -173,7 +184,7 @@ function Dependents({ report, byId }: { report: ImpactReport; byId: Map<string, 
         <p className="text-sm text-muted-foreground">{t('product.impact.dependents.empty')}</p>
       ) : (
         <Table>
-          <TableCaption>{t('product.impact.dependents.caption')}</TableCaption>
+          <TableCaption className="sr-only">{t('product.impact.dependents.caption')}</TableCaption>
           <TableHeader>
             <TableRow>
               <TableHead scope="col">{t('product.impact.dependents.memory')}</TableHead>
@@ -194,7 +205,9 @@ function Dependents({ report, byId }: { report: ImpactReport; byId: Map<string, 
                   <TableCell>
                     {n.depth === 1
                       ? t('product.impact.dependents.direct')
-                      : t('product.impact.dependents.indirect', { depth: n.depth })}
+                      : t('product.impact.dependents.indirect', {
+                          depth: n.depth,
+                        })}
                   </TableCell>
                   <TableCell>
                     {n.path.map((id) => nameOf(t, byId, id) ?? '…').join(' → ')}
@@ -230,9 +243,9 @@ function EvidenceSection({ evidence }: { evidence: EvidenceRecord[] }) {
       {evidence.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('product.impact.evidence.empty')}</p>
       ) : (
-        <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
           <Table>
-            <TableCaption>{t('product.impact.evidence.caption')}</TableCaption>
+            <TableCaption className="sr-only">{t('product.impact.evidence.caption')}</TableCaption>
             <TableHeader>
               <TableRow>
                 <TableHead scope="col">{t('product.impact.evidence.kind')}</TableHead>
@@ -248,7 +261,9 @@ function EvidenceSection({ evidence }: { evidence: EvidenceRecord[] }) {
                       type="button"
                       className="text-left font-medium underline underline-offset-4 focus-visible:ring-3 focus-visible:ring-ring/50"
                       aria-pressed={e.id === picked}
-                      aria-label={t('product.impact.evidence.select', { id: e.id })}
+                      aria-label={t('product.impact.evidence.select', {
+                        id: e.id,
+                      })}
                       onClick={() => setPicked(e.id)}
                     >
                       {tk(t, `product.shell.enums.evidenceKind.${e.kind}`)}
@@ -276,48 +291,66 @@ function EvidenceSection({ evidence }: { evidence: EvidenceRecord[] }) {
               ))}
             </TableBody>
           </Table>
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                <h3>{t('product.impact.evidence.detailTitle')}</h3>
-              </CardTitle>
-              {!current ? (
-                <CardDescription>{t('product.impact.evidence.detailNone')}</CardDescription>
-              ) : null}
-            </CardHeader>
-            {current ? (
+          {current ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <h3>{t('product.impact.evidence.detailTitle')}</h3>
+                </CardTitle>
+              </CardHeader>
               <CardContent>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-                  <dt className="text-muted-foreground">{t('product.impact.evidence.kind')}</dt>
-                  <dd>{tk(t, `product.shell.enums.evidenceKind.${current.kind}`)}</dd>
-                  <dt className="text-muted-foreground">{t('product.impact.evidence.state')}</dt>
-                  <dd>
-                    {tk(t, `product.shell.enums.evidenceState.${current.state}`)} (
-                    {current.state_at
-                      ? t('product.impact.evidence.checked')
-                      : t('product.impact.evidence.notChecked')}
-                    )
-                  </dd>
-                  <dt className="text-muted-foreground">
-                    {t('product.impact.evidence.reference')}
-                  </dt>
-                  <dd className="break-words">{current.reference}</dd>
-                  <dt className="text-muted-foreground">{t('product.impact.evidence.author')}</dt>
-                  <dd>{current.author}</dd>
-                  <dt className="text-muted-foreground">{t('product.impact.evidence.created')}</dt>
-                  <dd>{formatDateTime(locale, current.created_at)}</dd>
-                  <dt className="text-muted-foreground">{t('product.impact.evidence.revision')}</dt>
-                  <dd>{current.revision}</dd>
-                  <dt className="text-muted-foreground">{t('product.impact.evidence.note')}</dt>
-                  <dd>{current.note ?? t('product.impact.evidence.noNote')}</dd>
-                  <dt className="text-muted-foreground">{t('product.impact.evidence.digest')}</dt>
-                  <dd className="font-mono text-xs break-all">
-                    {current.digest_sha256 ?? t('product.impact.evidence.noDigest')}
-                  </dd>
-                </dl>
+                <Facts
+                  items={[
+                    {
+                      term: t('product.impact.evidence.kind'),
+                      value: tk(t, `product.shell.enums.evidenceKind.${current.kind}`),
+                    },
+                    {
+                      term: t('product.impact.evidence.state'),
+                      value: `${tk(t, `product.shell.enums.evidenceState.${current.state}`)} (${
+                        current.state_at
+                          ? t('product.impact.evidence.checked')
+                          : t('product.impact.evidence.notChecked')
+                      })`,
+                    },
+                    {
+                      term: t('product.impact.evidence.reference'),
+                      value: current.reference,
+                    },
+                    {
+                      term: t('product.impact.evidence.author'),
+                      value: current.author,
+                    },
+                    {
+                      term: t('product.impact.evidence.created'),
+                      value: formatDateTime(locale, current.created_at),
+                    },
+                    {
+                      term: t('product.impact.evidence.revision'),
+                      value: current.revision,
+                    },
+                    {
+                      term: t('product.impact.evidence.note'),
+                      value: current.note ?? t('product.impact.evidence.noNote'),
+                    },
+                    {
+                      term: t('product.impact.evidence.digest'),
+                      value: (
+                        <span className="font-mono text-xs break-all">
+                          {current.digest_sha256 ?? t('product.impact.evidence.noDigest')}
+                        </span>
+                      ),
+                      wide: true,
+                    },
+                  ]}
+                />
               </CardContent>
-            ) : null}
-          </Card>
+            </Card>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {t('product.impact.evidence.detailNone')}
+            </p>
+          )}
         </div>
       )}
     </section>
@@ -362,18 +395,27 @@ function Analysis({
               <h2 id="imp-sum-title" className="text-lg font-semibold">
                 {t('product.impact.summary.title')}
               </h2>
-              <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm sm:max-w-md">
-                <dt className="text-muted-foreground">{t('product.impact.summary.current')}</dt>
-                <dd>{report.current_revision}</dd>
-                <dt className="text-muted-foreground">{t('product.impact.summary.proposed')}</dt>
-                <dd>{report.proposed_revision ?? '–'}</dd>
-                <dt className="text-muted-foreground">{t('product.impact.summary.direct')}</dt>
-                <dd>{direct}</dd>
-                <dt className="text-muted-foreground">{t('product.impact.summary.transitive')}</dt>
-                <dd>{visibleDependents.length - direct}</dd>
-                <dt className="text-muted-foreground">{t('product.impact.summary.evidence')}</dt>
-                <dd>{report.evidence.length}</dd>
-              </dl>
+              <Stats
+                items={[
+                  {
+                    label: t('product.impact.summary.current'),
+                    value: report.current_revision,
+                  },
+                  {
+                    label: t('product.impact.summary.proposed'),
+                    value: report.proposed_revision ?? '–',
+                  },
+                  { label: t('product.impact.summary.direct'), value: direct },
+                  {
+                    label: t('product.impact.summary.transitive'),
+                    value: visibleDependents.length - direct,
+                  },
+                  {
+                    label: t('product.impact.summary.evidence'),
+                    value: report.evidence.length,
+                  },
+                ]}
+              />
               <p className="text-xs text-muted-foreground">
                 {t('product.impact.summary.simulated')}
               </p>
@@ -407,38 +449,29 @@ function ImpactBody({ memories, relations }: { memories: Memory[]; relations: Re
     return <p className="text-sm text-muted-foreground">{t('product.impact.picker.none')}</p>;
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <Label htmlFor="imp-memory">{t('product.impact.picker.label')}</Label>
-          <NativeSelect
-            id="imp-memory"
-            className="max-w-full"
-            value={selected}
-            onChange={(e) => setParams({ memory: e.target.value }, { replace: true })}
-          >
-            {candidates.map((m) => (
-              <NativeSelectOption key={m.id} value={m.id}>
-                {m.title}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="imp-proposal">{t('product.impact.picker.proposal')}</Label>
-          <NativeSelect
-            id="imp-proposal"
-            value={proposal}
-            onChange={(e) => setProposal(e.target.value)}
-          >
-            <NativeSelectOption value="update">
-              {t('product.impact.picker.proposalUpdate')}
-            </NativeSelectOption>
-            <NativeSelectOption value="archive">
-              {t('product.impact.picker.proposalArchive')}
-            </NativeSelectOption>
-          </NativeSelect>
-        </div>
-      </div>
+      <FilterBar>
+        <SelectField
+          label={t('product.impact.picker.label')}
+          items={candidates.map((m) => ({ value: m.id, label: m.title }))}
+          value={selected}
+          onChange={(memory) => setParams({ memory }, { replace: true })}
+        />
+        <SelectField
+          label={t('product.impact.picker.proposal')}
+          items={[
+            {
+              value: 'update',
+              label: t('product.impact.picker.proposalUpdate'),
+            },
+            {
+              value: 'archive',
+              label: t('product.impact.picker.proposalArchive'),
+            },
+          ]}
+          value={proposal}
+          onChange={setProposal}
+        />
+      </FilterBar>
       <Analysis
         key={`${selected}:${proposal}`}
         memoryId={selected}

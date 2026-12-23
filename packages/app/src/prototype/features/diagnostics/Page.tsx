@@ -24,8 +24,15 @@ import { InfoIcon } from 'lucide-react';
 import * as React from 'react';
 import { useDaemonConnection } from '../../../state/platform';
 import type { CheckStatus, ProtoCheck, ProtoIndexSpace } from '../../data';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
-import { Facts, Section } from './parts';
+import {
+  Facts,
+  PageHeader,
+  QueryBoundary,
+  Section,
+  Stats,
+  useDemo,
+  useProtoQuery,
+} from '../../shell';
 
 /** Versions written in this repository (static text; see sdks/*, contracts/api-catalogue.json). */
 const SDK_VERSIONS = { typescript: '0.1.0-dev.0', python: '0.1.0.dev0', product: '0.1.0' } as const;
@@ -236,19 +243,19 @@ function IndexingSection({ locale }: { locale: Locale }) {
     >
       <QueryBoundary query={indexing}>
         {(i) => (
-          <Facts
+          <Stats
             items={[
-              { term: t('product.diagnostics.indexing.state'), value: stateLabel(i.state) },
+              { label: t('product.diagnostics.indexing.state'), value: stateLabel(i.state) },
               {
-                term: t('product.diagnostics.indexing.pending'),
+                label: t('product.diagnostics.indexing.pending'),
                 value: formatNumber(locale, i.pending),
               },
               {
-                term: t('product.diagnostics.indexing.failed'),
+                label: t('product.diagnostics.indexing.failed'),
                 value: formatNumber(locale, i.failed),
               },
               {
-                term: t('product.diagnostics.indexing.stored'),
+                label: t('product.diagnostics.indexing.stored'),
                 value: formatNumber(locale, i.stored),
               },
             ]}
@@ -524,20 +531,24 @@ export default function Page() {
         <InfoIcon aria-hidden="true" />
         <AlertDescription>{t('product.diagnostics.demoNote')}</AlertDescription>
       </Alert>
-      {down ? (
-        <DisconnectedState
-          title={t('product.diagnostics.unavailable.title')}
-          description={t('product.diagnostics.unavailable.body')}
-          retryLabel={t('product.shell.states.retry')}
-          onRetry={() => void health.refetch()}
-        />
-      ) : (
-        <QueryBoundary query={health}>
-          {(h) => <DaemonSection health={h} locale={locale} />}
-        </QueryBoundary>
-      )}
-      <CompatibilitySection health={health.data} />
-      <SdkSection />
+      <div className="grid items-start gap-x-8 gap-y-5 xl:grid-cols-2 xl:[&>section:nth-child(-n+2)]:border-t-0 xl:[&>section:nth-child(-n+2)]:pt-0">
+        {down ? (
+          <div className="col-span-full">
+            <DisconnectedState
+              title={t('product.diagnostics.unavailable.title')}
+              description={t('product.diagnostics.unavailable.body')}
+              retryLabel={t('product.shell.states.retry')}
+              onRetry={() => void health.refetch()}
+            />
+          </div>
+        ) : (
+          <QueryBoundary query={health}>
+            {(h) => <DaemonSection health={h} locale={locale} />}
+          </QueryBoundary>
+        )}
+        <CompatibilitySection health={health.data} />
+        <SdkSection />
+      </div>
       {health.isSuccess ? (
         <>
           <IndexingSection locale={locale} />
