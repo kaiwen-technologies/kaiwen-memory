@@ -161,7 +161,8 @@ export function AppSidebar() {
           <span className="truncate group-data-[collapsible=icon]:hidden">{t('app.name')}</span>
         </div>
       </SidebarHeader>
-      <SidebarContent>
+      {/* the icon rail shows every screen, so it must scroll too (the base component stops scrolling there) */}
+      <SidebarContent className="overflow-x-hidden group-data-[collapsible=icon]:overflow-x-hidden group-data-[collapsible=icon]:overflow-y-auto">
         <nav aria-label={t('product.shell.nav.label')} className="flex flex-col gap-2">
           <Group
             label={t('product.shell.nav.groups.essentials')}
