@@ -40,7 +40,7 @@ export function PageHeader({ screen, title, description, actions }: PageHeaderPr
   return (
     <header
       data-slot="page-header"
-      className="flex flex-col gap-3 pb-2 sm:flex-row sm:items-start sm:justify-between"
+      className="flex flex-col gap-3 pb-2 md:flex-row md:items-start md:justify-between"
     >
       <div className="flex min-w-0 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -53,7 +53,11 @@ export function PageHeader({ screen, title, description, actions }: PageHeaderPr
           {description ?? tKey(t, def.descriptionKey)}
         </p>
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        <div className="flex flex-wrap items-center gap-2 max-md:[&>*]:h-auto max-md:[&>*]:min-h-9 max-md:[&>*]:max-w-full max-md:[&>*]:shrink max-md:[&>*]:whitespace-normal">
+          {actions}
+        </div>
+      ) : null}
     </header>
   );
 }

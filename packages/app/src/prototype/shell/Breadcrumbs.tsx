@@ -6,6 +6,7 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
+  cn,
 } from '@kaiwen-technologies/ui';
 import * as React from 'react';
 import { Link } from 'react-router';
@@ -17,7 +18,7 @@ interface Crumb {
   to?: string;
 }
 
-/** Breadcrumb of the current address: Demo / [parent] / screen / record. */
+/** Breadcrumb of the current address: Demo / [parent] / screen / record. A phone shows the last two, on one line. */
 export function Breadcrumbs() {
   const { t } = useTranslation();
   const current = useCurrentScreen();
@@ -45,20 +46,28 @@ export function Breadcrumbs() {
     }
   }
   return (
-    <Breadcrumb aria-label={t('product.shell.breadcrumb.label')}>
-      <BreadcrumbList>
+    <Breadcrumb
+      aria-label={t('product.shell.breadcrumb.label')}
+      className="max-sm:min-w-0 max-sm:flex-1"
+    >
+      <BreadcrumbList className="max-sm:flex-nowrap">
         {crumbs.map((c, i) => {
           const last = i === crumbs.length - 1;
+          const phone = i < crumbs.length - 2 ? 'max-sm:hidden' : 'max-sm:min-w-0';
           return (
             <React.Fragment key={`${i}-${c.label}`}>
-              <BreadcrumbItem>
+              <BreadcrumbItem className={phone}>
                 {last || !c.to ? (
-                  <BreadcrumbPage>{c.label}</BreadcrumbPage>
+                  <BreadcrumbPage className="max-sm:truncate">{c.label}</BreadcrumbPage>
                 ) : (
-                  <BreadcrumbLink render={<Link to={c.to} />}>{c.label}</BreadcrumbLink>
+                  <BreadcrumbLink className="max-sm:truncate" render={<Link to={c.to} />}>
+                    {c.label}
+                  </BreadcrumbLink>
                 )}
               </BreadcrumbItem>
-              {last ? null : <BreadcrumbSeparator />}
+              {last ? null : (
+                <BreadcrumbSeparator className={cn(i < crumbs.length - 2 && 'max-sm:hidden')} />
+              )}
             </React.Fragment>
           );
         })}

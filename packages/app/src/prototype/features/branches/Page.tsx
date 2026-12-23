@@ -41,6 +41,7 @@ import {
   useProtoQuery,
   useRedactionText,
   FramedTable,
+  TABS,
 } from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
@@ -454,7 +455,7 @@ function BranchesBody({
         </CardHeader>
         <CardContent>
           <Tabs defaultValue="overview" key={branch.id}>
-            <TabsList aria-label={t('product.branches.detail.views')}>
+            <TabsList className={TABS} aria-label={t('product.branches.detail.views')}>
               <TabsTrigger value="overview">{t('product.branches.detail.overview')}</TabsTrigger>
               <TabsTrigger value="history">{t('product.branches.detail.history')}</TabsTrigger>
               <TabsTrigger value="merge">{t('product.branches.detail.merge')}</TabsTrigger>

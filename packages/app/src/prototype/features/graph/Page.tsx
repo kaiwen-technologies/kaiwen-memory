@@ -42,6 +42,7 @@ import {
   useProtoQuery,
   FramedTable,
   PANEL,
+  TABS,
 } from '../../shell';
 import { EdgeSample, RelationMap, SelectedMemory, memoryTitle, ringLabel, tk } from './Map';
 import {
@@ -107,7 +108,7 @@ function CentrePicker({
     [memories, projects],
   );
   return (
-    <FormField label={t('product.graph.picker.label')} className="min-w-0 flex-1 gap-1.5">
+    <FormField label={t('product.graph.picker.label')} className="min-w-0 flex-1 basis-60 gap-1.5">
       {(control) => (
         <Combobox
           items={items}
@@ -348,7 +349,7 @@ function GraphBody({
   return (
     <Tabs defaultValue="diagram" className="min-w-0 gap-4">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <TabsList aria-label={t('product.graph.views.label')}>
+        <TabsList className={TABS} aria-label={t('product.graph.views.label')}>
           <TabsTrigger value="diagram">{t('product.graph.views.diagram')}</TabsTrigger>
           <TabsTrigger value="table">{t('product.graph.views.table')}</TabsTrigger>
         </TabsList>

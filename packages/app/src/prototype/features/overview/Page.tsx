@@ -263,7 +263,7 @@ export default function Page() {
         </QueryBoundary>
 
         <Collapsible className="flex flex-col gap-3">
-          <CollapsibleTrigger className="group/details flex w-fit items-center gap-1 rounded-md text-sm font-medium outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+          <CollapsibleTrigger className="group/details flex w-fit items-center gap-1 rounded-md text-left text-sm font-medium outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
             <ChevronRightIcon
               aria-hidden="true"
               className="size-4 transition-transform group-data-[panel-open]/details:rotate-90"

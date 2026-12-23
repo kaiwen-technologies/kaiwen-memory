@@ -90,7 +90,10 @@ export default function Page() {
             if (!open) void navigate(closeTo);
           }}
         >
-          <SheetContent closeLabel={t('product.history.detail.close')}>
+          <SheetContent
+            className="data-[side=right]:w-[94%]"
+            closeLabel={t('product.history.detail.close')}
+          >
             <SheetHeader>
               <SheetTitle>{t('product.history.detail.heading')}</SheetTitle>
               <SheetDescription>{t('product.history.detail.sheetDescription')}</SheetDescription>

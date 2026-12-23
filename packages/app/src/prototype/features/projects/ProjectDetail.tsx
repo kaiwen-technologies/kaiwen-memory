@@ -528,7 +528,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                  <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                     <div>
                       <dt className="text-muted-foreground">
                         {t('product.projects.col.workspace')}

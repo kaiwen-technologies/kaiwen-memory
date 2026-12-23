@@ -32,6 +32,7 @@ import {
   useProtoQuery,
   FramedTable,
   Columns,
+  TABS,
 } from '../../shell';
 
 const LABELS = ['local_only', 'trusted_agents', 'shareable'] as const;
@@ -304,10 +305,7 @@ export default function Page() {
       <PageHeader screen="privacy" />
       <p className="max-w-3xl text-sm text-muted-foreground">{t('product.privacy.ownerOnly')}</p>
       <Tabs defaultValue="access" className="gap-4">
-        <TabsList
-          aria-label={t('product.privacy.tabs.label')}
-          className="max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
-        >
+        <TabsList aria-label={t('product.privacy.tabs.label')} className={TABS}>
           {(['access', 'permissions', 'consents', 'redaction'] as const).map((id) => (
             <TabsTrigger key={id} value={id}>
               {t(`product.privacy.tabs.${id}`)}

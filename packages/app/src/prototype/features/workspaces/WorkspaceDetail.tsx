@@ -90,7 +90,7 @@ function Counts({ workspaceId, locale }: { workspaceId: string; locale: Locale }
                     </AlertDescription>
                   </Alert>
                 ) : null}
-                <dl className="grid gap-4 text-sm sm:grid-cols-3">
+                <dl className="grid grid-cols-3 gap-4 text-sm">
                   <div>
                     <dt className="text-muted-foreground">
                       {t('product.workspaces.detail.total')}
@@ -358,7 +358,7 @@ export function WorkspaceDetail({ workspaceId: id }: { workspaceId: string }) {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                  <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                     <div>
                       <dt className="text-muted-foreground">{t('product.workspaces.col.id')}</dt>
                       <dd className="font-mono text-xs">{row.id}</dd>

@@ -176,7 +176,7 @@ function Finish() {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm">{t('product.onboarding.steps.finish.body')}</p>
-      <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
         <div>
           <dt className="text-muted-foreground">{t('locale.label')}</dt>
           <dd>{t(`locale.${locale}`)}</dd>

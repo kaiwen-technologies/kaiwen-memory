@@ -9,11 +9,14 @@ import {
   cn,
 } from '@kaiwen-technologies/ui';
 import * as React from 'react';
+import { AdaptiveTable } from './AdaptiveTable';
 
 /*
  * Shared page layout of the prototype. One set of rules instead of a grid per page:
  *  - every section is a panel with an edge, so neighbours never read as one text (Section, PANEL);
  *  - every table has a frame and a tinted header row, so it never reads as plain text (FramedTable);
+ *  - a table that does not fit becomes cards, never a sideways scroll (AdaptiveTable);
+ *  - tabs that do not fit go on in the next row, none is cut off (TABS);
  *  - filters sit in one row and are as wide as their content (FilterBar, SelectField);
  *  - a few short numbers are tiles in a row (Stats);
  *  - term and value pairs flow into as many columns as fit, or into ruled rows in a narrow panel (Facts);
@@ -35,6 +38,12 @@ export function useReveal<T extends HTMLElement>(open: boolean) {
   }, [open]);
   return ref;
 }
+
+/** For a `TabsList`: tabs that do not fit continue in the next row, so none is cut off on a narrow screen. */
+export const TABS = cn(
+  'min-h-9 max-w-full flex-wrap gap-y-0.5 group-data-horizontal/tabs:h-auto',
+  '[&>[data-slot=tabs-trigger]]:h-[29px]',
+);
 
 /** The edge and padding of a panel (the same look as `Card`). */
 export const PANEL =
@@ -77,12 +86,12 @@ export function Section({
   );
 }
 
-/** A table with a frame and a tinted header row. */
+/** A table with a frame and a tinted header row; its rows become cards where it does not fit (AdaptiveTable). */
 export function FramedTable(props: React.ComponentProps<typeof Table>) {
   return (
-    <div className="min-w-0 overflow-hidden rounded-lg border bg-card [&_td]:px-3 [&_th]:bg-muted/60 [&_th]:px-3">
+    <AdaptiveTable className="overflow-hidden rounded-lg border bg-card [&_td]:px-3 [&_th]:bg-muted/60 [&_th]:px-3">
       <Table {...props} />
-    </div>
+    </AdaptiveTable>
   );
 }
 
@@ -185,51 +194,55 @@ export function Facts({
   className?: string;
 }) {
   return (
-    <dl
-      className={cn(
-        'text-sm',
-        rows
-          ? 'flex flex-col divide-y'
-          : 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-x-6 gap-y-4',
-        className,
-      )}
-    >
-      {items.map((i) => (
-        <div
-          key={i.term}
-          className={cn(
-            'min-w-0',
-            rows && 'grid grid-cols-2 items-center gap-4 py-2.5 first:pt-0 last:pb-0',
-            !rows && i.wide && 'col-span-full',
-          )}
-        >
-          <dt className="text-muted-foreground">{i.term}</dt>
-          <dd className={cn('min-w-0 wrap-break-word', !rows && 'mt-0.5')}>
-            {i.value}
-            {i.hint ? (
-              <span className="mt-1 block text-xs text-muted-foreground">{i.hint}</span>
-            ) : null}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div className="@container min-w-0">
+      <dl
+        className={cn(
+          'text-sm',
+          rows
+            ? 'flex flex-col divide-y'
+            : 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-x-6 gap-y-4 max-lg:@max-lg:grid-cols-2 max-lg:@max-lg:gap-x-4',
+          className,
+        )}
+      >
+        {items.map((i) => (
+          <div
+            key={i.term}
+            className={cn(
+              'min-w-0',
+              rows && 'grid grid-cols-2 items-center gap-4 py-2.5 first:pt-0 last:pb-0',
+              !rows && i.wide && 'col-span-full',
+            )}
+          >
+            <dt className="text-muted-foreground">{i.term}</dt>
+            <dd className={cn('min-w-0 wrap-break-word', !rows && 'mt-0.5')}>
+              {i.value}
+              {i.hint ? (
+                <span className="mt-1 block text-xs text-muted-foreground">{i.hint}</span>
+              ) : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
 /** A few short numbers as equal tiles across the page. */
 export function Stats({ items }: { items: { label: string; value: React.ReactNode }[] }) {
   return (
-    <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
-      {items.map((i) => (
-        <div
-          key={i.label}
-          className="flex min-w-0 flex-col justify-between gap-1 rounded-lg border bg-card px-4 py-3 text-card-foreground"
-        >
-          <dt className="text-xs text-muted-foreground">{i.label}</dt>
-          <dd className="text-lg font-semibold wrap-break-word tabular-nums">{i.value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="@container min-w-0">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3 max-lg:@max-2xl:grid-cols-2 max-lg:@max-2xl:[&>:last-child:nth-child(odd)]:col-span-2">
+        {items.map((i) => (
+          <div
+            key={i.label}
+            className="flex min-w-0 flex-col justify-between gap-1 rounded-lg border bg-card px-4 py-3 text-card-foreground"
+          >
+            <dt className="text-xs text-muted-foreground">{i.label}</dt>
+            <dd className="text-lg font-semibold wrap-break-word tabular-nums">{i.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 

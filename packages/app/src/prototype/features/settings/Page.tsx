@@ -47,6 +47,7 @@ import {
   Section,
   SettingRow,
   SettingRows,
+  TABS,
 } from '../../shell';
 
 const SETTINGS_CALL = { operationId: 'proto.get_settings' } as const;
@@ -574,10 +575,7 @@ export default function Page() {
     <div className="flex flex-col gap-4" data-screen="settings">
       <PageHeader screen="settings" />
       <Tabs defaultValue="appearance" className="gap-4">
-        <TabsList
-          aria-label={t('product.settings.tabs.label')}
-          className="max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
-        >
+        <TabsList aria-label={t('product.settings.tabs.label')} className={TABS}>
           {(
             ['appearance', 'workspace', 'agents', 'connection', 'privacy', 'advanced'] as const
           ).map((id) => (

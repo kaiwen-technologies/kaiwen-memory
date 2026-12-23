@@ -20,6 +20,7 @@ export {
   FilterBar,
   PANEL,
   SPLIT,
+  TABS,
   Section,
   SelectField,
   SettingRow,
@@ -31,3 +32,4 @@ export {
 } from './layout';
 export { useRedactionText } from './redaction-text';
 export { PROTOTYPE_SENTINEL, AppShell } from './AppShell';
+export { AdaptiveTable } from './AdaptiveTable';

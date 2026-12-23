@@ -46,6 +46,7 @@ import {
   useDemo,
   useProtoQuery,
   FramedTable,
+  AdaptiveTable,
 } from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
@@ -152,7 +153,7 @@ function SessionList({ sessions, lookups }: { sessions: Session[]; lookups: Look
     [t, locale, lookups],
   );
   return (
-    <div className="[&_th]:bg-muted/60">
+    <AdaptiveTable className="[&_th]:bg-muted/60">
       <DataTable
         columns={columns}
         data={rows}
@@ -171,7 +172,7 @@ function SessionList({ sessions, lookups }: { sessions: Session[]; lookups: Look
         }}
         pagination={{ pageIndex, pageSize: PAGE_SIZE, pageCount, onPageChange: setPageIndex }}
       />
-    </div>
+    </AdaptiveTable>
   );
 }
 

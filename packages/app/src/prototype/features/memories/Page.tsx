@@ -28,7 +28,7 @@ import * as React from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useLocale } from '../../../state/appearance';
 import { isRedactedMemory } from '../../data';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import { PageHeader, QueryBoundary, useDemo, useProtoQuery, AdaptiveTable } from '../../shell';
 import { MemoryDetail } from './Detail';
 import { EvidenceIndicator, KindBadge, RevisionBadge, TimeText, ValidityBadge } from './parts';
 
@@ -236,7 +236,10 @@ export default function Page() {
             if (!open) void navigate(closeTo);
           }}
         >
-          <SheetContent closeLabel={t('product.memories.detail.close')}>
+          <SheetContent
+            className="data-[side=right]:w-[94%]"
+            closeLabel={t('product.memories.detail.close')}
+          >
             <SheetHeader>
               <SheetTitle>{t('product.memories.detail.heading')}</SheetTitle>
               <SheetDescription>{t('product.memories.detail.sheetDescription')}</SheetDescription>
@@ -403,7 +406,7 @@ function MemoryList({
       empty={<EmptyList filtered={activeCount(filters) > 0 || projectId !== null} />}
     >
       {(data) => (
-        <div className="[&_th]:bg-muted/60 [&_tr:has([aria-current=true])]:bg-muted">
+        <AdaptiveTable className="[&_th]:bg-muted/60 [&_tr:has([aria-current=true])]:bg-muted">
           <DataTable
             columns={columns}
             data={data.items}
@@ -432,7 +435,7 @@ function MemoryList({
               },
             }}
           />
-        </div>
+        </AdaptiveTable>
       )}
     </QueryBoundary>
   );
