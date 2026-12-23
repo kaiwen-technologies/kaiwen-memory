@@ -9,7 +9,6 @@ import {
   Label,
   RadioGroup,
   RadioGroupItem,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -21,6 +20,7 @@ import { TriangleAlertIcon } from 'lucide-react';
 import * as React from 'react';
 import { useEnumLabel } from '../memories/parts';
 import { DRAFT_FIELDS, draftOf, type Draft, type DraftField } from './model';
+import { FramedTable } from '../../shell';
 
 type Choice = 'mine' | 'theirs';
 
@@ -104,60 +104,56 @@ export function ConflictPanel({
       {rows.length === 0 ? (
         <p className="text-sm">{t('product.editor.conflict.sameAsCurrent')}</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
-          <Table>
-            <TableCaption className="sr-only">{t('product.editor.conflict.caption')}</TableCaption>
-            <TableHeader>
-              <TableRow>
-                <TableHead scope="col">{t('product.editor.conflict.field')}</TableHead>
-                <TableHead scope="col">
-                  {t('product.editor.conflict.base', { revision: base.revision })}
-                </TableHead>
-                <TableHead scope="col">
-                  {t('product.editor.conflict.current', { revision: current.revision })}
-                </TableHead>
-                <TableHead scope="col">{t('product.editor.conflict.incoming')}</TableHead>
-                <TableHead scope="col">{t('product.editor.conflict.resolution')}</TableHead>
+        <FramedTable>
+          <TableCaption className="sr-only">{t('product.editor.conflict.caption')}</TableCaption>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">{t('product.editor.conflict.field')}</TableHead>
+              <TableHead scope="col">
+                {t('product.editor.conflict.base', { revision: base.revision })}
+              </TableHead>
+              <TableHead scope="col">
+                {t('product.editor.conflict.current', { revision: current.revision })}
+              </TableHead>
+              <TableHead scope="col">{t('product.editor.conflict.incoming')}</TableHead>
+              <TableHead scope="col">{t('product.editor.conflict.resolution')}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((f) => (
+              <TableRow key={f}>
+                <TableCell className="font-medium whitespace-normal">
+                  {t(`product.history.fields.${f}`)}
+                </TableCell>
+                <TableCell className="align-top whitespace-normal">
+                  {show(f, baseDraft[f])}
+                </TableCell>
+                <TableCell className="align-top whitespace-normal">{show(f, theirs[f])}</TableCell>
+                <TableCell className="align-top whitespace-normal">{show(f, mine[f])}</TableCell>
+                <TableCell className="align-top whitespace-normal">
+                  <RadioGroup
+                    aria-label={t('product.editor.conflict.choiceFor', {
+                      field: t(`product.history.fields.${f}`),
+                    })}
+                    value={choices[f] ?? ''}
+                    onValueChange={(v) => setChoices((c) => ({ ...c, [f]: v as Choice }))}
+                  >
+                    {(['mine', 'theirs'] as const).map((c) => (
+                      <div key={c} className="flex items-center gap-2">
+                        <RadioGroupItem value={c} id={`conflict-${f}-${c}`} />
+                        <Label htmlFor={`conflict-${f}-${c}`}>
+                          {c === 'mine'
+                            ? t('product.editor.conflict.keepMine')
+                            : t('product.editor.conflict.useCurrent')}
+                        </Label>
+                      </div>
+                    ))}
+                  </RadioGroup>
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((f) => (
-                <TableRow key={f}>
-                  <TableCell className="font-medium whitespace-normal">
-                    {t(`product.history.fields.${f}`)}
-                  </TableCell>
-                  <TableCell className="align-top whitespace-normal">
-                    {show(f, baseDraft[f])}
-                  </TableCell>
-                  <TableCell className="align-top whitespace-normal">
-                    {show(f, theirs[f])}
-                  </TableCell>
-                  <TableCell className="align-top whitespace-normal">{show(f, mine[f])}</TableCell>
-                  <TableCell className="align-top whitespace-normal">
-                    <RadioGroup
-                      aria-label={t('product.editor.conflict.choiceFor', {
-                        field: t(`product.history.fields.${f}`),
-                      })}
-                      value={choices[f] ?? ''}
-                      onValueChange={(v) => setChoices((c) => ({ ...c, [f]: v as Choice }))}
-                    >
-                      {(['mine', 'theirs'] as const).map((c) => (
-                        <div key={c} className="flex items-center gap-2">
-                          <RadioGroupItem value={c} id={`conflict-${f}-${c}`} />
-                          <Label htmlFor={`conflict-${f}-${c}`}>
-                            {c === 'mine'
-                              ? t('product.editor.conflict.keepMine')
-                              : t('product.editor.conflict.useCurrent')}
-                          </Label>
-                        </div>
-                      ))}
-                    </RadioGroup>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+            ))}
+          </TableBody>
+        </FramedTable>
       )}
 
       {undecided.length > 0 ? (

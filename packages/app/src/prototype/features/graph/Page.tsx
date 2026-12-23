@@ -13,7 +13,6 @@ import {
   Label,
   StatusIndicator,
   Switch,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -26,6 +25,7 @@ import {
   TabsTrigger,
   ToggleGroup,
   ToggleGroupItem,
+  cn,
 } from '@kaiwen-technologies/ui';
 import * as React from 'react';
 import { Link } from 'react-router';
@@ -37,6 +37,8 @@ import {
   SelectField,
   useDemo,
   useProtoQuery,
+  FramedTable,
+  PANEL,
 } from '../../shell';
 import {
   EDGE_CAP,
@@ -95,12 +97,15 @@ function EdgeSample({ kind }: { kind: string }) {
 function Legend() {
   const { t } = useTranslation();
   return (
-    <section aria-labelledby="graph-legend-title" className="flex flex-col gap-2">
-      <h2 id="graph-legend-title" className="text-sm font-medium">
+    <section
+      aria-labelledby="graph-legend-title"
+      className={cn(PANEL, 'flex flex-1 flex-col gap-2')}
+    >
+      <h2 id="graph-legend-title" className="text-base font-medium">
         {t('product.graph.legend.title')}
       </h2>
       <p className="text-xs text-muted-foreground">{t('product.graph.legend.direction')}</p>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-x-4 gap-y-1 text-sm">
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-x-4 gap-y-2 text-sm">
         {EDGE_KINDS.map((kind) => (
           <li key={kind} className="flex items-center gap-2">
             <EdgeSample kind={kind} />
@@ -116,6 +121,20 @@ interface DiagramProps {
   model: GraphModel;
   selectedId: string;
   onSelect: (id: string) => void;
+}
+
+/** The part of the drawing area that holds the nodes and their labels, so a small graph is not lost in it. */
+function viewBoxOf(nodes: GraphNode[]): string {
+  const xs = nodes.map((n) => n.x);
+  const ys = nodes.map((n) => n.y);
+  const fit = (min: number, max: number, least: number, full: number) => {
+    const size = Math.min(full, Math.max(least, max - min));
+    const start = Math.max(0, Math.min(full - size, (min + max - size) / 2));
+    return [Math.round(start), Math.round(size)] as const;
+  };
+  const [x, w] = fit(Math.min(...xs) - 80, Math.max(...xs) + 80, 520, VIEW_W);
+  const [y, h] = fit(Math.min(...ys) - 50, Math.max(...ys) + 50, 360, VIEW_H);
+  return `${x} ${y} ${w} ${h}`;
 }
 
 function Diagram({ model, selectedId, onSelect }: DiagramProps) {
@@ -171,10 +190,10 @@ function Diagram({ model, selectedId, onSelect }: DiagramProps) {
 
   return (
     <svg
-      viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+      viewBox={viewBoxOf(model.nodes)}
       role="group"
       aria-label={t('product.graph.diagram.title')}
-      className="h-auto max-h-[34rem] w-full rounded-lg border bg-card text-foreground"
+      className="h-[26rem] w-full rounded-xl bg-card text-foreground shadow-xs ring-1 ring-foreground/10 lg:absolute lg:inset-0 lg:h-full"
     >
       <desc>{t('product.graph.diagram.description')}</desc>
       <defs>
@@ -292,7 +311,8 @@ function Diagram({ model, selectedId, onSelect }: DiagramProps) {
             </text>
             <text
               x={n.x}
-              y={n.y + (n.ring === 0 ? 40 : 34)}
+              // above the centre the label goes over the node, away from the arrow that arrives from below
+              y={n.ring === 0 ? n.y + 40 : n.y > 40 && n.y < VIEW_H / 2 - 40 ? n.y - 26 : n.y + 34}
               textAnchor="middle"
               className="pointer-events-none fill-foreground text-[11px]"
               paintOrder="stroke"
@@ -409,7 +429,7 @@ function TableView({
   const nodeById = new Map(model.nodes.map((n) => [n.id, n] as const));
   return (
     <div className="flex flex-col gap-6">
-      <Table>
+      <FramedTable>
         <TableCaption className="sr-only">{t('product.graph.table.nodesCaption')}</TableCaption>
         <TableHeader>
           <TableRow>
@@ -453,11 +473,11 @@ function TableView({
             );
           })}
         </TableBody>
-      </Table>
+      </FramedTable>
       {model.edges.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('product.graph.table.noEdges')}</p>
       ) : (
-        <Table>
+        <FramedTable>
           <TableCaption className="sr-only">{t('product.graph.table.edgesCaption')}</TableCaption>
           <TableHeader>
             <TableRow>
@@ -484,7 +504,7 @@ function TableView({
               );
             })}
           </TableBody>
-        </Table>
+        </FramedTable>
       )}
     </div>
   );
@@ -505,9 +525,9 @@ function GraphFilters(p: FilterProps) {
     <div
       role="group"
       aria-label={t('product.graph.filters.label')}
-      className="flex flex-wrap items-end gap-4"
+      className="flex flex-wrap items-center gap-x-6 gap-y-3"
     >
-      <div className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-2">
         <span id="graph-depth-label" className="text-sm font-medium">
           {t('product.graph.filters.depth')}
         </span>
@@ -603,8 +623,14 @@ function GraphBody({
     );
 
   return (
-    <>
-      {filters}
+    <Tabs defaultValue="diagram" className="min-w-0 gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <TabsList aria-label={t('product.graph.views.label')}>
+          <TabsTrigger value="diagram">{t('product.graph.views.diagram')}</TabsTrigger>
+          <TabsTrigger value="table">{t('product.graph.views.table')}</TabsTrigger>
+        </TabsList>
+        {filters}
+      </div>
       <p role="status" className="sr-only">
         {status}
       </p>
@@ -613,24 +639,24 @@ function GraphBody({
           <AlertDescription>{t('product.graph.limits.truncated')}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Tabs defaultValue="diagram" className="min-w-0">
-          <TabsList aria-label={t('product.graph.views.label')}>
-            <TabsTrigger value="diagram">{t('product.graph.views.diagram')}</TabsTrigger>
-            <TabsTrigger value="table">{t('product.graph.views.table')}</TabsTrigger>
-          </TabsList>
-          <TabsContent value="diagram" className="flex flex-col gap-4">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col">
+          <TabsContent value="diagram" className="flex flex-1 flex-col gap-3">
             <p className="text-sm text-muted-foreground">{t('product.graph.diagram.hint')}</p>
-            <Diagram model={model} selectedId={center} onSelect={select} />
-            <Legend />
+            <div className="relative lg:min-h-[26rem] lg:flex-1">
+              <Diagram model={model} selectedId={center} onSelect={select} />
+            </div>
           </TabsContent>
           <TabsContent value="table">
             <TableView model={model} selectedId={center} onSelect={select} />
           </TabsContent>
-        </Tabs>
-        <Inspector node={selectedNode} model={model} projects={projects} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          <Inspector node={selectedNode} model={model} projects={projects} />
+          <Legend />
+        </div>
       </div>
-    </>
+    </Tabs>
   );
 }
 
@@ -667,6 +693,7 @@ export default function Page() {
       </Alert>
       <FilterBar>
         <SelectField
+          fill
           label={t('product.graph.filters.workspace')}
           items={(workspaces.data?.items ?? [{ id: ws, name: ws }]).map((w) => ({
             value: w.id,
@@ -676,6 +703,7 @@ export default function Page() {
           onChange={demo.setWorkspaceId}
         />
         <SelectField
+          fill
           label={t('product.graph.filters.project')}
           items={[
             { value: ALL_PROJECTS, label: t('product.graph.filters.allProjects') },

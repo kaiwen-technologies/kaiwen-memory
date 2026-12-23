@@ -1,6 +1,5 @@
 import { useTranslation } from '@kaiwen-technologies/i18n';
 import {
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -11,6 +10,7 @@ import {
 import * as React from 'react';
 import { useEnumLabel } from '../memories/parts';
 import type { DiffLine } from './lineDiff';
+import { FramedTable } from '../../shell';
 
 type Loose = (key: string, options?: Record<string, unknown>) => string;
 
@@ -93,7 +93,7 @@ export function FieldDiffTable({ fields, caption }: { fields: FieldChange[]; cap
     return String(v);
   };
   return (
-    <Table>
+    <FramedTable>
       <TableCaption className="sr-only">{caption}</TableCaption>
       <TableHeader>
         <TableRow>
@@ -123,6 +123,6 @@ export function FieldDiffTable({ fields, caption }: { fields: FieldChange[]; cap
           </TableRow>
         ))}
       </TableBody>
-    </Table>
+    </FramedTable>
   );
 }

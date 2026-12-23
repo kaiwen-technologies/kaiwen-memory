@@ -4,7 +4,6 @@ import {
   AlertDescription,
   AlertTitle,
   StatusIndicator,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -16,7 +15,7 @@ import { Link } from 'react-router';
 import { useLocale } from '../../../state/appearance';
 import { DEMO_NOW } from '../../data';
 import { buildPath } from '../../routes';
-import { PageHeader, QueryBoundary, useProtoQuery } from '../../shell';
+import { PageHeader, QueryBoundary, useProtoQuery, FramedTable } from '../../shell';
 import type { AgentsAnswer } from './shared';
 
 export function lastSeen(locale: Locale, at: string | null, never: string): string {
@@ -39,55 +38,53 @@ export function AgentList() {
         </Alert>
         <QueryBoundary query={agents} isEmpty={(d) => d.items.length === 0}>
           {(data) => (
-            <div className="overflow-x-auto rounded-lg border">
-              <Table>
-                <TableCaption className="sr-only">{t('product.agents.listCaption')}</TableCaption>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead scope="col">{t('product.agents.col.name')}</TableHead>
-                    <TableHead scope="col">{t('product.agents.col.integration')}</TableHead>
-                    <TableHead scope="col">{t('product.agents.col.verified')}</TableHead>
-                    <TableHead scope="col">{t('product.agents.col.connection')}</TableHead>
-                    <TableHead scope="col">{t('product.agents.col.workspaces')}</TableHead>
-                    <TableHead scope="col">{t('product.agents.col.lastSeen')}</TableHead>
+            <FramedTable>
+              <TableCaption className="sr-only">{t('product.agents.listCaption')}</TableCaption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">{t('product.agents.col.name')}</TableHead>
+                  <TableHead scope="col">{t('product.agents.col.integration')}</TableHead>
+                  <TableHead scope="col">{t('product.agents.col.verified')}</TableHead>
+                  <TableHead scope="col">{t('product.agents.col.connection')}</TableHead>
+                  <TableHead scope="col">{t('product.agents.col.workspaces')}</TableHead>
+                  <TableHead scope="col">{t('product.agents.col.lastSeen')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.items.map((a) => (
+                  <TableRow key={a.id}>
+                    <TableCell>
+                      <Link
+                        className="font-medium underline-offset-4 hover:underline"
+                        to={buildPath('/app/agents/:agentId', {
+                          agentId: a.id,
+                        })}
+                      >
+                        {a.name}
+                      </Link>
+                    </TableCell>
+                    <TableCell>
+                      <StatusIndicator
+                        status={a.integration === 'supported' ? 'info' : 'neutral'}
+                        label={t(`product.shell.enums.integration.${a.integration}`)}
+                      />
+                    </TableCell>
+                    <TableCell>{t('product.agents.notVerified')}</TableCell>
+                    <TableCell>
+                      {a.integration === 'planned'
+                        ? t('product.agents.connection.unavailable')
+                        : a.connected
+                          ? t('product.agents.connection.connected')
+                          : t('product.agents.connection.disconnected')}
+                    </TableCell>
+                    <TableCell>{a.grants.length}</TableCell>
+                    <TableCell>
+                      {lastSeen(locale, a.lastSeenAt, t('product.agents.never'))}
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.items.map((a) => (
-                    <TableRow key={a.id}>
-                      <TableCell>
-                        <Link
-                          className="font-medium underline-offset-4 hover:underline"
-                          to={buildPath('/app/agents/:agentId', {
-                            agentId: a.id,
-                          })}
-                        >
-                          {a.name}
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <StatusIndicator
-                          status={a.integration === 'supported' ? 'info' : 'neutral'}
-                          label={t(`product.shell.enums.integration.${a.integration}`)}
-                        />
-                      </TableCell>
-                      <TableCell>{t('product.agents.notVerified')}</TableCell>
-                      <TableCell>
-                        {a.integration === 'planned'
-                          ? t('product.agents.connection.unavailable')
-                          : a.connected
-                            ? t('product.agents.connection.connected')
-                            : t('product.agents.connection.disconnected')}
-                      </TableCell>
-                      <TableCell>{a.grants.length}</TableCell>
-                      <TableCell>
-                        {lastSeen(locale, a.lastSeenAt, t('product.agents.never'))}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                ))}
+              </TableBody>
+            </FramedTable>
           )}
         </QueryBoundary>
         <p className="text-sm text-muted-foreground">{t('product.agents.simulatedNote')}</p>

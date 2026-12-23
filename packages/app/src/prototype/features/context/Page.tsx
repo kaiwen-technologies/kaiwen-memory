@@ -30,7 +30,6 @@ import {
   FormField,
   Input,
   StatusIndicator,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -55,6 +54,7 @@ import {
   useProtoMutation,
   useProtoQuery,
   useRedactionText,
+  FramedTable,
 } from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
@@ -151,7 +151,7 @@ function BudgetChart({ receipt }: { receipt: ContextReceipt }) {
             </BarChart>
           </ChartContainer>
         </figure>
-        <Table>
+        <FramedTable>
           <TableCaption className="sr-only">
             {t('product.context.budget.tableCaption')}
           </TableCaption>
@@ -179,7 +179,7 @@ function BudgetChart({ receipt }: { receipt: ContextReceipt }) {
               <TableCell>{receipt.estimator}</TableCell>
             </TableRow>
           </TableBody>
-        </Table>
+        </FramedTable>
       </div>
     </section>
   );
@@ -252,7 +252,7 @@ function Inspector({ inspected, byId }: { inspected: Inspected; byId: Map<string
           {items.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t('product.context.selected.empty')}</p>
           ) : (
-            <Table>
+            <FramedTable>
               <TableCaption className="sr-only">
                 {t('product.context.selected.caption')}
               </TableCaption>
@@ -293,7 +293,7 @@ function Inspector({ inspected, byId }: { inspected: Inspected; byId: Map<string
                   );
                 })}
               </TableBody>
-            </Table>
+            </FramedTable>
           )}
         </section>
 
@@ -305,7 +305,7 @@ function Inspector({ inspected, byId }: { inspected: Inspected; byId: Map<string
           {excluded.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t('product.context.excluded.empty')}</p>
           ) : (
-            <Table>
+            <FramedTable>
               <TableCaption className="sr-only">
                 {t('product.context.excluded.caption')}
               </TableCaption>
@@ -325,7 +325,7 @@ function Inspector({ inspected, byId }: { inspected: Inspected; byId: Map<string
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </FramedTable>
           )}
         </section>
 
@@ -451,6 +451,7 @@ function RequestForm({
     <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
       <div className="flex flex-wrap items-start gap-4">
         <SelectField
+          fill
           label={t('product.context.form.session')}
           items={sessions.map((s) => ({
             value: s.id,
@@ -464,6 +465,7 @@ function RequestForm({
           error={errors.session ? t('product.context.form.sessionError') : undefined}
         />
         <SelectField
+          fill
           label={t('product.context.form.scope')}
           items={[
             { value: DEFAULT_SCOPE, label: t('product.context.form.scopeDefault') },
@@ -473,7 +475,7 @@ function RequestForm({
           onChange={(v) => setProjectId(v === DEFAULT_SCOPE ? '' : v)}
         />
         <FormField
-          className="gap-1.5 sm:w-72"
+          className="gap-1.5 sm:w-auto sm:min-w-0 sm:flex-1"
           label={t('product.context.form.budget')}
           description={t('product.context.form.budgetHint', { min: BUDGET_MIN, max: BUDGET_MAX })}
           error={
@@ -486,7 +488,6 @@ function RequestForm({
             <Input
               {...c}
               inputMode="numeric"
-              className="max-w-40"
               value={budget}
               onChange={(e) => {
                 setBudget(e.target.value);
@@ -542,13 +543,13 @@ function Receipts({
   const sorted = [...receipts].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   return (
     <section aria-labelledby="ctx-rec-title" className="flex flex-col gap-2">
-      <h2 id="ctx-rec-title" className="text-lg font-semibold">
+      <h2 id="ctx-rec-title" className="text-base font-semibold">
         {t('product.context.receipts.title')}
       </h2>
       {sorted.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('product.context.receipts.empty')}</p>
       ) : (
-        <Table>
+        <FramedTable>
           <TableCaption className="sr-only">{t('product.context.receipts.caption')}</TableCaption>
           <TableHeader>
             <TableRow>
@@ -593,7 +594,7 @@ function Receipts({
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </FramedTable>
       )}
     </section>
   );

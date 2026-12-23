@@ -26,7 +26,6 @@ import {
   CardTitle,
   DataTable,
   StatusIndicator,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -46,6 +45,7 @@ import {
   SelectField,
   useDemo,
   useProtoQuery,
+  FramedTable,
 } from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
@@ -152,24 +152,26 @@ function SessionList({ sessions, lookups }: { sessions: Session[]; lookups: Look
     [t, locale, lookups],
   );
   return (
-    <DataTable
-      columns={columns}
-      data={rows}
-      getRowId={(s) => s.id}
-      labels={{
-        caption: t('product.sessions.list.caption'),
-        previous: t('common.previous'),
-        next: t('common.next'),
-        pageSummary: t('product.sessions.list.summary', {
-          page: formatNumber(locale, pageIndex + 1),
-          total: formatNumber(locale, pageCount),
-        }),
-        loading: t('product.shell.states.loading'),
-        empty: t('product.sessions.list.empty'),
-        paginationLabel: t('product.sessions.list.pages'),
-      }}
-      pagination={{ pageIndex, pageSize: PAGE_SIZE, pageCount, onPageChange: setPageIndex }}
-    />
+    <div className="[&_th]:bg-muted/60">
+      <DataTable
+        columns={columns}
+        data={rows}
+        getRowId={(s) => s.id}
+        labels={{
+          caption: t('product.sessions.list.caption'),
+          previous: t('common.previous'),
+          next: t('common.next'),
+          pageSummary: t('product.sessions.list.summary', {
+            page: formatNumber(locale, pageIndex + 1),
+            total: formatNumber(locale, pageCount),
+          }),
+          loading: t('product.shell.states.loading'),
+          empty: t('product.sessions.list.empty'),
+          paginationLabel: t('product.sessions.list.pages'),
+        }}
+        pagination={{ pageIndex, pageSize: PAGE_SIZE, pageCount, onPageChange: setPageIndex }}
+      />
+    </div>
   );
 }
 
@@ -254,7 +256,7 @@ function Timeline({ session }: { session: Session }) {
   return (
     <section aria-labelledby="ses-timeline-title" className="flex flex-col gap-3">
       <div>
-        <h2 id="ses-timeline-title" className="text-lg font-semibold">
+        <h2 id="ses-timeline-title" className="text-base font-semibold">
           {t('product.sessions.timeline.title')}
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -343,7 +345,7 @@ function Checkpoints({ sessionId }: { sessionId: string }) {
   const [picked, setPicked] = React.useState<string | null>(null);
   return (
     <section aria-labelledby="ses-chk-title" className="flex flex-col gap-3">
-      <h2 id="ses-chk-title" className="text-lg font-semibold">
+      <h2 id="ses-chk-title" className="text-base font-semibold">
         {t('product.sessions.checkpoints.title')}
       </h2>
       <QueryBoundary
@@ -357,7 +359,7 @@ function Checkpoints({ sessionId }: { sessionId: string }) {
           const current = d.items.find((c) => c.id === picked);
           return (
             <div className="flex min-w-0 flex-col gap-4">
-              <Table>
+              <FramedTable>
                 <TableCaption className="sr-only">
                   {t('product.sessions.checkpoints.caption')}
                 </TableCaption>
@@ -396,7 +398,7 @@ function Checkpoints({ sessionId }: { sessionId: string }) {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
+              </FramedTable>
               {current ? (
                 <Card>
                   <CardHeader>
@@ -575,7 +577,7 @@ export default function Page() {
         >
           {(d) => (
             <section aria-labelledby="ses-list-title" className="flex flex-col gap-2">
-              <h2 id="ses-list-title" className="text-lg font-semibold">
+              <h2 id="ses-list-title" className="text-base font-semibold">
                 {t('product.sessions.list.title')}
               </h2>
               <SessionList key={demo.workspaceId} sessions={d.items} lookups={lookups} />

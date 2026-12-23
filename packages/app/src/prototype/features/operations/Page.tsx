@@ -22,13 +22,13 @@ import {
   CardHeader,
   CardTitle,
   StatusIndicator,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
+  cn,
   toast,
   type Status,
 } from '@kaiwen-technologies/ui';
@@ -42,6 +42,9 @@ import {
   useIdempotencyKey,
   useProtoMutation,
   useProtoQuery,
+  FramedTable,
+  PANEL,
+  Steps,
 } from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
@@ -216,17 +219,14 @@ function Detail({ op }: { op: Op }) {
 function Guidance() {
   const { t } = useTranslation();
   return (
-    <section aria-labelledby="ops-guide-title" className="flex flex-col gap-2">
-      <h2 id="ops-guide-title" className="text-lg font-semibold">
+    <section aria-labelledby="ops-guide-title" className={cn(PANEL, 'flex flex-col gap-4')}>
+      <h2 id="ops-guide-title" className="text-base font-semibold">
         {t('product.operations.guidance.title')}
       </h2>
-      <ol className="list-decimal pl-5 text-sm">
-        <li>{t('product.operations.guidance.step1')}</li>
-        <li>{t('product.operations.guidance.step2')}</li>
-        <li>{t('product.operations.guidance.step3')}</li>
-        <li>{t('product.operations.guidance.step4')}</li>
-        <li>{t('product.operations.guidance.step5')}</li>
-      </ol>
+      <Steps
+        className="xl:grid-cols-5"
+        items={([1, 2, 3, 4, 5] as const).map((n) => t(`product.operations.guidance.step${n}`))}
+      />
     </section>
   );
 }
@@ -235,8 +235,8 @@ function ErrorGuide() {
   const { t } = useTranslation();
   const items = ['conflict', 'auth', 'timeout', 'stale'] as const;
   return (
-    <section aria-labelledby="ops-err-title" className="flex flex-col gap-2">
-      <h2 id="ops-err-title" className="text-lg font-semibold">
+    <section aria-labelledby="ops-err-title" className={cn(PANEL, 'flex flex-col gap-2')}>
+      <h2 id="ops-err-title" className="text-base font-semibold">
         {t('product.operations.errors.title')}
       </h2>
       <Accordion>
@@ -259,13 +259,13 @@ function Body({ ops }: { ops: Op[] }) {
   const current =
     ops.find((o) => o.operation_id === picked) ?? ops.find((o) => o.state === 'unknown') ?? ops[0]!;
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex min-w-0 flex-col gap-6">
+    <div className="flex flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4">
         <section aria-labelledby="ops-list-title" className="min-w-0">
-          <h2 id="ops-list-title" className="mb-2 text-lg font-semibold">
+          <h2 id="ops-list-title" className="mb-2 text-base font-semibold">
             {t('product.operations.list.title')}
           </h2>
-          <Table>
+          <FramedTable>
             <TableCaption className="sr-only">{t('product.operations.list.caption')}</TableCaption>
             <TableHeader>
               <TableRow>
@@ -311,14 +311,12 @@ function Body({ ops }: { ops: Op[] }) {
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </FramedTable>
         </section>
         <Detail key={current.operation_id} op={current} />
       </div>
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        <Guidance />
-        <ErrorGuide />
-      </div>
+      <Guidance />
+      <ErrorGuide />
     </div>
   );
 }

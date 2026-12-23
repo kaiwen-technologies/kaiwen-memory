@@ -7,7 +7,6 @@ import {
   CardHeader,
   CardTitle,
   LoadingState,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -19,6 +18,7 @@ import {
 } from '@kaiwen-technologies/ui';
 import * as React from 'react';
 import type { ChartDatum } from './BarChartView';
+import { FramedTable } from '../../shell';
 
 // Recharts is only fetched when a chart is actually shown (never for the table view).
 const BarChartView = React.lazy(() => import('./BarChartView'));
@@ -89,27 +89,25 @@ export function ChartPanel({
             />
           </React.Suspense>
         ) : (
-          <div className="overflow-x-auto rounded-lg border">
-            <Table>
-              <TableCaption className="sr-only">{title}</TableCaption>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col">{categoryLabel}</TableHead>
-                  <TableHead scope="col" className="text-end">
-                    {seriesLabel}
-                  </TableHead>
+          <FramedTable>
+            <TableCaption className="sr-only">{title}</TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">{categoryLabel}</TableHead>
+                <TableHead scope="col" className="text-end">
+                  {seriesLabel}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.map((d) => (
+                <TableRow key={d.key}>
+                  <TableCell>{d.label}</TableCell>
+                  <TableCell className="text-end">{formatValue(d.value)}</TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.map((d) => (
-                  <TableRow key={d.key}>
-                    <TableCell>{d.label}</TableCell>
-                    <TableCell className="text-end">{formatValue(d.value)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+              ))}
+            </TableBody>
+          </FramedTable>
         )}
       </CardContent>
     </Card>

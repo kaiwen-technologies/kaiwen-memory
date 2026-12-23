@@ -23,7 +23,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -38,7 +37,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useLocale } from '../../../state/appearance';
 import { DEMO_NOW } from '../../data';
 import { buildPath } from '../../routes';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import { PageHeader, QueryBoundary, useDemo, useProtoQuery, FramedTable, SPLIT } from '../../shell';
 import {
   PAGE_LIMIT,
   excerpt,
@@ -112,7 +111,7 @@ function RulesCard({ workspaceId, projectId }: { workspaceId: string; projectId:
         </CardTitle>
         <CardDescription>{t('product.projects.rules.description')}</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-6 lg:grid-cols-2">
+      <CardContent className={SPLIT}>
         {sections.map(({ kind, query }) => (
           <section key={kind} aria-labelledby={`rules-${kind}`} className="flex flex-col gap-2">
             <h3 id={`rules-${kind}`} className="text-sm font-medium">
@@ -234,7 +233,7 @@ function MemoriesCard({ workspaceId, projectId }: { workspaceId: string; project
           })}
         >
           <SearchInput
-            className="w-full sm:w-64"
+            className="w-full sm:w-auto sm:flex-1"
             label={t('product.projects.memories.search')}
             clearLabel={t('product.projects.filters.clear')}
             placeholder={t('product.projects.filters.searchPlaceholder')}
@@ -259,39 +258,35 @@ function MemoriesCard({ workspaceId, projectId }: { workspaceId: string; project
         >
           {(data) => (
             <>
-              <div className="overflow-x-auto rounded-lg border">
-                <Table>
-                  <TableCaption className="sr-only">
-                    {t('product.projects.memories.caption')}
-                  </TableCaption>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead scope="col">{t('product.projects.memories.col.title')}</TableHead>
-                      <TableHead scope="col">{t('product.projects.memories.kind')}</TableHead>
-                      <TableHead scope="col">{t('product.projects.memories.status')}</TableHead>
-                      <TableHead scope="col">
-                        {t('product.projects.memories.col.updated')}
-                      </TableHead>
+              <FramedTable>
+                <TableCaption className="sr-only">
+                  {t('product.projects.memories.caption')}
+                </TableCaption>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col">{t('product.projects.memories.col.title')}</TableHead>
+                    <TableHead scope="col">{t('product.projects.memories.kind')}</TableHead>
+                    <TableHead scope="col">{t('product.projects.memories.status')}</TableHead>
+                    <TableHead scope="col">{t('product.projects.memories.col.updated')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.items.map((m) => (
+                    <TableRow key={m.id}>
+                      <TableCell>
+                        <MemoryTitle m={m} />
+                      </TableCell>
+                      <TableCell>
+                        {tKey(t, `product.shell.enums.kind.${m.kind}` as ParseKeys)}
+                      </TableCell>
+                      <TableCell>
+                        {tKey(t, `product.shell.enums.status.${m.status}` as ParseKeys)}
+                      </TableCell>
+                      <TableCell>{formatRelativeTime(locale, m.updated_at, DEMO_NOW)}</TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {data.items.map((m) => (
-                      <TableRow key={m.id}>
-                        <TableCell>
-                          <MemoryTitle m={m} />
-                        </TableCell>
-                        <TableCell>
-                          {tKey(t, `product.shell.enums.kind.${m.kind}` as ParseKeys)}
-                        </TableCell>
-                        <TableCell>
-                          {tKey(t, `product.shell.enums.status.${m.status}` as ParseKeys)}
-                        </TableCell>
-                        <TableCell>{formatRelativeTime(locale, m.updated_at, DEMO_NOW)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                  ))}
+                </TableBody>
+              </FramedTable>
               {data.next_cursor && limit < MAX ? (
                 <div>
                   <Button
@@ -342,7 +337,7 @@ function Recent({ workspaceId, projectId }: { workspaceId: string; projectId: st
         </CardTitle>
         <CardDescription>{t('product.projects.activity.description')}</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-6 lg:grid-cols-2">
+      <CardContent className={SPLIT}>
         <section aria-labelledby="proj-changes" className="flex flex-col gap-2">
           <h3 id="proj-changes" className="text-sm font-medium">
             {t('product.projects.activity.changes')}

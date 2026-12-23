@@ -20,7 +20,6 @@ import {
   Label,
   StatusIndicator,
   Switch,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -45,6 +44,9 @@ import {
   useProtoMutation,
   useProtoQuery,
   useRedactionText,
+  FramedTable,
+  SPLIT,
+  Steps,
 } from '../../shell';
 import { lastSeen } from './AgentList';
 import {
@@ -87,12 +89,10 @@ function Guidance({ agent }: { agent: ProtoAgent }) {
         </Alert>
         {client ? (
           <>
-            <ol className="list-decimal space-y-1 ps-5 text-sm">
-              <li>{t('product.agents.guidance.step1')}</li>
-              <li>{t('product.agents.guidance.step2')}</li>
-              <li>{t('product.agents.guidance.step3')}</li>
-              <li>{t('product.agents.guidance.step4')}</li>
-            </ol>
+            <Steps
+              className="sm:grid-cols-2 xl:grid-cols-4"
+              items={([1, 2, 3, 4] as const).map((n) => t(`product.agents.guidance.step${n}`))}
+            />
             <CodeBlock>
               <CodeBlockHeader>
                 <CodeBlockTitle>
@@ -242,46 +242,44 @@ function Permissions({ agent }: { agent: ProtoAgent }) {
             description={t('product.agents.permissions.noneBody')}
           />
         ) : (
-          <div className="overflow-x-auto rounded-lg border">
-            <Table>
-              <TableCaption className="sr-only">
-                {t('product.agents.permissions.caption')}
-              </TableCaption>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col">{t('product.agents.permissions.workspace')}</TableHead>
-                  <TableHead scope="col">{t('product.agents.permissions.read')}</TableHead>
-                  <TableHead scope="col">{t('product.agents.permissions.write')}</TableHead>
-                  <TableHead scope="col">{t('product.agents.permissions.capture')}</TableHead>
+          <FramedTable>
+            <TableCaption className="sr-only">
+              {t('product.agents.permissions.caption')}
+            </TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">{t('product.agents.permissions.workspace')}</TableHead>
+                <TableHead scope="col">{t('product.agents.permissions.read')}</TableHead>
+                <TableHead scope="col">{t('product.agents.permissions.write')}</TableHead>
+                <TableHead scope="col">{t('product.agents.permissions.capture')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {agent.grants.map((g) => (
+                <TableRow key={g.workspaceId}>
+                  <TableCell>
+                    <Link
+                      className="underline-offset-4 hover:underline"
+                      to={buildPath('/app/workspaces/:workspaceId', {
+                        workspaceId: g.workspaceId,
+                      })}
+                    >
+                      {name(g.workspaceId)}
+                    </Link>
+                  </TableCell>
+                  <TableCell>
+                    <Allowed allowed={g.read} />
+                  </TableCell>
+                  <TableCell>
+                    <Allowed allowed={g.write} />
+                  </TableCell>
+                  <TableCell>
+                    <Allowed allowed={g.capture} />
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {agent.grants.map((g) => (
-                  <TableRow key={g.workspaceId}>
-                    <TableCell>
-                      <Link
-                        className="underline-offset-4 hover:underline"
-                        to={buildPath('/app/workspaces/:workspaceId', {
-                          workspaceId: g.workspaceId,
-                        })}
-                      >
-                        {name(g.workspaceId)}
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      <Allowed allowed={g.read} />
-                    </TableCell>
-                    <TableCell>
-                      <Allowed allowed={g.write} />
-                    </TableCell>
-                    <TableCell>
-                      <Allowed allowed={g.capture} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+              ))}
+            </TableBody>
+          </FramedTable>
         )}
       </CardContent>
     </Card>
@@ -312,7 +310,7 @@ function Recent({ agent }: { agent: ProtoAgent }) {
         </CardTitle>
         <CardDescription>{t('product.agents.recent.description')}</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-6 lg:grid-cols-2">
+      <CardContent className={SPLIT}>
         <section aria-labelledby={`sessions-${agent.id}`} className="flex flex-col gap-2">
           <h3 id={`sessions-${agent.id}`} className="text-sm font-medium">
             {t('product.agents.recent.sessions')}

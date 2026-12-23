@@ -15,7 +15,6 @@ import {
   RadioGroup,
   RadioGroupItem,
   StatusIndicator,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -42,6 +41,7 @@ import {
   useIdempotencyKey,
   useProtoMutation,
   useProtoQuery,
+  FramedTable,
 } from '../../shell';
 
 const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
@@ -326,10 +326,10 @@ function ConflictsBody({
       ) : (
         <div className="flex min-w-0 flex-col gap-6">
           <section aria-labelledby="cfl-list-title" className="min-w-0">
-            <h2 id="cfl-list-title" className="mb-2 text-lg font-semibold">
+            <h2 id="cfl-list-title" className="mb-2 text-base font-semibold">
               {t('product.conflicts.list.title')}
             </h2>
-            <Table>
+            <FramedTable>
               <TableCaption className="sr-only">{t('product.conflicts.list.caption')}</TableCaption>
               <TableHeader>
                 <TableRow>
@@ -376,7 +376,7 @@ function ConflictsBody({
                   );
                 })}
               </TableBody>
-            </Table>
+            </FramedTable>
           </section>
           {current ? (
             <Detail

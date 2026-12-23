@@ -16,14 +16,21 @@ import { GitCommitHorizontalIcon } from 'lucide-react';
 import * as React from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useLocale } from '../../../state/appearance';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery, useRedactionText } from '../../shell';
+import {
+  PageHeader,
+  QueryBoundary,
+  useDemo,
+  useProtoQuery,
+  useRedactionText,
+  useReveal,
+} from '../../shell';
 import { TimeText, useEnumLabel } from '../memories/parts';
 import { CommitDetail } from './Detail';
 import { useActorName } from './actors';
 
 const PAGE_SIZE = 12;
 
-/** History: the bounded timeline of commits of the workspace; the change of one commit opens beside it. */
+/** History: the bounded timeline of commits of the workspace; the change of one commit opens under it. */
 export default function Page() {
   const { t } = useTranslation();
   const { commitId } = useParams();
@@ -35,6 +42,24 @@ export default function Page() {
   const isMobile = useIsMobile();
   const closeTo = { pathname: '/app/history', search: location.search };
 
+  const detail =
+    commitId && !isMobile ? (
+      <section
+        aria-labelledby="commit-detail-heading"
+        className="min-w-0 bg-card p-4 text-card-foreground"
+      >
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 id="commit-detail-heading" className="text-sm font-semibold">
+            {t('product.history.detail.heading')}
+          </h2>
+          <Link to={closeTo} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+            {t('product.history.detail.close')}
+          </Link>
+        </div>
+        <CommitDetail key={commitId} commitId={commitId} />
+      </section>
+    ) : null;
+
   const list = (
     <Timeline
       key={`${demo.workspaceId}|${memory ?? ''}`}
@@ -42,6 +67,7 @@ export default function Page() {
       memoryId={memory}
       selectedId={commitId}
       search={location.search}
+      detail={detail}
     />
   );
 
@@ -56,27 +82,7 @@ export default function Page() {
           </Link>
         </p>
       ) : null}
-      {commitId && !isMobile ? (
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-          <div className="min-w-0">{list}</div>
-          <section
-            aria-labelledby="commit-detail-heading"
-            className="min-w-0 rounded-lg border bg-card p-4 text-card-foreground lg:sticky lg:top-20"
-          >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 id="commit-detail-heading" className="text-sm font-semibold">
-                {t('product.history.detail.heading')}
-              </h2>
-              <Link to={closeTo} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-                {t('product.history.detail.close')}
-              </Link>
-            </div>
-            <CommitDetail key={commitId} commitId={commitId} />
-          </section>
-        </div>
-      ) : (
-        list
-      )}
+      {list}
       {commitId && isMobile ? (
         <Sheet
           open
@@ -99,16 +105,28 @@ export default function Page() {
   );
 }
 
+function Row({ open, children }: { open: boolean; children: React.ReactNode }) {
+  const ref = useReveal<HTMLLIElement>(open);
+  return (
+    <li ref={ref} className="@container scroll-mt-20">
+      {children}
+    </li>
+  );
+}
+
 function Timeline({
   workspaceId,
   memoryId,
   selectedId,
   search,
+  detail,
 }: {
   workspaceId: string;
   memoryId: string | undefined;
   selectedId: string | undefined;
   search: string;
+  /** The open commit; shown under its row, or above the list when it is on another page of it. */
+  detail: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const { locale } = useLocale();
@@ -126,86 +144,93 @@ function Timeline({
       ...(memoryId ? { memory_id: memoryId } : {}),
     },
   });
+  const onPage = query.data?.items.some((c) => c.commit.commit_id === selectedId) ?? false;
   return (
-    <QueryBoundary
-      query={query}
-      isEmpty={(d) => d.items.length === 0}
-      empty={
-        <EmptyState
-          title={t('product.history.empty.title')}
-          description={t('product.history.empty.body')}
-        />
-      }
-    >
-      {(data) => (
-        <div className="flex flex-col gap-3">
-          <ol
-            aria-label={t('product.history.timeline.label')}
-            className="flex flex-col divide-y rounded-lg border"
-          >
-            {data.items.map((c) => {
-              const selected = c.commit.commit_id === selectedId;
-              return (
-                <li key={c.commit.commit_id} className="@container">
-                  <Link
-                    to={{ pathname: `/app/history/${c.commit.commit_id}`, search }}
-                    aria-current={selected ? 'true' : undefined}
-                    className="flex flex-col gap-1 p-3 text-sm outline-none @xl:flex-row @xl:items-center @xl:justify-between @xl:gap-4 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=true]:bg-muted"
-                  >
-                    <span className="flex min-w-0 flex-col gap-1">
-                      <span className="flex items-start gap-2">
-                        <GitCommitHorizontalIcon
-                          aria-hidden="true"
-                          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                        />
-                        <span className="min-w-0 font-medium wrap-break-word">
-                          {redact(c.commit.message)}
+    <div className="flex flex-col gap-4">
+      {detail && !(query.isSuccess && onPage) ? (
+        <div className="overflow-hidden rounded-lg border">{detail}</div>
+      ) : null}
+      <QueryBoundary
+        query={query}
+        isEmpty={(d) => d.items.length === 0}
+        empty={
+          <EmptyState
+            title={t('product.history.empty.title')}
+            description={t('product.history.empty.body')}
+          />
+        }
+      >
+        {(data) => (
+          <div className="flex flex-col gap-3">
+            <ol
+              aria-label={t('product.history.timeline.label')}
+              className="flex flex-col divide-y overflow-hidden rounded-lg border"
+            >
+              {data.items.map((c) => {
+                const selected = c.commit.commit_id === selectedId;
+                return (
+                  <Row key={c.commit.commit_id} open={selected}>
+                    <Link
+                      to={{ pathname: `/app/history/${c.commit.commit_id}`, search }}
+                      aria-current={selected ? 'true' : undefined}
+                      className="flex flex-col gap-1 p-3 text-sm outline-none @xl:flex-row @xl:items-center @xl:justify-between @xl:gap-4 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset aria-[current=true]:bg-muted"
+                    >
+                      <span className="flex min-w-0 flex-col gap-1">
+                        <span className="flex items-start gap-2">
+                          <GitCommitHorizontalIcon
+                            aria-hidden="true"
+                            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                          />
+                          <span className="min-w-0 font-medium wrap-break-word">
+                            {redact(c.commit.message)}
+                          </span>
+                        </span>
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 ps-6 text-xs text-muted-foreground">
+                          <span className="font-mono">#{formatNumber(locale, c.commit.seq)}</span>
+                          <span>{actor(c.commit.author)}</span>
+                          <TimeText value={c.commit.created_at} />
                         </span>
                       </span>
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 ps-6 text-xs text-muted-foreground">
-                        <span className="font-mono">#{formatNumber(locale, c.commit.seq)}</span>
-                        <span>{actor(c.commit.author)}</span>
-                        <TimeText value={c.commit.created_at} />
+                      <span className="flex shrink-0 flex-wrap items-center gap-1.5 ps-6 @xl:justify-end @xl:ps-0">
+                        {c.changes.map((ch) => (
+                          <Badge key={`${ch.memory_id}-${ch.after_revision}`} variant="outline">
+                            {label('op', ch.op)}
+                          </Badge>
+                        ))}
                       </span>
-                    </span>
-                    <span className="flex shrink-0 flex-wrap items-center gap-1.5 ps-6 @xl:justify-end @xl:ps-0">
-                      {c.changes.map((ch) => (
-                        <Badge key={`${ch.memory_id}-${ch.after_revision}`} variant="outline">
-                          {label('op', ch.op)}
-                        </Badge>
-                      ))}
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ol>
-          <nav
-            aria-label={t('product.history.timeline.pagination')}
-            className="flex items-center justify-between gap-2"
-          >
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={cursors.length === 1}
-              onClick={() => setCursors(cursors.slice(0, -1))}
+                    </Link>
+                    {selected && detail ? <div className="border-t">{detail}</div> : null}
+                  </Row>
+                );
+              })}
+            </ol>
+            <nav
+              aria-label={t('product.history.timeline.pagination')}
+              className="flex items-center justify-between gap-2"
             >
-              {t('product.history.timeline.newer')}
-            </Button>
-            <span className="text-xs text-muted-foreground" aria-live="polite">
-              {t('product.history.timeline.page', { page: formatNumber(locale, cursors.length) })}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={data.next_cursor === null}
-              onClick={() => data.next_cursor && setCursors([...cursors, data.next_cursor])}
-            >
-              {t('product.history.timeline.older')}
-            </Button>
-          </nav>
-        </div>
-      )}
-    </QueryBoundary>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={cursors.length === 1}
+                onClick={() => setCursors(cursors.slice(0, -1))}
+              >
+                {t('product.history.timeline.newer')}
+              </Button>
+              <span className="text-xs text-muted-foreground" aria-live="polite">
+                {t('product.history.timeline.page', { page: formatNumber(locale, cursors.length) })}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={data.next_cursor === null}
+                onClick={() => data.next_cursor && setCursors([...cursors, data.next_cursor])}
+              >
+                {t('product.history.timeline.older')}
+              </Button>
+            </nav>
+          </div>
+        )}
+      </QueryBoundary>
+    </div>
   );
 }

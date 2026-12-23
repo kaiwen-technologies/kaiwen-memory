@@ -7,10 +7,12 @@ import {
   Badge,
   Button,
   buttonVariants,
-  cn,
   EmptyState,
   FormField,
-  Input,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
   Select,
   SelectContent,
   SelectItem,
@@ -18,7 +20,7 @@ import {
   SelectValue,
 } from '@kaiwen-technologies/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { FlaskConicalIcon, SearchIcon } from 'lucide-react';
+import { FlaskConicalIcon, SearchIcon, XIcon } from 'lucide-react';
 import * as React from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useLocale } from '../../../state/appearance';
@@ -29,6 +31,7 @@ import {
   useDemo,
   useProtoQuery,
   type ProtoCall,
+  useReveal,
 } from '../../shell';
 import {
   EvidenceIndicator,
@@ -114,14 +117,28 @@ export default function Page() {
             className="min-w-0 gap-1.5 sm:flex-1 sm:basis-64"
           >
             {(control) => (
-              <Input
-                {...control}
-                type="search"
-                value={text}
-                autoComplete="off"
-                placeholder={t('product.search.placeholder')}
-                onChange={(e) => setText(e.currentTarget.value)}
-              />
+              <InputGroup>
+                <InputGroupInput
+                  {...control}
+                  type="search"
+                  value={text}
+                  autoComplete="off"
+                  placeholder={t('product.search.placeholder')}
+                  onChange={(e) => setText(e.currentTarget.value)}
+                  className="[&::-webkit-search-cancel-button]:hidden"
+                />
+                {text !== '' ? (
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton
+                      size="icon-xs"
+                      aria-label={t('product.memories.search.clear')}
+                      onClick={() => setText('')}
+                    >
+                      <XIcon aria-hidden="true" />
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                ) : null}
+              </InputGroup>
             )}
           </FormField>
           <FormField label={t('product.search.scope.label')} className="gap-1.5 sm:w-auto">
@@ -267,101 +284,62 @@ function Results({
         {(data) => {
           const shown = data.items.filter((h) => !kind || h.memory.kind === kind);
           const top = Math.max(...data.items.map((h) => h.score), 0);
-          const selected = shown.find((h) => h.memory.id === selectedId) ?? null;
           return (
-            <div
-              className={cn(
-                'grid items-start gap-4',
-                selected && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]',
+            <div className="flex min-w-0 flex-col gap-3">
+              <p className="text-sm text-muted-foreground" role="status">
+                {t('product.search.count', {
+                  shown: formatNumber(locale, shown.length),
+                  page: formatNumber(locale, cursors.length),
+                })}{' '}
+                {kind ? t('product.search.kindNote') : null}
+              </p>
+              {shown.length === 0 ? (
+                <EmptyState
+                  title={t('product.search.empty.kindTitle')}
+                  description={t('product.search.empty.kindBody')}
+                />
+              ) : (
+                <ol aria-label={t('product.search.results')} className="flex flex-col gap-3">
+                  {shown.map((hit) => (
+                    <HitItem
+                      key={hit.memory.id}
+                      hit={hit}
+                      top={top}
+                      tokens={tokens}
+                      selected={hit.memory.id === selectedId}
+                      onSelect={() =>
+                        setSelectedId((cur) => (cur === hit.memory.id ? null : hit.memory.id))
+                      }
+                    />
+                  ))}
+                </ol>
               )}
-            >
-              <div className="flex min-w-0 flex-col gap-3">
-                <p className="text-sm text-muted-foreground" role="status">
-                  {t('product.search.count', {
-                    shown: formatNumber(locale, shown.length),
+              <nav
+                aria-label={t('product.search.pagination')}
+                className="flex items-center justify-between gap-2"
+              >
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={cursors.length === 1}
+                  onClick={() => setCursors(cursors.slice(0, -1))}
+                >
+                  {t('product.search.previous')}
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  {t('product.search.page', {
                     page: formatNumber(locale, cursors.length),
-                  })}{' '}
-                  {kind ? t('product.search.kindNote') : null}
-                </p>
-                {shown.length === 0 ? (
-                  <EmptyState
-                    title={t('product.search.empty.kindTitle')}
-                    description={t('product.search.empty.kindBody')}
-                  />
-                ) : (
-                  <ol aria-label={t('product.search.results')} className="flex flex-col gap-3">
-                    {shown.map((hit) => (
-                      <HitItem
-                        key={hit.memory.id}
-                        hit={hit}
-                        top={top}
-                        tokens={tokens}
-                        selected={hit.memory.id === selectedId}
-                        onSelect={() =>
-                          setSelectedId((cur) => (cur === hit.memory.id ? null : hit.memory.id))
-                        }
-                      />
-                    ))}
-                  </ol>
-                )}
-                <nav
-                  aria-label={t('product.search.pagination')}
-                  className="flex items-center justify-between gap-2"
+                  })}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={data.next_cursor === null}
+                  onClick={() => data.next_cursor && setCursors([...cursors, data.next_cursor])}
                 >
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={cursors.length === 1}
-                    onClick={() => setCursors(cursors.slice(0, -1))}
-                  >
-                    {t('product.search.previous')}
-                  </Button>
-                  <span className="text-xs text-muted-foreground">
-                    {t('product.search.page', {
-                      page: formatNumber(locale, cursors.length),
-                    })}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={data.next_cursor === null}
-                    onClick={() => data.next_cursor && setCursors([...cursors, data.next_cursor])}
-                  >
-                    {t('product.search.next')}
-                  </Button>
-                </nav>
-              </div>
-              {selected ? (
-                <section
-                  aria-label={t('product.search.detail.label')}
-                  className="min-w-0 rounded-lg border bg-card p-4 text-card-foreground lg:sticky lg:top-20"
-                  data-testid="search-detail"
-                >
-                  <h2 className="mb-2 text-base font-semibold wrap-break-word">
-                    {selected.memory.title}
-                  </h2>
-                  <div className="mb-3 flex flex-wrap items-center gap-1.5">
-                    <KindBadge kind={selected.memory.kind} />
-                    <ValidityBadge validity={selected.memory.validity} />
-                    <RevisionBadge revision={selected.memory.revision} />
-                  </div>
-                  <PlainText className="mb-3 rounded-md border bg-muted/30 p-3">
-                    {selected.memory.content}
-                  </PlainText>
-                  <p className="mb-3 text-sm">
-                    <EvidenceIndicator memory={selected.memory} />
-                  </p>
-                  <Link
-                    to={`/app/memories/${selected.memory.id}`}
-                    className={buttonVariants({
-                      variant: 'outline',
-                      size: 'sm',
-                    })}
-                  >
-                    {t('product.search.detail.open')}
-                  </Link>
-                </section>
-              ) : null}
+                  {t('product.search.next')}
+                </Button>
+              </nav>
             </div>
           );
         }}
@@ -388,56 +366,83 @@ function HitItem({
   const label = useEnumLabel();
   const relative = top > 0 ? Math.round((hit.score / top) * 100) : 0;
   const m = hit.memory;
+  const ref = useReveal<HTMLLIElement>(selected);
   return (
     <li
-      className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+      ref={ref}
+      className="flex scroll-mt-20 flex-col gap-3 rounded-lg border bg-card p-3"
       data-testid="search-hit"
     >
-      <div className="flex min-w-0 flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base font-medium wrap-break-word">{m.title}</h2>
-          <KindBadge kind={m.kind} />
-          {m.pinned ? <Badge variant="outline">{t('product.shell.common.pinned')}</Badge> : null}
-        </div>
-        <p className="text-sm text-muted-foreground">
-          <Snippet text={m.content} tokens={tokens} />
-        </p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <EvidenceIndicator memory={m} />
-          <span>
-            {t('product.search.source', {
-              source: label('authorKind', m.source_kind),
-            })}
-          </span>
-          <TimeText value={m.updated_at} />
-          <span className="inline-flex items-center gap-2">
-            <span aria-hidden="true" className="h-1.5 w-20 rounded-full bg-muted">
-              <span
-                className="block h-full rounded-full bg-primary"
-                style={{ width: `${relative}%` }}
-              />
-            </span>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-medium wrap-break-word">{m.title}</h2>
+            <KindBadge kind={m.kind} />
+            {m.pinned ? <Badge variant="outline">{t('product.shell.common.pinned')}</Badge> : null}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            <Snippet text={m.content} tokens={tokens} />
+          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <EvidenceIndicator memory={m} />
             <span>
-              {t('product.search.score', {
-                percent: formatNumber(locale, relative / 100, {
-                  style: 'percent',
-                }),
+              {t('product.search.source', {
+                source: label('authorKind', m.source_kind),
               })}
             </span>
-          </span>
+            <TimeText value={m.updated_at} />
+            <span className="inline-flex items-center gap-2">
+              <span aria-hidden="true" className="h-1.5 w-20 rounded-full bg-muted">
+                <span
+                  className="block h-full rounded-full bg-primary"
+                  style={{ width: `${relative}%` }}
+                />
+              </span>
+              <span>
+                {t('product.search.score', {
+                  percent: formatNumber(locale, relative / 100, {
+                    style: 'percent',
+                  }),
+                })}
+              </span>
+            </span>
+          </div>
+        </div>
+        <div className="shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-pressed={selected}
+            aria-label={t('product.search.detailFor', { title: m.title })}
+            onClick={onSelect}
+          >
+            {selected ? t('product.search.hideDetail') : t('product.search.showDetail')}
+          </Button>
         </div>
       </div>
-      <div className="shrink-0">
-        <Button
-          variant="outline"
-          size="sm"
-          aria-pressed={selected}
-          aria-label={t('product.search.detailFor', { title: m.title })}
-          onClick={onSelect}
+      {selected ? (
+        <section
+          aria-label={t('product.search.detail.label')}
+          className="flex flex-col items-start gap-3 border-t pt-3"
+          data-testid="search-detail"
         >
-          {selected ? t('product.search.hideDetail') : t('product.search.showDetail')}
-        </Button>
-      </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <KindBadge kind={m.kind} />
+            <ValidityBadge validity={m.validity} />
+            <RevisionBadge revision={m.revision} />
+            <span className="ms-1 text-sm">
+              <EvidenceIndicator memory={m} />
+            </span>
+          </div>
+          <PlainText className="w-full rounded-md border bg-muted/30 p-3">{m.content}</PlainText>
+          <Link
+            to={`/app/memories/${m.id}`}
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+          >
+            {t('product.search.detail.open')}
+          </Link>
+        </section>
+      ) : null}
     </li>
   );
 }

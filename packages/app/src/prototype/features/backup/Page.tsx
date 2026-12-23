@@ -18,7 +18,6 @@ import {
   CodeBlockLine,
   CodeBlockTitle,
   StatusIndicator,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -33,13 +32,15 @@ import * as React from 'react';
 import { DEMO_NOW, type ProtoBackup } from '../../data';
 import {
   PageHeader,
-  Facts,
   QueryBoundary,
   Section,
   asApiError,
   useIdempotencyKey,
   useProtoMutation,
   useProtoQuery,
+  FramedTable,
+  Stats,
+  Columns,
 } from '../../shell';
 
 /** Documented command-line usage (text only; placeholders for paths). Never executed by this screen. */
@@ -73,15 +74,6 @@ function Command({ title, code }: { title: string; code: string }) {
   );
 }
 
-function Term({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="grid gap-1 text-sm">
-      <h3 className="font-medium">{title}</h3>
-      <p className="text-muted-foreground">{children}</p>
-    </div>
-  );
-}
-
 function Verification({ b }: { b: ProtoBackup }) {
   const { t } = useTranslation();
   return b.verified === true ? (
@@ -100,10 +92,10 @@ function StatusSection({ items, locale }: { items: ProtoBackup[]; locale: Locale
   const verified = items.filter((b) => b.verified === true).length;
   return (
     <div className="grid gap-3">
-      <Facts
+      <Stats
         items={[
           {
-            term: t('product.backup.status.latest'),
+            label: t('product.backup.status.latest'),
             value: latest
               ? t('product.backup.status.latestValue', {
                   when: formatRelativeTime(locale, latest.createdAt, DEMO_NOW),
@@ -111,17 +103,17 @@ function StatusSection({ items, locale }: { items: ProtoBackup[]; locale: Locale
                 })
               : t('product.backup.status.none'),
           },
-          { term: t('product.backup.status.count'), value: formatNumber(locale, items.length) },
-          { term: t('product.backup.status.verified'), value: formatNumber(locale, verified) },
+          { label: t('product.backup.status.count'), value: formatNumber(locale, items.length) },
+          { label: t('product.backup.status.verified'), value: formatNumber(locale, verified) },
           {
-            term: t('product.backup.status.unverified'),
+            label: t('product.backup.status.unverified'),
             value: formatNumber(locale, items.length - verified),
           },
         ]}
       />
       {latest ? (
         <div>
-          <p role="status" className="text-muted-foreground">
+          <p role="status" className="text-sm text-muted-foreground">
             {latest.verified === true
               ? t('product.backup.status.latestVerified')
               : latest.verified === false
@@ -165,72 +157,71 @@ function HistoryTable({ items, locale }: { items: ProtoBackup[]; locale: Locale 
   return (
     <div className="grid gap-3">
       <p className="text-sm text-muted-foreground">{t('product.backup.history.simulatedNote')}</p>
-      <div className="overflow-x-auto rounded-lg border">
-        <Table className="[&_td]:whitespace-normal [&_th]:whitespace-normal">
-          <TableCaption className="sr-only">{t('product.backup.history.table')}</TableCaption>
-          <TableHeader>
-            <TableRow>
-              {columns.map((c) => (
-                <TableHead key={c} scope="col">
-                  {t(`product.backup.history.${c}`)}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {items.map((b) => {
-              const busy = verify.isPending && verify.variables === b.id;
-              return (
-                <TableRow key={b.id}>
-                  <TableCell className="font-medium">{b.id}</TableCell>
-                  <TableCell>{formatDateTime(locale, b.createdAt)}</TableCell>
-                  <TableCell>{t(`product.backup.history.${b.kind}`)}</TableCell>
-                  <TableCell>
-                    {formatNumber(locale, b.bytes / 1000, {
-                      style: 'unit',
-                      unit: 'kilobyte',
-                      maximumFractionDigits: 0,
+
+      <FramedTable className="[&_td]:whitespace-normal [&_th]:whitespace-normal">
+        <TableCaption className="sr-only">{t('product.backup.history.table')}</TableCaption>
+        <TableHeader>
+          <TableRow>
+            {columns.map((c) => (
+              <TableHead key={c} scope="col">
+                {t(`product.backup.history.${c}`)}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.map((b) => {
+            const busy = verify.isPending && verify.variables === b.id;
+            return (
+              <TableRow key={b.id}>
+                <TableCell className="font-medium">{b.id}</TableCell>
+                <TableCell>{formatDateTime(locale, b.createdAt)}</TableCell>
+                <TableCell>{t(`product.backup.history.${b.kind}`)}</TableCell>
+                <TableCell>
+                  {formatNumber(locale, b.bytes / 1000, {
+                    style: 'unit',
+                    unit: 'kilobyte',
+                    maximumFractionDigits: 0,
+                  })}
+                </TableCell>
+                <TableCell>{formatNumber(locale, b.memories)}</TableCell>
+                <TableCell>{formatNumber(locale, b.commits)}</TableCell>
+                <TableCell>{b.schemaVersion}</TableCell>
+                <TableCell>
+                  <Verification b={b} />
+                </TableCell>
+                <TableCell>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={verify.isPending}
+                    aria-label={t('product.backup.history.verifyFor', {
+                      id: b.id,
                     })}
-                  </TableCell>
-                  <TableCell>{formatNumber(locale, b.memories)}</TableCell>
-                  <TableCell>{formatNumber(locale, b.commits)}</TableCell>
-                  <TableCell>{b.schemaVersion}</TableCell>
-                  <TableCell>
-                    <Verification b={b} />
-                  </TableCell>
-                  <TableCell>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={verify.isPending}
-                      aria-label={t('product.backup.history.verifyFor', {
-                        id: b.id,
-                      })}
-                      onClick={() =>
-                        verify.mutate(b.id, {
-                          onError: (error) =>
-                            toast.add({
-                              title: t('product.backup.history.verifyFailed', {
-                                id: b.id,
-                              }),
-                              description: t('product.backup.history.verifyFailedBody', {
-                                code: asApiError(error)?.code ?? 'UNKNOWN',
-                              }),
+                    onClick={() =>
+                      verify.mutate(b.id, {
+                        onError: (error) =>
+                          toast.add({
+                            title: t('product.backup.history.verifyFailed', {
+                              id: b.id,
                             }),
-                        })
-                      }
-                    >
-                      {busy
-                        ? t('product.backup.history.verifying')
-                        : t('product.backup.history.verify')}
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
+                            description: t('product.backup.history.verifyFailedBody', {
+                              code: asApiError(error)?.code ?? 'UNKNOWN',
+                            }),
+                          }),
+                      })
+                    }
+                  >
+                    {busy
+                      ? t('product.backup.history.verifying')
+                      : t('product.backup.history.verify')}
+                  </Button>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </FramedTable>
     </div>
   );
 }
@@ -268,6 +259,7 @@ export default function Page() {
               <StatusSection items={data.items} locale={locale} />
             </Section>
             <Section
+              plain
               title={t('product.backup.history.title')}
               description={t('product.backup.history.description')}
             >
@@ -276,38 +268,29 @@ export default function Page() {
           </>
         )}
       </QueryBoundary>
-      <div className="grid gap-5 border-t pt-5 lg:grid-cols-2">
-        <Section
-          title={t('product.backup.export.title')}
-          description={t('product.backup.export.description')}
-        >
-          <Term title={t('product.backup.export.contains')}>
-            {t('product.backup.export.containsBody')}
-          </Term>
-          <Term title={t('product.backup.export.sensitive')}>
-            {t('product.backup.export.sensitiveBody')}
-          </Term>
-          <Term title={t('product.backup.export.notIncluded')}>
-            {t('product.backup.export.notIncludedBody')}
-          </Term>
-        </Section>
-        <Section
-          className="lg:border-t-0 lg:pt-0"
-          title={t('product.backup.restore.title')}
-          description={t('product.backup.restore.description')}
-        >
-          <Term title={t('product.backup.restore.ownership')}>
-            {t('product.backup.restore.ownershipBody')}
-          </Term>
-          <Term title={t('product.backup.restore.safety')}>
-            {t('product.backup.restore.safetyBody')}
-          </Term>
-          <Term title={t('product.backup.restore.recovery')}>
-            {t('product.backup.restore.recoveryBody')}
-          </Term>
-          <p className="text-sm text-muted-foreground">{t('product.backup.restore.redactions')}</p>
-        </Section>
-      </div>
+      <Section
+        title={t('product.backup.export.title')}
+        description={t('product.backup.export.description')}
+      >
+        <Columns
+          items={(['contains', 'sensitive', 'notIncluded'] as const).map((k) => ({
+            title: t(`product.backup.export.${k}`),
+            body: t(`product.backup.export.${k}Body`),
+          }))}
+        />
+      </Section>
+      <Section
+        title={t('product.backup.restore.title')}
+        description={t('product.backup.restore.description')}
+      >
+        <Columns
+          items={(['ownership', 'safety', 'recovery'] as const).map((k) => ({
+            title: t(`product.backup.restore.${k}`),
+            body: t(`product.backup.restore.${k}Body`),
+          }))}
+        />
+        <p className="text-sm text-muted-foreground">{t('product.backup.restore.redactions')}</p>
+      </Section>
       <Section
         title={t('product.backup.commands.title')}
         description={t('product.backup.commands.description')}

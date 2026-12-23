@@ -9,7 +9,6 @@ import {
   SelectTrigger,
   SelectValue,
   SearchInput,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -24,7 +23,7 @@ import * as React from 'react';
 import { Link } from 'react-router';
 import { useLocale } from '../../../state/appearance';
 import { buildPath } from '../../routes';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import { PageHeader, QueryBoundary, useDemo, useProtoQuery, FramedTable } from '../../shell';
 import { mergeRows, type PrincipalsAnswer, type WorkspaceRow, type WorkspacesAnswer } from './rows';
 import { isSimulatedId, useSimWorkspaces } from './sim';
 import { WorkspaceDialog } from './WorkspaceDialog';
@@ -111,7 +110,7 @@ export function WorkspaceList() {
                 })}
               >
                 <SearchInput
-                  className="w-full sm:w-64"
+                  className="w-full sm:w-auto sm:flex-1"
                   label={t('product.workspaces.filters.search')}
                   clearLabel={t('product.workspaces.filters.clear')}
                   placeholder={t('product.workspaces.filters.searchPlaceholder')}
@@ -143,78 +142,74 @@ export function WorkspaceList() {
                   description={t('product.workspaces.noMatchBody')}
                 />
               ) : (
-                <div className="overflow-x-auto rounded-lg border">
-                  <Table>
-                    <TableCaption className="sr-only">
-                      {t('product.workspaces.caption')}
-                    </TableCaption>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead scope="col">{t('product.workspaces.col.name')}</TableHead>
-                        <TableHead scope="col">{t('product.workspaces.col.id')}</TableHead>
-                        <TableHead scope="col">{t('product.workspaces.col.created')}</TableHead>
-                        <TableHead scope="col">{t('product.workspaces.col.createdBy')}</TableHead>
-                        <TableHead scope="col">{t('product.workspaces.col.actions')}</TableHead>
+                <FramedTable>
+                  <TableCaption className="sr-only">{t('product.workspaces.caption')}</TableCaption>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead scope="col">{t('product.workspaces.col.name')}</TableHead>
+                      <TableHead scope="col">{t('product.workspaces.col.id')}</TableHead>
+                      <TableHead scope="col">{t('product.workspaces.col.created')}</TableHead>
+                      <TableHead scope="col">{t('product.workspaces.col.createdBy')}</TableHead>
+                      <TableHead scope="col">{t('product.workspaces.col.actions')}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {visible.map((r) => (
+                      <TableRow key={r.id}>
+                        <TableCell>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link
+                              className="font-medium underline-offset-4 hover:underline"
+                              to={buildPath('/app/workspaces/:workspaceId', {
+                                workspaceId: r.id,
+                              })}
+                            >
+                              {r.name}
+                            </Link>
+                            {r.id === workspaceId ? (
+                              <Badge>{t('product.workspaces.active')}</Badge>
+                            ) : null}
+                            {r.simulated ? (
+                              <Badge variant="outline">
+                                {t('product.workspaces.simulatedBadge')}
+                              </Badge>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs">{r.id}</TableCell>
+                        <TableCell>
+                          {formatDate(locale, r.createdAt, {
+                            dateStyle: 'medium',
+                            timeZone: 'UTC',
+                          })}
+                        </TableCell>
+                        <TableCell>{creator(r.createdBy)}</TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={r.id === workspaceId || isSimulatedId(r.id)}
+                              onClick={() => activate(r)}
+                            >
+                              {t('product.workspaces.select', {
+                                name: r.name,
+                              })}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setDlg({ mode: 'edit', row: r, open: true })}
+                            >
+                              <PencilIcon aria-hidden="true" />
+                              {t('product.workspaces.edit', { name: r.name })}
+                            </Button>
+                          </div>
+                        </TableCell>
                       </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {visible.map((r) => (
-                        <TableRow key={r.id}>
-                          <TableCell>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Link
-                                className="font-medium underline-offset-4 hover:underline"
-                                to={buildPath('/app/workspaces/:workspaceId', {
-                                  workspaceId: r.id,
-                                })}
-                              >
-                                {r.name}
-                              </Link>
-                              {r.id === workspaceId ? (
-                                <Badge>{t('product.workspaces.active')}</Badge>
-                              ) : null}
-                              {r.simulated ? (
-                                <Badge variant="outline">
-                                  {t('product.workspaces.simulatedBadge')}
-                                </Badge>
-                              ) : null}
-                            </div>
-                          </TableCell>
-                          <TableCell className="font-mono text-xs">{r.id}</TableCell>
-                          <TableCell>
-                            {formatDate(locale, r.createdAt, {
-                              dateStyle: 'medium',
-                              timeZone: 'UTC',
-                            })}
-                          </TableCell>
-                          <TableCell>{creator(r.createdBy)}</TableCell>
-                          <TableCell>
-                            <div className="flex flex-wrap gap-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={r.id === workspaceId || isSimulatedId(r.id)}
-                                onClick={() => activate(r)}
-                              >
-                                {t('product.workspaces.select', {
-                                  name: r.name,
-                                })}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => setDlg({ mode: 'edit', row: r, open: true })}
-                              >
-                                <PencilIcon aria-hidden="true" />
-                                {t('product.workspaces.edit', { name: r.name })}
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                    ))}
+                  </TableBody>
+                </FramedTable>
               )}
             </>
           )}

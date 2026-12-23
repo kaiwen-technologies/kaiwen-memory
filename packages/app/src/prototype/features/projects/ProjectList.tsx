@@ -10,7 +10,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -22,7 +21,7 @@ import {
 import * as React from 'react';
 import { Link } from 'react-router';
 import { useLocale } from '../../../state/appearance';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import { PageHeader, QueryBoundary, useDemo, useProtoQuery, FramedTable } from '../../shell';
 import {
   PAGE_LIMIT,
   projectLink,
@@ -102,7 +101,7 @@ export function ProjectList() {
                 </SelectContent>
               </Select>
               <SearchInput
-                className="w-full sm:w-64"
+                className="w-full sm:w-auto sm:flex-1"
                 label={t('product.projects.filters.search')}
                 clearLabel={t('product.projects.filters.clear')}
                 placeholder={t('product.projects.filters.searchPlaceholder')}
@@ -126,72 +125,70 @@ export function ProjectList() {
                   />
                 );
               return (
-                <div className="overflow-x-auto rounded-lg border">
-                  <Table>
-                    <TableCaption className="sr-only">
-                      {t('product.projects.caption', { name: wsName })}
-                    </TableCaption>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead scope="col">{t('product.projects.col.name')}</TableHead>
-                        <TableHead scope="col">{t('product.projects.col.workspace')}</TableHead>
-                        <TableHead scope="col">{t('product.projects.col.memories')}</TableHead>
-                        <TableHead scope="col">{t('product.projects.col.created')}</TableHead>
-                        <TableHead scope="col">{t('product.projects.col.actions')}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {visible.map((p) => (
-                        <TableRow key={p.id}>
-                          <TableCell>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Link
-                                className="font-medium underline-offset-4 hover:underline"
-                                to={projectLink(p.id, wsId)}
-                              >
-                                {p.name}
-                              </Link>
-                              {activeProject === p.id ? (
-                                <Badge>{t('product.projects.activeProject')}</Badge>
-                              ) : null}
-                            </div>
-                          </TableCell>
-                          <TableCell>{wsName}</TableCell>
-                          <TableCell>
-                            {memories.isSuccess
-                              ? formatNumber(locale, counts.get(p.id) ?? 0)
-                              : t('product.projects.countUnknown')}
-                          </TableCell>
-                          <TableCell>
-                            {formatDate(locale, p.created_at, {
-                              dateStyle: 'medium',
-                              timeZone: 'UTC',
-                            })}
-                          </TableCell>
-                          <TableCell>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={wsId !== activeId || activeProject === p.id}
-                              onClick={() => {
-                                setProjectId(p.id);
-                                toast.add({
-                                  title: t('product.projects.toast.active', {
-                                    name: p.name,
-                                  }),
-                                });
-                              }}
+                <FramedTable>
+                  <TableCaption className="sr-only">
+                    {t('product.projects.caption', { name: wsName })}
+                  </TableCaption>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead scope="col">{t('product.projects.col.name')}</TableHead>
+                      <TableHead scope="col">{t('product.projects.col.workspace')}</TableHead>
+                      <TableHead scope="col">{t('product.projects.col.memories')}</TableHead>
+                      <TableHead scope="col">{t('product.projects.col.created')}</TableHead>
+                      <TableHead scope="col">{t('product.projects.col.actions')}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {visible.map((p) => (
+                      <TableRow key={p.id}>
+                        <TableCell>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link
+                              className="font-medium underline-offset-4 hover:underline"
+                              to={projectLink(p.id, wsId)}
                             >
-                              {t('product.projects.setActive', {
-                                name: p.name,
-                              })}
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                              {p.name}
+                            </Link>
+                            {activeProject === p.id ? (
+                              <Badge>{t('product.projects.activeProject')}</Badge>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                        <TableCell>{wsName}</TableCell>
+                        <TableCell>
+                          {memories.isSuccess
+                            ? formatNumber(locale, counts.get(p.id) ?? 0)
+                            : t('product.projects.countUnknown')}
+                        </TableCell>
+                        <TableCell>
+                          {formatDate(locale, p.created_at, {
+                            dateStyle: 'medium',
+                            timeZone: 'UTC',
+                          })}
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={wsId !== activeId || activeProject === p.id}
+                            onClick={() => {
+                              setProjectId(p.id);
+                              toast.add({
+                                title: t('product.projects.toast.active', {
+                                  name: p.name,
+                                }),
+                              });
+                            }}
+                          >
+                            {t('product.projects.setActive', {
+                              name: p.name,
+                            })}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </FramedTable>
               );
             }}
           </QueryBoundary>

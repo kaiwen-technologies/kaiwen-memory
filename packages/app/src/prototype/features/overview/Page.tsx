@@ -99,22 +99,22 @@ export default function Page() {
         </Alert>
 
         <Section plain id="ov-context" title={t('product.overview.context.title')}>
-          <dl className="grid gap-3 sm:grid-cols-3">
-            <div className="flex flex-col gap-0.5">
-              <dt className="text-muted-foreground">{t('product.shell.context.workspace')}</dt>
-              <dd className="font-medium">
-                <Link
-                  className="underline-offset-4 hover:underline"
-                  to={`/app/workspaces/${encodeURIComponent(workspaceId)}`}
-                >
-                  {wsName}
-                </Link>
-              </dd>
-            </div>
-            <div className="flex flex-col gap-0.5">
-              <dt className="text-muted-foreground">{t('product.shell.context.project')}</dt>
-              <dd className="font-medium">
-                {projectId ? (
+          <Stats
+            items={[
+              {
+                label: t('product.shell.context.workspace'),
+                value: (
+                  <Link
+                    className="underline-offset-4 hover:underline"
+                    to={`/app/workspaces/${encodeURIComponent(workspaceId)}`}
+                  >
+                    {wsName}
+                  </Link>
+                ),
+              },
+              {
+                label: t('product.shell.context.project'),
+                value: projectId ? (
                   <Link
                     className="underline-offset-4 hover:underline"
                     to={`/app/projects/${encodeURIComponent(projectId)}?workspace=${encodeURIComponent(workspaceId)}`}
@@ -123,16 +123,16 @@ export default function Page() {
                   </Link>
                 ) : (
                   projectName
-                )}
-              </dd>
-            </div>
-            <div className="flex flex-col gap-0.5">
-              <dt className="text-muted-foreground">{t('product.overview.context.projects')}</dt>
-              <dd className="font-medium">
-                {projects.data ? n(projects.data.items.length) : t('product.overview.unknown')}
-              </dd>
-            </div>
-          </dl>
+                ),
+              },
+              {
+                label: t('product.overview.context.projects'),
+                value: projects.data
+                  ? n(projects.data.items.length)
+                  : t('product.overview.unknown'),
+              },
+            ]}
+          />
         </Section>
 
         <QueryBoundary

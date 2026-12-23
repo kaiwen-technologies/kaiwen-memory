@@ -18,7 +18,6 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -33,7 +32,7 @@ import { Link } from 'react-router';
 import { useLocale } from '../../../state/appearance';
 import type { ProtoAgent } from '../../data';
 import { buildPath } from '../../routes';
-import { PageHeader, QueryBoundary, useDemo, useProtoQuery } from '../../shell';
+import { PageHeader, QueryBoundary, useDemo, useProtoQuery, FramedTable } from '../../shell';
 import {
   mergeRows,
   type PrincipalsAnswer,
@@ -110,11 +109,8 @@ function Counts({ workspaceId, locale }: { workspaceId: string; locale: Locale }
                   ))}
                 </dl>
                 <div className="grid items-start gap-4 md:grid-cols-2">
-                  <section
-                    aria-labelledby="ws-by-kind"
-                    className="overflow-x-auto rounded-lg border"
-                  >
-                    <Table>
+                  <section aria-labelledby="ws-by-kind">
+                    <FramedTable>
                       <TableCaption id="ws-by-kind" className="sr-only">
                         {t('product.workspaces.detail.byKind')}
                       </TableCaption>
@@ -136,13 +132,10 @@ function Counts({ workspaceId, locale }: { workspaceId: string; locale: Locale }
                           </TableRow>
                         ))}
                       </TableBody>
-                    </Table>
+                    </FramedTable>
                   </section>
-                  <section
-                    aria-labelledby="ws-by-project"
-                    className="overflow-x-auto rounded-lg border"
-                  >
-                    <Table>
+                  <section aria-labelledby="ws-by-project">
+                    <FramedTable>
                       <TableCaption id="ws-by-project" className="sr-only">
                         {t('product.workspaces.detail.byProject')}
                       </TableCaption>
@@ -175,7 +168,7 @@ function Counts({ workspaceId, locale }: { workspaceId: string; locale: Locale }
                           </TableRow>
                         ))}
                       </TableBody>
-                    </Table>
+                    </FramedTable>
                   </section>
                 </div>
                 <Link className="text-sm underline underline-offset-4" to="/app/memories">

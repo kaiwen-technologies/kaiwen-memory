@@ -16,7 +16,6 @@ import {
   CardHeader,
   CardTitle,
   StatusIndicator,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -36,6 +35,7 @@ import {
   Stats,
   useDemo,
   useProtoQuery,
+  FramedTable,
 } from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
@@ -133,13 +133,13 @@ function Related({
     .filter((x) => byId.has(x.other));
   return (
     <section aria-labelledby="imp-related-title" className="flex flex-col gap-2">
-      <h2 id="imp-related-title" className="text-lg font-semibold">
+      <h2 id="imp-related-title" className="text-base font-semibold">
         {t('product.impact.related.title')}
       </h2>
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('product.impact.related.empty')}</p>
       ) : (
-        <Table>
+        <FramedTable>
           <TableCaption className="sr-only">{t('product.impact.related.caption')}</TableCaption>
           <TableHeader>
             <TableRow>
@@ -161,7 +161,7 @@ function Related({
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </FramedTable>
       )}
     </section>
   );
@@ -177,13 +177,13 @@ function Dependents({ report, byId }: { report: ImpactReport; byId: Map<string, 
     v ? t('product.impact.dependents.yes') : t('product.impact.dependents.no');
   return (
     <section aria-labelledby="imp-dep-title" className="flex flex-col gap-2">
-      <h2 id="imp-dep-title" className="text-lg font-semibold">
+      <h2 id="imp-dep-title" className="text-base font-semibold">
         {t('product.impact.dependents.title')}
       </h2>
       {nodes.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('product.impact.dependents.empty')}</p>
       ) : (
-        <Table>
+        <FramedTable>
           <TableCaption className="sr-only">{t('product.impact.dependents.caption')}</TableCaption>
           <TableHeader>
             <TableRow>
@@ -209,7 +209,7 @@ function Dependents({ report, byId }: { report: ImpactReport; byId: Map<string, 
                           depth: n.depth,
                         })}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="min-w-40 whitespace-normal">
                     {n.path.map((id) => nameOf(t, byId, id) ?? '…').join(' → ')}
                   </TableCell>
                   <TableCell>
@@ -224,7 +224,7 @@ function Dependents({ report, byId }: { report: ImpactReport; byId: Map<string, 
               );
             })}
           </TableBody>
-        </Table>
+        </FramedTable>
       )}
     </section>
   );
@@ -237,14 +237,14 @@ function EvidenceSection({ evidence }: { evidence: EvidenceRecord[] }) {
   const current = evidence.find((e) => e.id === picked);
   return (
     <section aria-labelledby="imp-ev-title" className="flex flex-col gap-2">
-      <h2 id="imp-ev-title" className="text-lg font-semibold">
+      <h2 id="imp-ev-title" className="text-base font-semibold">
         {t('product.impact.evidence.title')}
       </h2>
       {evidence.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('product.impact.evidence.empty')}</p>
       ) : (
         <div className="flex min-w-0 flex-col gap-4">
-          <Table>
+          <FramedTable>
             <TableCaption className="sr-only">{t('product.impact.evidence.caption')}</TableCaption>
             <TableHeader>
               <TableRow>
@@ -290,7 +290,7 @@ function EvidenceSection({ evidence }: { evidence: EvidenceRecord[] }) {
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </FramedTable>
           {current ? (
             <Card>
               <CardHeader>
@@ -392,7 +392,7 @@ function Analysis({
             </p>
             <Incomplete report={report} byId={byId} />
             <section aria-labelledby="imp-sum-title" className="flex flex-col gap-2">
-              <h2 id="imp-sum-title" className="text-lg font-semibold">
+              <h2 id="imp-sum-title" className="text-base font-semibold">
                 {t('product.impact.summary.title')}
               </h2>
               <Stats
@@ -451,12 +451,14 @@ function ImpactBody({ memories, relations }: { memories: Memory[]; relations: Re
     <div className="flex flex-col gap-6">
       <FilterBar>
         <SelectField
+          fill
           label={t('product.impact.picker.label')}
           items={candidates.map((m) => ({ value: m.id, label: m.title }))}
           value={selected}
           onChange={(memory) => setParams({ memory }, { replace: true })}
         />
         <SelectField
+          fill
           label={t('product.impact.picker.proposal')}
           items={[
             {

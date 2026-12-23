@@ -158,10 +158,10 @@ export default function Page() {
             placeholder={t('product.memories.search.placeholder')}
             value={text}
             onValueChange={setText}
-            className="max-w-xl lg:w-80 lg:shrink-0"
+            className="lg:min-w-64 lg:flex-1"
           />
           <FilterBar
-            className="min-w-0 lg:flex-1"
+            className="min-w-0"
             label={t('product.memories.filters.label')}
             activeCount={count}
             resetLabel={t('product.memories.filters.reset')}
@@ -206,8 +206,9 @@ export default function Page() {
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
           <div className="min-w-0">{list}</div>
           <section
+            key={memoryId}
             aria-labelledby="memory-detail-heading"
-            className="min-w-0 rounded-lg border bg-card p-4 text-card-foreground"
+            className="min-w-0 rounded-lg border bg-card p-4 text-card-foreground lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto"
           >
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 id="memory-detail-heading" className="text-sm font-semibold">
@@ -217,7 +218,7 @@ export default function Page() {
                 {t('product.memories.detail.close')}
               </Link>
             </div>
-            <MemoryDetail key={memoryId} memoryId={memoryId} search={location.search} />
+            <MemoryDetail memoryId={memoryId} search={location.search} />
           </section>
         </div>
       ) : (
@@ -385,34 +386,36 @@ function MemoryList({
       empty={<EmptyList filtered={activeCount(filters) > 0 || projectId !== null} />}
     >
       {(data) => (
-        <DataTable
-          columns={columns}
-          data={data.items}
-          getRowId={(m) => m.id}
-          labels={{
-            caption: t('product.memories.table.caption'),
-            previous: t('product.memories.table.previous'),
-            next: t('product.memories.table.next'),
-            pageSummary: t('product.memories.table.page', {
-              page: formatNumber(locale, cursors.length),
-              count: formatNumber(locale, data.items.length),
-            }),
-            loading: t('product.shell.states.loading'),
-            empty: t('product.shell.common.noResults'),
-            paginationLabel: t('product.memories.table.pagination'),
-          }}
-          loading={query.isFetching}
-          pagination={{
-            pageIndex: cursors.length - 1,
-            pageSize: PAGE_SIZE,
-            hasNextPage: data.next_cursor !== null,
-            onPageChange: (index) => {
-              if (index > cursors.length - 1 && data.next_cursor)
-                setCursors([...cursors, data.next_cursor]);
-              else setCursors(cursors.slice(0, index + 1));
-            },
-          }}
-        />
+        <div className="[&_th]:bg-muted/60">
+          <DataTable
+            columns={columns}
+            data={data.items}
+            getRowId={(m) => m.id}
+            labels={{
+              caption: t('product.memories.table.caption'),
+              previous: t('product.memories.table.previous'),
+              next: t('product.memories.table.next'),
+              pageSummary: t('product.memories.table.page', {
+                page: formatNumber(locale, cursors.length),
+                count: formatNumber(locale, data.items.length),
+              }),
+              loading: t('product.shell.states.loading'),
+              empty: t('product.shell.common.noResults'),
+              paginationLabel: t('product.memories.table.pagination'),
+            }}
+            loading={query.isFetching}
+            pagination={{
+              pageIndex: cursors.length - 1,
+              pageSize: PAGE_SIZE,
+              hasNextPage: data.next_cursor !== null,
+              onPageChange: (index) => {
+                if (index > cursors.length - 1 && data.next_cursor)
+                  setCursors([...cursors, data.next_cursor]);
+                else setCursors(cursors.slice(0, index + 1));
+              },
+            }}
+          />
+        </div>
       )}
     </QueryBoundary>
   );

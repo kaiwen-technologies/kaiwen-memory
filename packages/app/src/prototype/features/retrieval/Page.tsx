@@ -15,7 +15,6 @@ import {
   Input,
   Progress,
   StatusIndicator,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -23,10 +22,20 @@ import {
   TableHeader,
   TableRow,
   type Status,
+  cn,
 } from '@kaiwen-technologies/ui';
 import * as React from 'react';
 import { isRedactedMemory, type ProtoIndexSpace } from '../../data';
-import { PageHeader, QueryBoundary, Stats, useDemo, useProtoQuery } from '../../shell';
+import {
+  PageHeader,
+  QueryBoundary,
+  Stats,
+  useDemo,
+  useProtoQuery,
+  FramedTable,
+  PANEL,
+  Steps,
+} from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
 const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
@@ -50,11 +59,11 @@ const TONE: Record<string, Status> = {
 function Capabilities() {
   const { t } = useTranslation();
   return (
-    <section aria-labelledby="ret-cap-title" className="flex flex-col gap-2">
-      <h2 id="ret-cap-title" className="text-lg font-semibold">
+    <section aria-labelledby="ret-cap-title" className="flex flex-col gap-3 pt-2">
+      <h2 id="ret-cap-title" className="text-base font-semibold">
         {t('product.retrieval.capabilities.title')}
       </h2>
-      <Table>
+      <FramedTable>
         <TableCaption className="sr-only">
           {t('product.retrieval.capabilities.caption')}
         </TableCaption>
@@ -69,7 +78,7 @@ function Capabilities() {
         <TableBody>
           {CAPABILITIES.map((c) => (
             <TableRow key={c.id}>
-              <TableCell className="font-medium">
+              <TableCell className="min-w-36 font-medium whitespace-normal">
                 {tk(t, `product.retrieval.capabilities.${c.id}.name`)}
               </TableCell>
               <TableCell>
@@ -78,16 +87,16 @@ function Capabilities() {
                   label={tk(t, `product.retrieval.capabilities.statuses.${c.status}`)}
                 />
               </TableCell>
-              <TableCell className="whitespace-normal">
+              <TableCell className="min-w-64 whitespace-normal">
                 {tk(t, `product.retrieval.capabilities.${c.id}.summary`)}
               </TableCell>
-              <TableCell className="whitespace-normal">
+              <TableCell className="min-w-48 whitespace-normal">
                 {tk(t, `product.retrieval.capabilities.${c.id}.demo`)}
               </TableCell>
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+      </FramedTable>
     </section>
   );
 }
@@ -109,8 +118,8 @@ function Spaces() {
     path: { workspace_id: useDemo().workspaceId },
   });
   return (
-    <section aria-labelledby="ret-spaces-title" className="flex flex-col gap-2">
-      <h2 id="ret-spaces-title" className="text-lg font-semibold">
+    <section aria-labelledby="ret-spaces-title" className="flex flex-col gap-3 pt-2">
+      <h2 id="ret-spaces-title" className="text-base font-semibold">
         {t('product.retrieval.spaces.title')}
       </h2>
       <p className="text-sm text-muted-foreground">{t('product.retrieval.spaces.description')}</p>
@@ -122,7 +131,7 @@ function Spaces() {
         }
       >
         {(d) => (
-          <Table>
+          <FramedTable>
             <TableCaption className="sr-only">{t('product.retrieval.spaces.caption')}</TableCaption>
             <TableHeader>
               <TableRow>
@@ -154,7 +163,7 @@ function Spaces() {
                 );
               })}
             </TableBody>
-          </Table>
+          </FramedTable>
         )}
       </QueryBoundary>
       {status.data ? (
@@ -190,7 +199,7 @@ function Results({ query }: { query: string }) {
       {(d) => (
         <div className="flex flex-col gap-2">
           <h3 className="font-medium">{t('product.retrieval.sample.results')}</h3>
-          <Table>
+          <FramedTable>
             <TableCaption className="sr-only">{t('product.retrieval.sample.caption')}</TableCaption>
             <TableHeader>
               <TableRow>
@@ -212,7 +221,7 @@ function Results({ query }: { query: string }) {
                   </TableRow>
                 ))}
             </TableBody>
-          </Table>
+          </FramedTable>
           <p className="text-xs text-muted-foreground">{t('product.retrieval.sample.note')}</p>
         </div>
       )}
@@ -226,8 +235,8 @@ function Sample() {
   const [submitted, setSubmitted] = React.useState<string | null>(null);
   const [error, setError] = React.useState(false);
   return (
-    <section aria-labelledby="ret-sample-title" className="flex flex-col gap-3">
-      <h2 id="ret-sample-title" className="text-lg font-semibold">
+    <section aria-labelledby="ret-sample-title" className={cn(PANEL, 'flex flex-col gap-4')}>
+      <h2 id="ret-sample-title" className="text-base font-semibold">
         {t('product.retrieval.sample.title')}
       </h2>
       <p className="text-sm text-muted-foreground">{t('product.retrieval.sample.description')}</p>
@@ -242,7 +251,7 @@ function Sample() {
       >
         <FormField
           label={t('product.retrieval.sample.query')}
-          className="min-w-0 basis-64 sm:max-w-md sm:flex-1"
+          className="min-w-0 sm:flex-1 sm:basis-64"
           error={error ? t('product.retrieval.sample.required') : undefined}
         >
           {(c) => (
@@ -257,17 +266,15 @@ function Sample() {
         <Button type="submit">{t('product.retrieval.sample.run')}</Button>
       </form>
       {submitted ? (
-        <div className="grid items-start gap-6 lg:grid-cols-[auto_minmax(0,1fr)]">
-          <div>
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-2">
             <h3 className="font-medium">{t('product.retrieval.sample.steps')}</h3>
-            <ol className="list-decimal pl-5 text-sm">
-              <li>{t('product.retrieval.sample.step1')}</li>
-              <li>{t('product.retrieval.sample.step2')}</li>
-              <li>{t('product.retrieval.sample.step3')}</li>
-              <li>{t('product.retrieval.sample.step4')}</li>
-              <li>{t('product.retrieval.sample.step5')}</li>
-              <li>{t('product.retrieval.sample.step6')}</li>
-            </ol>
+            <Steps
+              className="sm:grid-cols-2 xl:grid-cols-3"
+              items={([1, 2, 3, 4, 5, 6] as const).map((n) =>
+                t(`product.retrieval.sample.step${n}`),
+              )}
+            />
           </div>
           <Results key={submitted} query={submitted} />
         </div>

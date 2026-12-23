@@ -11,7 +11,6 @@ import {
   DisconnectedState,
   Progress,
   StatusIndicator,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -19,6 +18,7 @@ import {
   TableHeader,
   TableRow,
   type Status,
+  cn,
 } from '@kaiwen-technologies/ui';
 import { InfoIcon } from 'lucide-react';
 import * as React from 'react';
@@ -32,6 +32,7 @@ import {
   Stats,
   useDemo,
   useProtoQuery,
+  FramedTable,
 } from '../../shell';
 
 /** Versions written in this repository (static text; see sdks/*, contracts/api-catalogue.json). */
@@ -87,77 +88,82 @@ interface OperationRow {
   tool?: string | null;
 }
 
-function DaemonSection({ health, locale }: { health: Health; locale: Locale }) {
+function DaemonSection({ health }: { health: Health }) {
+  const { t } = useTranslation();
+  return (
+    <Section
+      title={t('product.diagnostics.daemon.title')}
+      description={t('product.diagnostics.daemon.description')}
+    >
+      <Facts
+        rows
+        items={[
+          {
+            term: t('product.diagnostics.daemon.status'),
+            value: (
+              <StatusIndicator
+                status={health.status === 'ok' ? 'success' : 'danger'}
+                label={
+                  health.status === 'ok'
+                    ? t('product.diagnostics.daemon.ok')
+                    : t('product.diagnostics.daemon.notOk')
+                }
+              />
+            ),
+          },
+          { term: t('product.diagnostics.daemon.apiVersion'), value: health.api_version },
+          { term: t('product.diagnostics.daemon.build'), value: health.version },
+          { term: t('product.diagnostics.daemon.schema'), value: String(health.schema_version) },
+        ]}
+      />
+    </Section>
+  );
+}
+
+function SchemaSection({ locale }: { locale: Locale }) {
   const { t } = useTranslation();
   const status = useProtoQuery<StorageStatus>({ operationId: 'status' });
   return (
-    <>
-      <Section
-        title={t('product.diagnostics.daemon.title')}
-        description={t('product.diagnostics.daemon.description')}
-      >
-        <Facts
-          items={[
-            {
-              term: t('product.diagnostics.daemon.status'),
-              value: (
-                <StatusIndicator
-                  status={health.status === 'ok' ? 'success' : 'danger'}
-                  label={
-                    health.status === 'ok'
-                      ? t('product.diagnostics.daemon.ok')
-                      : t('product.diagnostics.daemon.notOk')
-                  }
-                />
-              ),
-            },
-            { term: t('product.diagnostics.daemon.apiVersion'), value: health.api_version },
-            { term: t('product.diagnostics.daemon.build'), value: health.version },
-            { term: t('product.diagnostics.daemon.schema'), value: String(health.schema_version) },
-          ]}
-        />
-      </Section>
-      <Section
-        title={t('product.diagnostics.schema.title')}
-        description={t('product.diagnostics.schema.description')}
-      >
-        <QueryBoundary query={status}>
-          {(s) => (
-            <Facts
-              items={[
-                { term: t('product.diagnostics.schema.version'), value: String(s.schema_version) },
-                { term: t('product.diagnostics.schema.journal'), value: s.journal_mode },
-                { term: t('product.diagnostics.schema.synchronous'), value: s.synchronous },
-                {
-                  term: t('product.diagnostics.schema.foreignKeys'),
-                  value: s.foreign_keys
-                    ? t('product.diagnostics.schema.on')
-                    : t('product.diagnostics.schema.off'),
-                },
-                { term: t('product.diagnostics.schema.integrity'), value: s.integrity },
-                { term: t('product.diagnostics.schema.normalization'), value: s.normalization },
-                {
-                  term: t('product.diagnostics.schema.database'),
-                  value: formatNumber(locale, s.database_bytes / 1000, {
-                    style: 'unit',
-                    unit: 'kilobyte',
-                    maximumFractionDigits: 0,
-                  }),
-                },
-                {
-                  term: t('product.diagnostics.schema.wal'),
-                  value: formatNumber(locale, s.wal_bytes / 1000, {
-                    style: 'unit',
-                    unit: 'kilobyte',
-                    maximumFractionDigits: 0,
-                  }),
-                },
-              ]}
-            />
-          )}
-        </QueryBoundary>
-      </Section>
-    </>
+    <Section
+      title={t('product.diagnostics.schema.title')}
+      description={t('product.diagnostics.schema.description')}
+    >
+      <QueryBoundary query={status}>
+        {(s) => (
+          <Facts
+            items={[
+              { term: t('product.diagnostics.schema.version'), value: String(s.schema_version) },
+              { term: t('product.diagnostics.schema.journal'), value: s.journal_mode },
+              { term: t('product.diagnostics.schema.synchronous'), value: s.synchronous },
+              {
+                term: t('product.diagnostics.schema.foreignKeys'),
+                value: s.foreign_keys
+                  ? t('product.diagnostics.schema.on')
+                  : t('product.diagnostics.schema.off'),
+              },
+              { term: t('product.diagnostics.schema.integrity'), value: s.integrity },
+              { term: t('product.diagnostics.schema.normalization'), value: s.normalization },
+              {
+                term: t('product.diagnostics.schema.database'),
+                value: formatNumber(locale, s.database_bytes / 1000, {
+                  style: 'unit',
+                  unit: 'kilobyte',
+                  maximumFractionDigits: 0,
+                }),
+              },
+              {
+                term: t('product.diagnostics.schema.wal'),
+                value: formatNumber(locale, s.wal_bytes / 1000, {
+                  style: 'unit',
+                  unit: 'kilobyte',
+                  maximumFractionDigits: 0,
+                }),
+              },
+            ]}
+          />
+        )}
+      </QueryBoundary>
+    </Section>
   );
 }
 
@@ -209,6 +215,7 @@ function SdkSection() {
       description={t('product.diagnostics.sdk.description')}
     >
       <Facts
+        rows
         items={[
           {
             term: t('product.diagnostics.sdk.typescript'),
@@ -238,6 +245,7 @@ function IndexingSection({ locale }: { locale: Locale }) {
       : t('product.diagnostics.indexing.stateValue.unknown');
   return (
     <Section
+      plain
       title={t('product.diagnostics.indexing.title')}
       description={t('product.diagnostics.indexing.description')}
     >
@@ -268,53 +276,51 @@ function IndexingSection({ locale }: { locale: Locale }) {
         empty={<p className="text-sm">{t('product.diagnostics.indexing.empty')}</p>}
       >
         {(d) => (
-          <div className="overflow-x-auto rounded-lg border">
-            <Table>
-              <TableCaption className="sr-only">
-                {t('product.diagnostics.indexing.table')}
-              </TableCaption>
-              <TableHeader>
-                <TableRow>
-                  {(['space', 'model', 'dimension', 'spaceState', 'progress'] as const).map((c) => (
-                    <TableHead key={c} scope="col">
-                      {t(`product.diagnostics.indexing.${c}`)}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {d.items.map((s) => {
-                  const pct = s.expected > 0 ? Math.round((s.indexed / s.expected) * 100) : 0;
-                  return (
-                    <TableRow key={s.id}>
-                      <TableCell className="font-medium">{s.id}</TableCell>
-                      <TableCell>{s.model}</TableCell>
-                      <TableCell>{formatNumber(locale, s.dimension)}</TableCell>
-                      <TableCell>
-                        <StatusIndicator
-                          status={s.state === 'active' ? 'success' : 'info'}
-                          label={t(`product.diagnostics.indexing.${s.state}`)}
-                        />
-                      </TableCell>
-                      <TableCell className="min-w-40">
-                        <Progress
-                          value={pct}
-                          aria-label={t('product.diagnostics.indexing.progressLabel', {
-                            name: s.id,
-                            indexed: formatNumber(locale, s.indexed),
-                            expected: formatNumber(locale, s.expected),
-                          })}
-                        />
-                        <span className="text-xs text-muted-foreground">
-                          {formatNumber(locale, pct / 100, { style: 'percent' })}
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
+          <FramedTable>
+            <TableCaption className="sr-only">
+              {t('product.diagnostics.indexing.table')}
+            </TableCaption>
+            <TableHeader>
+              <TableRow>
+                {(['space', 'model', 'dimension', 'spaceState', 'progress'] as const).map((c) => (
+                  <TableHead key={c} scope="col">
+                    {t(`product.diagnostics.indexing.${c}`)}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {d.items.map((s) => {
+                const pct = s.expected > 0 ? Math.round((s.indexed / s.expected) * 100) : 0;
+                return (
+                  <TableRow key={s.id}>
+                    <TableCell className="font-medium">{s.id}</TableCell>
+                    <TableCell>{s.model}</TableCell>
+                    <TableCell>{formatNumber(locale, s.dimension)}</TableCell>
+                    <TableCell>
+                      <StatusIndicator
+                        status={s.state === 'active' ? 'success' : 'info'}
+                        label={t(`product.diagnostics.indexing.${s.state}`)}
+                      />
+                    </TableCell>
+                    <TableCell className="min-w-40">
+                      <Progress
+                        value={pct}
+                        aria-label={t('product.diagnostics.indexing.progressLabel', {
+                          name: s.id,
+                          indexed: formatNumber(locale, s.indexed),
+                          expected: formatNumber(locale, s.expected),
+                        })}
+                      />
+                      <span className="text-xs text-muted-foreground">
+                        {formatNumber(locale, pct / 100, { style: 'percent' })}
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </FramedTable>
         )}
       </QueryBoundary>
     </Section>
@@ -344,57 +350,54 @@ function ChecksSection({ locale }: { locale: Locale }) {
   const checks = useProtoQuery<{ items: ProtoCheck[] }>({ operationId: 'proto.list_checks' });
   return (
     <Section
+      plain
       title={t('product.diagnostics.checks.title')}
       description={t('product.diagnostics.checks.description')}
     >
       <QueryBoundary query={checks} isEmpty={(d) => d.items.length === 0}>
         {(d) => (
-          <div className="overflow-x-auto rounded-lg border">
-            <Table>
-              <TableCaption className="sr-only">
-                {t('product.diagnostics.checks.table')}
-              </TableCaption>
-              <TableHeader>
-                <TableRow>
-                  {(['area', 'check', 'status', 'detail'] as const).map((c) => (
-                    <TableHead key={c} scope="col">
-                      {t(`product.diagnostics.checks.${c}`)}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {d.items.map((c) => {
-                  const key = checkKey(c.id);
-                  return (
-                    <TableRow key={c.id}>
-                      <TableCell>{t(`product.diagnostics.checks.areas.${c.area}`)}</TableCell>
-                      <TableCell className="font-medium">
-                        {key
-                          ? t(`product.diagnostics.checks.names.${key}`)
-                          : t('product.diagnostics.checks.unknownCheck')}
-                        <span className="block text-xs font-normal text-muted-foreground">
-                          <code>{c.id}</code>
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <StatusIndicator
-                          status={CHECK_TONE[c.status]}
-                          label={t(`product.shell.enums.check.${c.status}`)}
-                        />
-                      </TableCell>
-                      <TableCell className="whitespace-normal">
-                        {key ? t(`product.diagnostics.checks.descriptions.${key}`) : null}
-                        <span className="block text-xs text-muted-foreground">
-                          <CheckValue check={c} locale={locale} />
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
+          <FramedTable>
+            <TableCaption className="sr-only">{t('product.diagnostics.checks.table')}</TableCaption>
+            <TableHeader>
+              <TableRow>
+                {(['area', 'check', 'status', 'detail'] as const).map((c) => (
+                  <TableHead key={c} scope="col">
+                    {t(`product.diagnostics.checks.${c}`)}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {d.items.map((c) => {
+                const key = checkKey(c.id);
+                return (
+                  <TableRow key={c.id}>
+                    <TableCell>{t(`product.diagnostics.checks.areas.${c.area}`)}</TableCell>
+                    <TableCell className="font-medium">
+                      {key
+                        ? t(`product.diagnostics.checks.names.${key}`)
+                        : t('product.diagnostics.checks.unknownCheck')}
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        <code>{c.id}</code>
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <StatusIndicator
+                        status={CHECK_TONE[c.status]}
+                        label={t(`product.shell.enums.check.${c.status}`)}
+                      />
+                    </TableCell>
+                    <TableCell className="whitespace-normal">
+                      {key ? t(`product.diagnostics.checks.descriptions.${key}`) : null}
+                      <span className="block text-xs text-muted-foreground">
+                        <CheckValue check={c} locale={locale} />
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </FramedTable>
         )}
       </QueryBoundary>
     </Section>
@@ -460,35 +463,33 @@ function ErrorsSection({
                 {t('product.diagnostics.errors.noOperations')}
               </p>
             ) : (
-              <div className="overflow-x-auto rounded-lg border">
-                <Table>
-                  <TableCaption className="sr-only">
-                    {t('product.diagnostics.errors.operationsTable')}
-                  </TableCaption>
-                  <TableHeader>
-                    <TableRow>
-                      {(['operation', 'tool', 'state'] as const).map((c) => (
-                        <TableHead key={c} scope="col">
-                          {t(`product.diagnostics.errors.${c}`)}
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {open.map((o) => (
-                      <TableRow key={o.operation_id}>
-                        <TableCell className="font-medium">{o.operation_id}</TableCell>
-                        <TableCell>{o.tool ?? ''}</TableCell>
-                        <TableCell>
-                          {o.state === 'dispatched' || o.state === 'unknown'
-                            ? t(`product.shell.enums.operationState.${o.state}`)
-                            : (o.state ?? '')}
-                        </TableCell>
-                      </TableRow>
+              <FramedTable>
+                <TableCaption className="sr-only">
+                  {t('product.diagnostics.errors.operationsTable')}
+                </TableCaption>
+                <TableHeader>
+                  <TableRow>
+                    {(['operation', 'tool', 'state'] as const).map((c) => (
+                      <TableHead key={c} scope="col">
+                        {t(`product.diagnostics.errors.${c}`)}
+                      </TableHead>
                     ))}
-                  </TableBody>
-                </Table>
-              </div>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {open.map((o) => (
+                    <TableRow key={o.operation_id}>
+                      <TableCell className="font-medium">{o.operation_id}</TableCell>
+                      <TableCell>{o.tool ?? ''}</TableCell>
+                      <TableCell>
+                        {o.state === 'dispatched' || o.state === 'unknown'
+                          ? t(`product.shell.enums.operationState.${o.state}`)
+                          : (o.state ?? '')}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </FramedTable>
             );
           }}
         </QueryBoundary>
@@ -531,24 +532,22 @@ export default function Page() {
         <InfoIcon aria-hidden="true" />
         <AlertDescription>{t('product.diagnostics.demoNote')}</AlertDescription>
       </Alert>
-      <div className="grid items-start gap-x-8 gap-y-5 xl:grid-cols-2 xl:[&>section:nth-child(-n+2)]:border-t-0 xl:[&>section:nth-child(-n+2)]:pt-0">
-        {down ? (
-          <div className="col-span-full">
-            <DisconnectedState
-              title={t('product.diagnostics.unavailable.title')}
-              description={t('product.diagnostics.unavailable.body')}
-              retryLabel={t('product.shell.states.retry')}
-              onRetry={() => void health.refetch()}
-            />
-          </div>
-        ) : (
-          <QueryBoundary query={health}>
-            {(h) => <DaemonSection health={h} locale={locale} />}
-          </QueryBoundary>
+      {down ? (
+        <DisconnectedState
+          title={t('product.diagnostics.unavailable.title')}
+          description={t('product.diagnostics.unavailable.body')}
+          retryLabel={t('product.shell.states.retry')}
+          onRetry={() => void health.refetch()}
+        />
+      ) : null}
+      <div className={cn('grid gap-4', !down && 'lg:grid-cols-2')}>
+        {down ? null : (
+          <QueryBoundary query={health}>{(h) => <DaemonSection health={h} />}</QueryBoundary>
         )}
-        <CompatibilitySection health={health.data} />
         <SdkSection />
       </div>
+      {health.isSuccess ? <SchemaSection locale={locale} /> : null}
+      <CompatibilitySection health={health.data} />
       {health.isSuccess ? (
         <>
           <IndexingSection locale={locale} />

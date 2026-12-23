@@ -7,7 +7,6 @@ import {
 } from '@kaiwen-technologies/i18n';
 import {
   Button,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -25,18 +24,17 @@ import {
 } from '@kaiwen-technologies/ui';
 import * as React from 'react';
 import type { ProtoAgent } from '../../data';
-import { PageHeader, QueryBoundary, Section, useDemo, useProtoQuery } from '../../shell';
+import {
+  PageHeader,
+  QueryBoundary,
+  Section,
+  useDemo,
+  useProtoQuery,
+  FramedTable,
+  Columns,
+} from '../../shell';
 
 const LABELS = ['local_only', 'trusted_agents', 'shareable'] as const;
-
-function Term({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="grid content-start gap-1 text-sm">
-      <h3 className="font-medium">{title}</h3>
-      <p className="text-muted-foreground">{children}</p>
-    </div>
-  );
-}
 
 function AccessTab() {
   const { t } = useTranslation();
@@ -47,36 +45,39 @@ function AccessTab() {
         description={t('product.privacy.visibility.description')}
       >
         <h3 className="text-sm font-medium">{t('product.privacy.visibility.labels')}</h3>
-        <ul className="grid gap-4 sm:grid-cols-3">
-          {LABELS.map((id) => (
-            <li key={id} className="grid content-start gap-1 text-sm">
-              <span className="font-medium">{t(`product.privacy.visibility.${id}`)}</span>
-              <span className="text-muted-foreground">
-                {t(`product.privacy.visibility.${id}_body`)}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <Columns
+          heading="h4"
+          items={LABELS.map((id) => ({
+            title: t(`product.privacy.visibility.${id}`),
+            body: t(`product.privacy.visibility.${id}_body`),
+          }))}
+        />
         <p className="text-sm text-muted-foreground">{t('product.privacy.visibility.who')}</p>
       </Section>
       <Section
         title={t('product.privacy.sharing.title')}
         description={t('product.privacy.sharing.description')}
       >
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Term title={t('product.privacy.sharing.local')}>
-            {t('product.privacy.sharing.localBody')}
-          </Term>
-          <Term title={t('product.privacy.sharing.providers')}>
-            {t('product.privacy.sharing.providersBody')}
-          </Term>
-          <Term title={t('product.privacy.sharing.unknownTitle')}>
-            {t('product.privacy.sharing.unknownBody')}
-          </Term>
-          <Term title={t('product.privacy.sharing.forbiddenTitle')}>
-            {t('product.privacy.sharing.forbiddenBody')}
-          </Term>
-        </div>
+        <Columns
+          items={[
+            {
+              title: t('product.privacy.sharing.local'),
+              body: t('product.privacy.sharing.localBody'),
+            },
+            {
+              title: t('product.privacy.sharing.providers'),
+              body: t('product.privacy.sharing.providersBody'),
+            },
+            {
+              title: t('product.privacy.sharing.unknownTitle'),
+              body: t('product.privacy.sharing.unknownBody'),
+            },
+            {
+              title: t('product.privacy.sharing.forbiddenTitle'),
+              body: t('product.privacy.sharing.forbiddenBody'),
+            },
+          ]}
+        />
         <p className="text-sm text-muted-foreground">{t('product.privacy.sharing.ledger')}</p>
       </Section>
     </div>
@@ -108,6 +109,7 @@ function PermissionsTab() {
   const wsName = (id: string) => workspaces.data?.items.find((w) => w.id === id)?.name ?? id;
   return (
     <Section
+      plain
       title={t('product.privacy.permissions.title')}
       description={t('product.privacy.permissions.description')}
     >
@@ -115,59 +117,55 @@ function PermissionsTab() {
         {(p) => (
           <QueryBoundary query={agents}>
             {(a) => (
-              <div className="overflow-x-auto rounded-lg border">
-                <Table>
-                  <TableCaption className="sr-only">
-                    {t('product.privacy.permissions.table')}
-                  </TableCaption>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead scope="col">
-                        {t('product.privacy.permissions.principal')}
-                      </TableHead>
-                      <TableHead scope="col">{t('product.privacy.permissions.kind')}</TableHead>
-                      <TableHead scope="col">{t('product.privacy.permissions.summary')}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {p.items.map((pr) => {
-                      const agent = a.items.find((x) => x.principalId === pr.id);
-                      return (
-                        <TableRow key={pr.id}>
-                          <TableCell className="font-medium">{pr.name}</TableCell>
-                          <TableCell>
-                            {pr.kind === 'agent'
-                              ? t('product.shell.enums.authorKind.agent')
-                              : t('product.shell.enums.authorKind.user')}
-                          </TableCell>
-                          <TableCell className="whitespace-normal">
-                            {pr.kind === 'agent' ? (
-                              agent && agent.grants.length > 0 ? (
-                                <ul className="grid gap-1">
-                                  {agent.grants.map((g) => (
-                                    <li key={g.workspaceId}>
-                                      {t('product.privacy.permissions.grant', {
-                                        workspace: wsName(g.workspaceId),
-                                        rights: rightsText(t, g),
-                                      })}
-                                    </li>
-                                  ))}
-                                </ul>
-                              ) : (
-                                t('product.privacy.permissions.noGrants')
-                              )
-                            ) : pr.is_admin ? (
-                              t('product.privacy.permissions.admin')
+              <FramedTable>
+                <TableCaption className="sr-only">
+                  {t('product.privacy.permissions.table')}
+                </TableCaption>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col">{t('product.privacy.permissions.principal')}</TableHead>
+                    <TableHead scope="col">{t('product.privacy.permissions.kind')}</TableHead>
+                    <TableHead scope="col">{t('product.privacy.permissions.summary')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {p.items.map((pr) => {
+                    const agent = a.items.find((x) => x.principalId === pr.id);
+                    return (
+                      <TableRow key={pr.id}>
+                        <TableCell className="font-medium">{pr.name}</TableCell>
+                        <TableCell>
+                          {pr.kind === 'agent'
+                            ? t('product.shell.enums.authorKind.agent')
+                            : t('product.shell.enums.authorKind.user')}
+                        </TableCell>
+                        <TableCell className="whitespace-normal">
+                          {pr.kind === 'agent' ? (
+                            agent && agent.grants.length > 0 ? (
+                              <ul className="grid gap-1">
+                                {agent.grants.map((g) => (
+                                  <li key={g.workspaceId}>
+                                    {t('product.privacy.permissions.grant', {
+                                      workspace: wsName(g.workspaceId),
+                                      rights: rightsText(t, g),
+                                    })}
+                                  </li>
+                                ))}
+                              </ul>
                             ) : (
-                              t('product.privacy.permissions.standard')
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
+                              t('product.privacy.permissions.noGrants')
+                            )
+                          ) : pr.is_admin ? (
+                            t('product.privacy.permissions.admin')
+                          ) : (
+                            t('product.privacy.permissions.standard')
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </FramedTable>
             )}
           </QueryBoundary>
         )}
@@ -198,6 +196,7 @@ function ConsentsTab({ locale }: { locale: Locale }) {
   );
   return (
     <Section
+      plain
       title={t('product.privacy.consents.title')}
       description={t('product.privacy.consents.description')}
     >
@@ -216,51 +215,49 @@ function ConsentsTab({ locale }: { locale: Locale }) {
         }
       >
         {(data) => (
-          <div className="overflow-x-auto rounded-lg border">
-            <Table className="[&_td]:whitespace-normal [&_th]:whitespace-normal">
-              <TableCaption className="sr-only">{t('product.privacy.consents.table')}</TableCaption>
-              <TableHeader>
-                <TableRow>
-                  {(
-                    [
-                      'principal',
-                      'client',
-                      'conversation',
-                      'generation',
-                      'read',
-                      'capture',
-                      'granted',
-                      'grantedBy',
-                      'action',
-                    ] as const
-                  ).map((c) => (
-                    <TableHead key={c} scope="col">
-                      {t(`product.privacy.consents.${c}`)}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.items.map((c) => (
-                  <TableRow key={`${c.principal_id}-${c.conversation}`}>
-                    <TableCell className="font-medium">{name(c.principal_id)}</TableCell>
-                    <TableCell>{c.client}</TableCell>
-                    <TableCell>{c.conversation}</TableCell>
-                    <TableCell>{c.generation}</TableCell>
-                    <TableCell>{allow(c.read)}</TableCell>
-                    <TableCell>{allow(c.capture)}</TableCell>
-                    <TableCell>{formatDateTime(locale, c.granted_at)}</TableCell>
-                    <TableCell>{name(c.granted_by)}</TableCell>
-                    <TableCell>
-                      <Button variant="outline" size="sm" disabled>
-                        {t('product.privacy.consents.revoke')}
-                      </Button>
-                    </TableCell>
-                  </TableRow>
+          <FramedTable className="[&_td]:whitespace-normal [&_th]:whitespace-normal">
+            <TableCaption className="sr-only">{t('product.privacy.consents.table')}</TableCaption>
+            <TableHeader>
+              <TableRow>
+                {(
+                  [
+                    'principal',
+                    'client',
+                    'conversation',
+                    'generation',
+                    'read',
+                    'capture',
+                    'granted',
+                    'grantedBy',
+                    'action',
+                  ] as const
+                ).map((c) => (
+                  <TableHead key={c} scope="col">
+                    {t(`product.privacy.consents.${c}`)}
+                  </TableHead>
                 ))}
-              </TableBody>
-            </Table>
-          </div>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.items.map((c) => (
+                <TableRow key={`${c.principal_id}-${c.conversation}`}>
+                  <TableCell className="font-medium">{name(c.principal_id)}</TableCell>
+                  <TableCell>{c.client}</TableCell>
+                  <TableCell>{c.conversation}</TableCell>
+                  <TableCell>{c.generation}</TableCell>
+                  <TableCell>{allow(c.read)}</TableCell>
+                  <TableCell>{allow(c.capture)}</TableCell>
+                  <TableCell>{formatDateTime(locale, c.granted_at)}</TableCell>
+                  <TableCell>{name(c.granted_by)}</TableCell>
+                  <TableCell>
+                    <Button variant="outline" size="sm" disabled>
+                      {t('product.privacy.consents.revoke')}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </FramedTable>
         )}
       </QueryBoundary>
     </Section>
@@ -275,17 +272,12 @@ function RedactionTab() {
         title={t('product.privacy.redaction.title')}
         description={t('product.privacy.redaction.description')}
       >
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Term title={t('product.privacy.redaction.does')}>
-            {t('product.privacy.redaction.doesBody')}
-          </Term>
-          <Term title={t('product.privacy.redaction.doesNot')}>
-            {t('product.privacy.redaction.doesNotBody')}
-          </Term>
-          <Term title={t('product.privacy.redaction.discard')}>
-            {t('product.privacy.redaction.discardBody')}
-          </Term>
-        </div>
+        <Columns
+          items={(['does', 'doesNot', 'discard'] as const).map((k) => ({
+            title: t(`product.privacy.redaction.${k}`),
+            body: t(`product.privacy.redaction.${k}Body`),
+          }))}
+        />
         <p className="text-sm text-muted-foreground">{t('product.privacy.redaction.owner')}</p>
       </Section>
       <Section
@@ -310,7 +302,7 @@ export default function Page() {
   return (
     <div className="flex flex-col gap-4" data-screen="privacy">
       <PageHeader screen="privacy" />
-      <p className="max-w-prose text-sm text-muted-foreground">{t('product.privacy.ownerOnly')}</p>
+      <p className="max-w-3xl text-sm text-muted-foreground">{t('product.privacy.ownerOnly')}</p>
       <Tabs defaultValue="access" className="gap-4">
         <TabsList
           aria-label={t('product.privacy.tabs.label')}

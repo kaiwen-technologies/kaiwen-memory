@@ -28,6 +28,7 @@ import {
   TabsTrigger,
   Textarea,
   toast,
+  cn,
 } from '@kaiwen-technologies/ui';
 import { CircleCheckIcon, TriangleAlertIcon } from 'lucide-react';
 import * as React from 'react';
@@ -41,6 +42,7 @@ import {
   useProtoQuery,
   useUnsavedChangesGuard,
   type ProtoCall,
+  PANEL,
 } from '../../shell';
 import { FieldDiffTable, LineDiff, lineDiff } from '../history/diff';
 import { EvidenceBlock, RelationsBlock } from '../memories/Detail';
@@ -444,8 +446,8 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
         )
       ) : null}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
-        <div className="flex min-w-0 flex-col gap-4">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+        <div className={cn(PANEL, 'flex min-w-0 flex-col gap-5')}>
           <FormField
             label={t('product.editor.fields.title')}
             required
@@ -464,13 +466,14 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
             )}
           </FormField>
 
-          <Tabs defaultValue="write">
-            <TabsList>
+          <Tabs defaultValue="write" className="relative flex-1">
+            <TabsList className="sm:absolute sm:top-0 sm:right-0">
               <TabsTrigger value="write">{t('product.editor.tabs.write')}</TabsTrigger>
               <TabsTrigger value="preview">{t('product.editor.tabs.preview')}</TabsTrigger>
             </TabsList>
-            <TabsContent value="write">
+            <TabsContent value="write" className="flex flex-col">
               <FormField
+                className="flex-1 sm:[&>[data-slot=field-label]]:min-h-9"
                 label={t('product.editor.fields.content')}
                 description={t('product.editor.fields.contentHelp', {
                   count: draft.content.length,
@@ -485,17 +488,20 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
                     disabled={archived}
                     rows={14}
                     spellCheck
-                    className="font-mono text-sm lg:min-h-80"
+                    className="min-h-60 flex-1 font-mono text-sm lg:min-h-72"
                     onChange={(e) => edit({ content: e.currentTarget.value })}
                   />
                 )}
               </FormField>
             </TabsContent>
-            <TabsContent value="preview">
+            <TabsContent value="preview" className="flex flex-col gap-3">
+              <p aria-hidden="true" className="flex items-center text-sm font-medium sm:min-h-9">
+                {t('product.editor.fields.content')}
+              </p>
               <div
                 aria-label={t('product.editor.preview.label')}
                 role="region"
-                className="flex min-h-40 flex-col gap-2 rounded-lg border p-4"
+                className="flex min-h-60 flex-1 flex-col gap-2 rounded-lg border p-4"
               >
                 <p className="text-xs text-muted-foreground">{t('product.editor.preview.note')}</p>
                 {draft.content.trim() === '' ? (
@@ -508,187 +514,188 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
               </div>
             </TabsContent>
           </Tabs>
-
-          <FormField
-            label={t('product.editor.fields.reason')}
-            required={reasonRequired}
-            requiredLabel={t('product.editor.required')}
-            description={
-              reasonRequired
-                ? t('product.editor.fields.reasonRequired')
-                : t('product.editor.fields.reasonOptional')
-            }
-            error={errorText(errors.reason)}
-          >
-            {(control) => (
-              <Input
-                {...control}
-                value={reason}
-                disabled={archived}
-                autoComplete="off"
-                onChange={(e) => {
-                  setReason(e.currentTarget.value);
-                  setErrors({});
-                  idem.renew();
-                }}
-              />
-            )}
-          </FormField>
         </div>
 
-        <aside
-          className="flex min-w-0 flex-col gap-4"
-          aria-label={t('product.editor.metadata.label')}
-        >
-          <h2 className="text-sm font-semibold">{t('product.editor.metadata.heading')}</h2>
-          <FormField label={t('product.editor.fields.kind')}>
-            {(control) => (
-              <Select
-                items={KINDS.map((k) => ({ value: k, label: enumLabel('kind', k) }))}
-                value={draft.kind}
-                disabled={archived}
-                onValueChange={(v) => {
-                  if (typeof v === 'string') edit({ kind: v });
-                }}
-              >
-                <SelectTrigger id={control.id} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false}>
-                  {KINDS.map((k) => (
-                    <SelectItem key={k} value={k}>
-                      {enumLabel('kind', k)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </FormField>
-          <FormField
-            label={t('product.editor.fields.importance')}
-            description={t('product.editor.fields.importanceHelp')}
-            error={errorText(errors.importance)}
+        <div className="flex min-w-0 flex-col gap-4">
+          <aside
+            className={cn(PANEL, 'flex min-w-0 flex-1 flex-col gap-4')}
+            aria-label={t('product.editor.metadata.label')}
           >
-            {(control) => (
-              <Input
-                {...control}
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={100}
-                value={draft.importance}
-                disabled={archived}
-                onChange={(e) => edit({ importance: e.currentTarget.value })}
-              />
-            )}
-          </FormField>
-          <div className="flex items-center gap-2">
-            <Switch
-              id="editor-pinned"
-              checked={draft.pinned}
-              disabled={archived}
-              onCheckedChange={(on) => edit({ pinned: on })}
-            />
-            <label htmlFor="editor-pinned" className="text-sm">
-              {t('product.editor.fields.pinned')}
-            </label>
-          </div>
-          {creating ? (
-            <FormField label={t('product.editor.fields.project')}>
+            <h2 className="text-base font-semibold">{t('product.editor.metadata.heading')}</h2>
+            <FormField label={t('product.editor.fields.kind')}>
               {(control) => (
-                <QueryBoundary query={projects} loadingRows={1}>
-                  {(data) => {
-                    const items = [
-                      { value: NO_PROJECT, label: t('product.editor.fields.noProject') },
-                      ...data.items.map((p) => ({ value: p.id, label: p.name })),
-                    ];
-                    return (
-                      <Select
-                        items={items}
-                        value={projectId ?? NO_PROJECT}
-                        onValueChange={(v) => {
-                          if (typeof v !== 'string') return;
-                          setProjectId(v === NO_PROJECT ? null : v);
-                          idem.renew(); // another request body: another Idempotency-Key
-                        }}
-                      >
-                        <SelectTrigger id={control.id} className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent alignItemWithTrigger={false}>
-                          {items.map((i) => (
-                            <SelectItem key={i.value} value={i.value}>
-                              {i.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    );
+                <Select
+                  items={KINDS.map((k) => ({ value: k, label: enumLabel('kind', k) }))}
+                  value={draft.kind}
+                  disabled={archived}
+                  onValueChange={(v) => {
+                    if (typeof v === 'string') edit({ kind: v });
                   }}
-                </QueryBoundary>
+                >
+                  <SelectTrigger id={control.id} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent alignItemWithTrigger={false}>
+                    {KINDS.map((k) => (
+                      <SelectItem key={k} value={k}>
+                        {enumLabel('kind', k)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
             </FormField>
-          ) : null}
-          {base ? (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
-              <dt className="text-muted-foreground">{t('product.editor.metadata.status')}</dt>
-              <dd>{enumLabel('status', base.status)}</dd>
-              <dt className="text-muted-foreground">{t('product.editor.metadata.validity')}</dt>
-              <dd>
-                <ValidityBadge validity={base.validity} />
-              </dd>
-              <dt className="text-muted-foreground">{t('product.editor.metadata.revision')}</dt>
-              <dd>{base.revision}</dd>
-              <dt className="text-muted-foreground">{t('product.editor.metadata.commit')}</dt>
-              <dd className="font-mono text-xs wrap-break-word">{base.commit_id}</dd>
-            </dl>
-          ) : null}
-          <p className="text-xs text-muted-foreground">{t('product.editor.metadata.tagsNote')}</p>
-
-          {base ? (
-            <>
-              <section className="flex flex-col gap-2">
-                <h3 className="text-sm font-semibold">{t('product.editor.evidence')}</h3>
-                <EvidenceBlock memoryId={base.id} />
-                <p className="text-xs text-muted-foreground">{t('product.editor.evidenceNote')}</p>
-              </section>
-              <section className="flex flex-col gap-2">
-                <h3 className="text-sm font-semibold">{t('product.editor.relations')}</h3>
-                <RelationsBlock memoryId={base.id} />
-              </section>
-            </>
-          ) : null}
-        </aside>
+            <FormField
+              label={t('product.editor.fields.importance')}
+              description={t('product.editor.fields.importanceHelp')}
+              error={errorText(errors.importance)}
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={100}
+                  value={draft.importance}
+                  disabled={archived}
+                  onChange={(e) => edit({ importance: e.currentTarget.value })}
+                />
+              )}
+            </FormField>
+            <div className="flex items-center gap-2">
+              <Switch
+                id="editor-pinned"
+                checked={draft.pinned}
+                disabled={archived}
+                onCheckedChange={(on) => edit({ pinned: on })}
+              />
+              <label htmlFor="editor-pinned" className="text-sm">
+                {t('product.editor.fields.pinned')}
+              </label>
+            </div>
+            {creating ? (
+              <FormField label={t('product.editor.fields.project')}>
+                {(control) => (
+                  <QueryBoundary query={projects} loadingRows={1}>
+                    {(data) => {
+                      const items = [
+                        { value: NO_PROJECT, label: t('product.editor.fields.noProject') },
+                        ...data.items.map((p) => ({ value: p.id, label: p.name })),
+                      ];
+                      return (
+                        <Select
+                          items={items}
+                          value={projectId ?? NO_PROJECT}
+                          onValueChange={(v) => {
+                            if (typeof v !== 'string') return;
+                            setProjectId(v === NO_PROJECT ? null : v);
+                            idem.renew(); // another request body: another Idempotency-Key
+                          }}
+                        >
+                          <SelectTrigger id={control.id} className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent alignItemWithTrigger={false}>
+                            {items.map((i) => (
+                              <SelectItem key={i.value} value={i.value}>
+                                {i.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      );
+                    }}
+                  </QueryBoundary>
+                )}
+              </FormField>
+            ) : null}
+            {base ? (
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+                <dt className="text-muted-foreground">{t('product.editor.metadata.status')}</dt>
+                <dd>{enumLabel('status', base.status)}</dd>
+                <dt className="text-muted-foreground">{t('product.editor.metadata.validity')}</dt>
+                <dd>
+                  <ValidityBadge validity={base.validity} />
+                </dd>
+                <dt className="text-muted-foreground">{t('product.editor.metadata.revision')}</dt>
+                <dd>{base.revision}</dd>
+                <dt className="text-muted-foreground">{t('product.editor.metadata.commit')}</dt>
+                <dd className="font-mono text-xs wrap-break-word">{base.commit_id}</dd>
+              </dl>
+            ) : null}
+            <p className="text-xs text-muted-foreground">{t('product.editor.metadata.tagsNote')}</p>
+          </aside>
+          <div className={cn(PANEL, 'flex flex-col gap-4')}>
+            <FormField
+              label={t('product.editor.fields.reason')}
+              required={reasonRequired}
+              requiredLabel={t('product.editor.required')}
+              description={
+                reasonRequired
+                  ? t('product.editor.fields.reasonRequired')
+                  : t('product.editor.fields.reasonOptional')
+              }
+              error={errorText(errors.reason)}
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  value={reason}
+                  disabled={archived}
+                  autoComplete="off"
+                  onChange={(e) => {
+                    setReason(e.currentTarget.value);
+                    setErrors({});
+                    idem.renew();
+                  }}
+                />
+              )}
+            </FormField>
+            <div className="flex flex-col gap-2">
+              <Button
+                type="submit"
+                disabled={archived || save.isPending || (!creating && changed.length === 0)}
+              >
+                {t('product.editor.actions.review')}
+              </Button>
+              <Link to={backTo} className={buttonVariants({ variant: 'outline' })}>
+                {t('product.editor.actions.cancel')}
+              </Link>
+              {base && !archived ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={dirty || archive.isPending}
+                  aria-describedby={dirty ? 'editor-archive-hint' : undefined}
+                  onClick={() => setArchiveOpen(true)}
+                >
+                  {t('product.editor.actions.archive')}
+                </Button>
+              ) : null}
+              {dirty && base && !archived ? (
+                <span id="editor-archive-hint" className="text-xs text-muted-foreground">
+                  {t('product.editor.archiveHint')}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-        <Button
-          type="submit"
-          disabled={archived || save.isPending || (!creating && changed.length === 0)}
-        >
-          {t('product.editor.actions.review')}
-        </Button>
-        <Link to={backTo} className={buttonVariants({ variant: 'outline' })}>
-          {t('product.editor.actions.cancel')}
-        </Link>
-        {base && !archived ? (
-          <Button
-            type="button"
-            variant="destructive"
-            className="ms-auto"
-            disabled={dirty || archive.isPending}
-            aria-describedby={dirty ? 'editor-archive-hint' : undefined}
-            onClick={() => setArchiveOpen(true)}
-          >
-            {t('product.editor.actions.archive')}
-          </Button>
-        ) : null}
-        {dirty && base && !archived ? (
-          <span id="editor-archive-hint" className="text-xs text-muted-foreground">
-            {t('product.editor.archiveHint')}
-          </span>
-        ) : null}
-      </div>
+      {base ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className={cn(PANEL, 'flex min-w-0 flex-col gap-2')}>
+            <h2 className="text-base font-semibold">{t('product.editor.evidence')}</h2>
+            <EvidenceBlock memoryId={base.id} />
+            <p className="text-xs text-muted-foreground">{t('product.editor.evidenceNote')}</p>
+          </section>
+          <section className={cn(PANEL, 'flex min-w-0 flex-col gap-2')}>
+            <h2 className="text-base font-semibold">{t('product.editor.relations')}</h2>
+            <RelationsBlock memoryId={base.id} />
+          </section>
+        </div>
+      ) : null}
 
       <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
         <DialogContent

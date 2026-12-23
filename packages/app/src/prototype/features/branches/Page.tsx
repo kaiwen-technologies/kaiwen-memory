@@ -18,7 +18,6 @@ import {
   CardHeader,
   CardTitle,
   StatusIndicator,
-  Table,
   TableBody,
   TableCaption,
   TableCell,
@@ -41,6 +40,7 @@ import {
   useDemo,
   useProtoQuery,
   useRedactionText,
+  FramedTable,
 } from '../../shell';
 import { useLocale } from '../../../state/appearance';
 
@@ -120,7 +120,7 @@ function Divergence({ branch }: { branch: ProtoBranch }) {
           {t('product.branches.divergence.branch')}
         </text>
         <circle cx={baseX} cy="35" r="7" className="fill-foreground" />
-        <text x={baseX - 12} y="58" className="fill-muted-foreground text-[11px]">
+        <text x={baseX} y="18" textAnchor="middle" className="fill-muted-foreground text-[11px]">
           {t('product.branches.divergence.basePoint')}
         </text>
         {Array.from({ length: behind }, (_, i) => (
@@ -252,7 +252,7 @@ function History({ ctx }: { ctx: Ctx }) {
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('product.branches.history.empty')}</p>
       ) : (
-        <Table>
+        <FramedTable>
           <TableCaption className="sr-only">{t('product.branches.history.caption')}</TableCaption>
           <TableHeader>
             <TableRow>
@@ -274,7 +274,7 @@ function History({ ctx }: { ctx: Ctx }) {
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </FramedTable>
       )}
     </div>
   );
@@ -298,7 +298,7 @@ function MergePreview({ ctx }: { ctx: Ctx }) {
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">{t('product.branches.merge.intro')}</p>
       {visibleChanged(ctx).length > 0 ? (
-        <Table>
+        <FramedTable>
           <TableCaption className="sr-only">{t('product.branches.merge.caption')}</TableCaption>
           <TableHeader>
             <TableRow>
@@ -314,7 +314,7 @@ function MergePreview({ ctx }: { ctx: Ctx }) {
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </FramedTable>
       ) : (
         <p className="text-sm text-muted-foreground">{t('product.branches.detail.noChanged')}</p>
       )}
@@ -359,7 +359,7 @@ function BranchList({
   const { t } = useTranslation();
   const { locale } = useLocale();
   return (
-    <Table>
+    <FramedTable>
       <TableCaption className="sr-only">{t('product.branches.list.caption')}</TableCaption>
       <TableHeader>
         <TableRow>
@@ -398,7 +398,7 @@ function BranchList({
           </TableRow>
         ))}
       </TableBody>
-    </Table>
+    </FramedTable>
   );
 }
 
@@ -438,7 +438,7 @@ function BranchesBody({
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <section aria-labelledby="branch-list-title" className="min-w-0">
-        <h2 id="branch-list-title" className="mb-2 text-lg font-semibold">
+        <h2 id="branch-list-title" className="mb-2 text-base font-semibold">
           {t('product.branches.list.title')}
         </h2>
         <BranchList branches={branches} selectedId={branch.id} onSelect={setPicked} />

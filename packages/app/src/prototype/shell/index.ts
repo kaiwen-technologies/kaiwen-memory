@@ -13,6 +13,21 @@ export {
 } from './hooks';
 export { useUnsavedChangesGuard, NavigationGuardProvider } from './guard';
 export { useCurrentScreen, matchScreen, type CurrentScreen } from './current';
-export { Facts, FilterBar, Section, SelectField, Stats, type FactItem } from './layout';
+export {
+  Columns,
+  FramedTable,
+  Facts,
+  FilterBar,
+  PANEL,
+  SPLIT,
+  Section,
+  SelectField,
+  SettingRow,
+  SettingRows,
+  Stats,
+  Steps,
+  useReveal,
+  type FactItem,
+} from './layout';
 export { useRedactionText } from './redaction-text';
 export { PROTOTYPE_SENTINEL, AppShell } from './AppShell';
