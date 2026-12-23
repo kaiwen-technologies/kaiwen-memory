@@ -1,15 +1,18 @@
 import type { Memory, Project, Relation, Workspace } from '@kaiwen-technologies/api-client';
-import { tKey, useTranslation, type ParseKeys, type TFunction } from '@kaiwen-technologies/i18n';
+import { useTranslation } from '@kaiwen-technologies/i18n';
 import {
   Alert,
   AlertDescription,
   AlertTitle,
   Badge,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
+  Button,
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  FormField,
   Label,
   StatusIndicator,
   Switch,
@@ -27,9 +30,9 @@ import {
   ToggleGroupItem,
   cn,
 } from '@kaiwen-technologies/ui';
+import { ArrowLeftIcon } from 'lucide-react';
 import * as React from 'react';
-import { Link } from 'react-router';
-import { MAX_PAGE_LIMIT } from '../../data';
+import { MAX_PAGE_LIMIT, isRedactedMemory } from '../../data';
 import {
   FilterBar,
   PageHeader,
@@ -40,72 +43,33 @@ import {
   FramedTable,
   PANEL,
 } from '../../shell';
+import { EdgeSample, RelationMap, SelectedMemory, memoryTitle, ringLabel, tk } from './Map';
 import {
   EDGE_CAP,
   EDGE_KINDS,
-  EDGE_STYLE,
   NODE_CAP,
-  VIEW_H,
-  VIEW_W,
   buildGraph,
-  defaultCenter,
   visibleMemories,
   type GraphModel,
-  type GraphNode,
 } from './layout';
 
 /** Select value for "no project filter". */
 const ALL_PROJECTS = '__all';
-
-const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
-
-function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
-function memoryTitle(t: TFunction, n: Pick<GraphNode, 'memory' | 'redacted'>): string {
-  return n.redacted ? t('product.graph.diagram.redactedNode') : n.memory.title;
-}
-
-function ringLabel(t: TFunction, ring: 0 | 1 | 2): string {
-  return t(
-    ring === 0
-      ? 'product.graph.diagram.ringCentre'
-      : ring === 1
-        ? 'product.graph.diagram.ringOne'
-        : 'product.graph.diagram.ringTwo',
-  );
-}
-
-function EdgeSample({ kind }: { kind: string }) {
-  const style = EDGE_STYLE[kind] ?? { dash: '', width: 2 };
-  return (
-    <svg width="48" height="10" viewBox="0 0 48 10" aria-hidden="true" focusable="false">
-      <line
-        x1="2"
-        y1="5"
-        x2="46"
-        y2="5"
-        stroke="currentColor"
-        strokeWidth={style.width}
-        {...(style.dash ? { strokeDasharray: style.dash } : {})}
-      />
-    </svg>
-  );
-}
 
 function Legend() {
   const { t } = useTranslation();
   return (
     <section
       aria-labelledby="graph-legend-title"
-      className={cn(PANEL, 'flex flex-1 flex-col gap-2')}
+      className="flex flex-col gap-3 border-t bg-muted/30 px-5 py-4"
     >
-      <h2 id="graph-legend-title" className="text-base font-medium">
-        {t('product.graph.legend.title')}
-      </h2>
-      <p className="text-xs text-muted-foreground">{t('product.graph.legend.direction')}</p>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-x-4 gap-y-2 text-sm">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h2 id="graph-legend-title" className="text-sm font-medium">
+          {t('product.graph.legend.title')}
+        </h2>
+        <p className="text-xs text-muted-foreground">{t('product.graph.legend.direction')}</p>
+      </div>
+      <ul className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
         {EDGE_KINDS.map((kind) => (
           <li key={kind} className="flex items-center gap-2">
             <EdgeSample kind={kind} />
@@ -117,302 +81,61 @@ function Legend() {
   );
 }
 
-interface DiagramProps {
-  model: GraphModel;
-  selectedId: string;
-  onSelect: (id: string) => void;
-}
-
-/** The part of the drawing area that holds the nodes and their labels, so a small graph is not lost in it. */
-function viewBoxOf(nodes: GraphNode[]): string {
-  const xs = nodes.map((n) => n.x);
-  const ys = nodes.map((n) => n.y);
-  const fit = (min: number, max: number, least: number, full: number) => {
-    const size = Math.min(full, Math.max(least, max - min));
-    const start = Math.max(0, Math.min(full - size, (min + max - size) / 2));
-    return [Math.round(start), Math.round(size)] as const;
-  };
-  const [x, w] = fit(Math.min(...xs) - 80, Math.max(...xs) + 80, 520, VIEW_W);
-  const [y, h] = fit(Math.min(...ys) - 50, Math.max(...ys) + 50, 360, VIEW_H);
-  return `${x} ${y} ${w} ${h}`;
-}
-
-function Diagram({ model, selectedId, onSelect }: DiagramProps) {
-  const { t } = useTranslation();
-  const refs = React.useRef(new Map<string, SVGGElement>());
-  const [focusId, setFocusId] = React.useState(selectedId);
-  const order = model.nodes.map((n) => n.id);
-  const active = order.includes(focusId) ? focusId : selectedId;
-  const pos = new Map(model.nodes.map((n) => [n.id, n] as const));
-
-  const move = (from: string, step: number | 'first' | 'last') => {
-    const i = order.indexOf(from);
-    const next =
-      step === 'first'
-        ? 0
-        : step === 'last'
-          ? order.length - 1
-          : (i + step + order.length) % order.length;
-    const id = order[next];
-    if (id === undefined) return;
-    setFocusId(id);
-    refs.current.get(id)?.focus();
-  };
-
-  const onKeyDown = (e: React.KeyboardEvent<SVGGElement>, id: string) => {
-    switch (e.key) {
-      case 'Enter':
-      case ' ':
-        e.preventDefault();
-        onSelect(id);
-        break;
-      case 'ArrowRight':
-      case 'ArrowDown':
-        e.preventDefault();
-        move(id, 1);
-        break;
-      case 'ArrowLeft':
-      case 'ArrowUp':
-        e.preventDefault();
-        move(id, -1);
-        break;
-      case 'Home':
-        e.preventDefault();
-        move(id, 'first');
-        break;
-      case 'End':
-        e.preventDefault();
-        move(id, 'last');
-        break;
-      default:
-    }
-  };
-
-  return (
-    <svg
-      viewBox={viewBoxOf(model.nodes)}
-      role="group"
-      aria-label={t('product.graph.diagram.title')}
-      className="h-[26rem] w-full rounded-xl bg-card text-foreground shadow-xs ring-1 ring-foreground/10 lg:absolute lg:inset-0 lg:h-full"
-    >
-      <desc>{t('product.graph.diagram.description')}</desc>
-      <defs>
-        <marker
-          id="graph-arrow"
-          viewBox="0 0 10 10"
-          refX="9"
-          refY="5"
-          markerWidth="7"
-          markerHeight="7"
-          orient="auto-start-reverse"
-        >
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" />
-        </marker>
-      </defs>
-      <g aria-hidden="true" className="text-muted-foreground">
-        {model.edges.map((e) => {
-          const a = pos.get(e.src);
-          const b = pos.get(e.dst);
-          if (!a || !b) return null;
-          const style = EDGE_STYLE[e.kind] ?? { dash: '', width: 2 };
-          const touches = e.src === selectedId || e.dst === selectedId;
-          // stop the line at the node border so the arrow stays visible
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const len = Math.hypot(dx, dy) || 1;
-          return (
-            <line
-              key={e.id}
-              x1={a.x}
-              y1={a.y}
-              x2={b.x - (dx / len) * 22}
-              y2={b.y - (dy / len) * 22}
-              stroke="currentColor"
-              strokeWidth={style.width}
-              strokeOpacity={touches ? 1 : 0.55}
-              {...(style.dash ? { strokeDasharray: style.dash } : {})}
-              markerEnd="url(#graph-arrow)"
-            />
-          );
-        })}
-      </g>
-      {model.nodes.map((n) => {
-        const title = memoryTitle(t, n);
-        const archived = n.memory.status === 'archived';
-        const selected = n.id === selectedId;
-        const label = t('product.graph.diagram.nodeLabel', {
-          title,
-          kind: n.redacted
-            ? t('product.shell.common.redacted')
-            : tk(t, `product.shell.enums.kind.${n.memory.kind}`),
-          status: tk(t, `product.shell.enums.status.${n.memory.status}`),
-          ring: ringLabel(t, n.ring),
-        });
-        return (
-          <g
-            key={n.id}
-            ref={(el) => {
-              if (el) refs.current.set(n.id, el);
-              else refs.current.delete(n.id);
-            }}
-            role="button"
-            tabIndex={n.id === active ? 0 : -1}
-            aria-label={label}
-            aria-pressed={selected}
-            data-node-id={n.id}
-            className="group cursor-pointer outline-none"
-            onClick={() => {
-              setFocusId(n.id);
-              onSelect(n.id);
-            }}
-            onFocus={() => setFocusId(n.id)}
-            onKeyDown={(e) => onKeyDown(e, n.id)}
-          >
-            <circle
-              cx={n.x}
-              cy={n.y}
-              r={30}
-              className="fill-none stroke-ring stroke-[3] opacity-0 group-focus-visible:opacity-100"
-            />
-            {n.redacted ? (
-              <rect
-                x={n.x - 18}
-                y={n.y - 18}
-                width={36}
-                height={36}
-                rx={4}
-                strokeDasharray="3 3"
-                className={
-                  selected
-                    ? 'fill-primary stroke-foreground stroke-2'
-                    : 'fill-muted stroke-foreground stroke-2'
-                }
-              />
-            ) : (
-              <circle
-                cx={n.x}
-                cy={n.y}
-                r={n.ring === 0 ? 22 : 18}
-                {...(archived ? { strokeDasharray: '4 3' } : {})}
-                className={
-                  selected
-                    ? 'fill-primary stroke-foreground stroke-[3]'
-                    : 'fill-card stroke-foreground stroke-2'
-                }
-              />
-            )}
-            <text
-              x={n.x}
-              y={n.y + 4}
-              textAnchor="middle"
-              className={`pointer-events-none text-[11px] font-semibold ${selected ? 'fill-primary-foreground' : 'fill-foreground'}`}
-            >
-              {n.redacted ? '×' : archived ? 'A' : n.ring === 0 ? '●' : n.ring}
-            </text>
-            <text
-              x={n.x}
-              // above the centre the label goes over the node, away from the arrow that arrives from below
-              y={n.ring === 0 ? n.y + 40 : n.y > 40 && n.y < VIEW_H / 2 - 40 ? n.y - 26 : n.y + 34}
-              textAnchor="middle"
-              className="pointer-events-none fill-foreground text-[11px]"
-              paintOrder="stroke"
-              strokeWidth={3}
-              stroke="var(--card)"
-            >
-              {truncate(title, 22)}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
-function Inspector({
-  node,
-  model,
+/** Finds any visible memory by its title and puts it in the centre. Redacted memories have no title to find. */
+function CentrePicker({
+  memories,
   projects,
+  value,
+  onSelect,
 }: {
-  node: GraphNode | undefined;
-  model: GraphModel;
+  memories: Memory[];
   projects: Project[];
+  value: string;
+  onSelect: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  if (!node)
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2>{t('product.graph.inspector.title')}</h2>
-          </CardTitle>
-          <CardDescription>{t('product.graph.inspector.none')}</CardDescription>
-        </CardHeader>
-      </Card>
-    );
-  const m = node.memory;
-  const title = memoryTitle(t, node);
-  const nodeById = new Map(model.nodes.map((n) => [n.id, n] as const));
-  const rels = model.edges.filter((e) => e.src === node.id || e.dst === node.id);
-  const project = projects.find((p) => p.id === m.project_id);
+  const items = React.useMemo(
+    () =>
+      memories
+        .filter((m) => !isRedactedMemory(m))
+        .map((m) => ({
+          value: m.id,
+          label: m.title,
+          project: projects.find((p) => p.id === m.project_id)?.name ?? '',
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label) || (a.value < b.value ? -1 : 1)),
+    [memories, projects],
+  );
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>{t('product.graph.inspector.title')}</h2>
-        </CardTitle>
-        <CardDescription>{title}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4 text-sm">
-        {node.redacted ? (
-          <Alert>
-            <AlertTitle>{t('product.graph.inspector.redactedTitle')}</AlertTitle>
-            <AlertDescription>{t('product.graph.inspector.redactedBody')}</AlertDescription>
-          </Alert>
-        ) : (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-            <dt className="text-muted-foreground">{t('product.graph.inspector.kind')}</dt>
-            <dd>{tk(t, `product.shell.enums.kind.${m.kind}`)}</dd>
-            <dt className="text-muted-foreground">{t('product.graph.inspector.status')}</dt>
-            <dd>{tk(t, `product.shell.enums.status.${m.status}`)}</dd>
-            <dt className="text-muted-foreground">{t('product.graph.inspector.validity')}</dt>
-            <dd>{tk(t, `product.shell.enums.validity.${m.validity}`)}</dd>
-            <dt className="text-muted-foreground">{t('product.graph.inspector.revision')}</dt>
-            <dd>{m.revision}</dd>
-            <dt className="text-muted-foreground">{t('product.graph.inspector.project')}</dt>
-            <dd>{project?.name ?? t('product.graph.inspector.noProject')}</dd>
-          </dl>
-        )}
-        <div className="flex flex-col gap-2">
-          <h3 className="font-medium">{t('product.graph.inspector.relations')}</h3>
-          {rels.length === 0 ? (
-            <p className="text-muted-foreground">{t('product.graph.inspector.noRelations')}</p>
-          ) : (
-            <ul className="flex flex-col gap-1">
-              {rels.map((e) => {
-                const other = nodeById.get(e.src === node.id ? e.dst : e.src);
-                const otherTitle = other ? memoryTitle(t, other) : '';
-                const kind = tk(t, `product.shell.enums.relation.${e.kind}`);
-                return (
-                  <li key={e.id}>
-                    {e.src === node.id
-                      ? t('product.graph.inspector.outgoing', { kind, target: otherTitle })
-                      : t('product.graph.inspector.incoming', { kind, source: otherTitle })}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-        {!node.redacted ? (
-          <Link
-            className="w-fit text-sm font-medium underline underline-offset-4 focus-visible:ring-3 focus-visible:ring-ring/50"
-            to={`/app/memories/${m.id}`}
-          >
-            {t('product.graph.inspector.open')}
-          </Link>
-        ) : null}
-      </CardContent>
-    </Card>
+    <FormField label={t('product.graph.picker.label')} className="min-w-0 flex-1 gap-1.5">
+      {(control) => (
+        <Combobox
+          items={items}
+          value={items.find((i) => i.value === value) ?? null}
+          onValueChange={(v) => {
+            if (v) onSelect(v.value);
+          }}
+        >
+          <ComboboxInput
+            {...control}
+            className="w-full"
+            placeholder={t('product.graph.picker.placeholder')}
+            triggerLabel={t('product.graph.picker.open')}
+          />
+          <ComboboxContent>
+            <ComboboxEmpty>{t('product.graph.picker.empty')}</ComboboxEmpty>
+            <ComboboxList>
+              {(item: (typeof items)[number]) => (
+                <ComboboxItem key={item.value} value={item}>
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{item.project}</span>
+                </ComboboxItem>
+              )}
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
+      )}
+    </FormField>
   );
 }
 
@@ -572,35 +295,35 @@ function GraphBody({
   const [showArchived, setShowArchived] = React.useState(false);
   const [showRedacted, setShowRedacted] = React.useState(true);
   const [picked, setPicked] = React.useState<string | null>(null);
-  const [status, setStatus] = React.useState('');
+  // memories that were in the centre before, latest last
+  const [trail, setTrail] = React.useState<string[]>([]);
 
   const scoped = React.useMemo(
     () => (projectId ? memories.filter((m) => m.project_id === projectId) : memories),
     [memories, projectId],
   );
+  const visible = React.useMemo(
+    () => visibleMemories(scoped, { centerId: null, depth, showArchived, showRedacted }),
+    [scoped, depth, showArchived, showRedacted],
+  );
   const model = React.useMemo(
     () => buildGraph(scoped, relations, { centerId: picked, depth, showArchived, showRedacted }),
     [scoped, relations, picked, depth, showArchived, showRedacted],
   );
-  const center =
-    model.nodes.find((n) => n.ring === 0)?.id ??
-    defaultCenter(
-      visibleMemories(scoped, { centerId: null, depth, showArchived, showRedacted }),
-      relations,
-    );
-  const selectedNode = model.nodes.find((n) => n.id === center);
+  const selectedNode = model.nodes.find((n) => n.ring === 0);
+  const center = selectedNode?.id;
 
   const select = (id: string) => {
+    if (id === center) return;
+    if (center) setTrail([...trail, center]);
     setPicked(id);
-    const n = model.nodes.find((x) => x.id === id);
-    if (n)
-      setStatus(
-        t('product.graph.announce.selected', {
-          title: memoryTitle(t, n),
-          nodes: model.nodes.length,
-          edges: model.edges.length,
-        }),
-      );
+  };
+  const past = trail.filter((id) => id !== center && visible.some((m) => m.id === id));
+  const back = () => {
+    const last = past[past.length - 1];
+    if (!last) return;
+    setPicked(last);
+    setTrail(past.slice(0, -1));
   };
 
   const filters = (
@@ -632,29 +355,56 @@ function GraphBody({
         {filters}
       </div>
       <p role="status" className="sr-only">
-        {status}
+        {picked
+          ? t('product.graph.announce.selected', {
+              title: memoryTitle(t, selectedNode),
+              nodes: model.nodes.length,
+              edges: model.edges.length,
+            })
+          : ''}
       </p>
       {model.truncated ? (
         <Alert>
           <AlertDescription>{t('product.graph.limits.truncated')}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col">
-          <TabsContent value="diagram" className="flex flex-1 flex-col gap-3">
+      <div className={cn(PANEL, 'min-w-0 overflow-hidden p-0')}>
+        <div className="flex flex-col gap-3 border-b bg-muted/30 px-5 py-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <CentrePicker memories={visible} projects={projects} value={center} onSelect={select} />
+            <Button
+              variant="outline"
+              disabled={past.length === 0}
+              focusableWhenDisabled
+              className="aria-disabled:cursor-default aria-disabled:opacity-50"
+              onClick={back}
+            >
+              <ArrowLeftIcon aria-hidden="true" />
+              {t('product.graph.picker.back')}
+            </Button>
+          </div>
+        </div>
+        <TabsContent value="diagram">
+          <div className="flex flex-col gap-5 p-5">
             <p className="text-sm text-muted-foreground">{t('product.graph.diagram.hint')}</p>
-            <div className="relative lg:min-h-[26rem] lg:flex-1">
-              <Diagram model={model} selectedId={center} onSelect={select} />
-            </div>
-          </TabsContent>
-          <TabsContent value="table">
-            <TableView model={model} selectedId={center} onSelect={select} />
-          </TabsContent>
-        </div>
-        <div className="flex min-w-0 flex-col gap-4">
-          <Inspector node={selectedNode} model={model} projects={projects} />
+            <RelationMap
+              model={model}
+              selected={selectedNode}
+              projects={projects}
+              onSelect={select}
+            />
+          </div>
           <Legend />
-        </div>
+        </TabsContent>
+        <TabsContent value="table" className="flex flex-col gap-6 p-5">
+          <SelectedMemory
+            wide
+            node={selectedNode}
+            projects={projects}
+            title={<p className="text-lg font-semibold">{memoryTitle(t, selectedNode)}</p>}
+          />
+          <TableView model={model} selectedId={center} onSelect={select} />
+        </TabsContent>
       </div>
     </Tabs>
   );

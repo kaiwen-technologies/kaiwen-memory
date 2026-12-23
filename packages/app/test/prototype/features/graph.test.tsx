@@ -61,6 +61,33 @@ describe('graph screen', () => {
     );
   });
 
+  it('moves the focus with a picked memory and goes back to the previous one', async () => {
+    const user = userEvent.setup();
+    await open();
+    const start = nodes()[0]!.getAttribute('data-node-id');
+    const back = screen.getByRole('button', { name: 'Previous memory' });
+    expect(back).toHaveAttribute('aria-disabled', 'true');
+    const next = nodes()[1]!.getAttribute('data-node-id');
+    await user.click(nodes()[1]!);
+    await waitFor(() => expect(nodes()[0]).toHaveAttribute('data-node-id', next));
+    expect(nodes()[0]).toHaveFocus();
+    await user.click(back);
+    await waitFor(() => expect(nodes()[0]).toHaveAttribute('data-node-id', start));
+    expect(back).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('finds a memory by title and puts it in the centre', async () => {
+    const user = userEvent.setup();
+    await open();
+    const picker = screen.getByRole('combobox', { name: 'Memory in the centre' });
+    await user.clear(picker);
+    await user.type(picker, 'invoice rounding');
+    await user.click((await screen.findAllByRole('option', { name: /invoice rounding/ }))[0]!);
+    await waitFor(() =>
+      expect(nodes()[0]).toHaveAttribute('aria-label', expect.stringMatching(/invoice rounding/)),
+    );
+  });
+
   it('offers the same nodes and relations as an accessible table', async () => {
     const user = userEvent.setup();
     await open();
@@ -89,6 +116,12 @@ describe('graph screen', () => {
       /Redacted memory/.test(n.getAttribute('aria-label') ?? ''),
     );
     expect(redacted.length).toBeGreaterThan(0);
+    // the picker finds memories by title: a redacted memory has none to offer
+    const picker = screen.getByRole('combobox', { name: 'Memory in the centre' });
+    await user.click(picker);
+    expect(await screen.findByText('No shown memory has this title.')).toBeInTheDocument();
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    await user.keyboard('{Escape}');
     await user.click(redacted[0]!);
     expect(await screen.findByText(/never shown here/)).toBeInTheDocument();
     await user.click(screen.getByRole('switch', { name: 'Show redacted memories' }));

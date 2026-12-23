@@ -3,6 +3,7 @@ import { formatNumber, useTranslation } from '@kaiwen-technologies/i18n';
 import {
   Badge,
   buttonVariants,
+  cn,
   DataTable,
   EmptyState,
   FilterBar,
@@ -203,15 +204,18 @@ export default function Page() {
       </div>
 
       {memoryId && !isMobile ? (
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
-          <div className="min-w-0">{list}</div>
-          <section
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          {/* the detail is usually longer: the list stays in view while it scrolls */}
+          <div className="min-w-0 xl:[@media(min-height:52rem)]:sticky xl:[@media(min-height:52rem)]:top-20">
+            {list}
+          </div>
+          <DetailPanel
             key={memoryId}
             aria-labelledby="memory-detail-heading"
-            className="min-w-0 rounded-lg border bg-card p-4 text-card-foreground lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto"
+            className="order-first min-w-0 rounded-lg border bg-card p-6 text-card-foreground xl:order-none"
           >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 id="memory-detail-heading" className="text-sm font-semibold">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h2 id="memory-detail-heading" className="text-sm text-muted-foreground">
                 {t('product.memories.detail.heading')}
               </h2>
               <Link to={closeTo} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
@@ -219,7 +223,7 @@ export default function Page() {
               </Link>
             </div>
             <MemoryDetail memoryId={memoryId} search={location.search} />
-          </section>
+          </DetailPanel>
         </div>
       ) : (
         list
@@ -245,6 +249,17 @@ export default function Page() {
       ) : null}
     </div>
   );
+}
+
+/** A newly opened detail starts at its top, also when the row was picked far down the list. */
+function DetailPanel({ className, ...props }: React.ComponentProps<'section'>) {
+  const ref = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    const el = ref.current;
+    // absent in the test DOM
+    if (el && el.getBoundingClientRect().top < 80) el.scrollIntoView?.({ block: 'start' });
+  }, []);
+  return <section ref={ref} className={cn('scroll-mt-20', className)} {...props} />;
 }
 
 function FilterSelect({
@@ -314,8 +329,10 @@ function MemoryList({
     },
   });
 
-  const columns = React.useMemo<ColumnDef<Memory, unknown>[]>(
-    () => [
+  // beside an open detail the list keeps what is needed to pick a row; the detail shows the rest
+  const compact = selectedId !== undefined;
+  const columns = React.useMemo<ColumnDef<Memory, unknown>[]>(() => {
+    const all: ColumnDef<Memory, unknown>[] = [
       {
         id: 'title',
         header: t('product.memories.table.title'),
@@ -375,9 +392,9 @@ function MemoryList({
         header: t('product.memories.table.updated'),
         cell: ({ row }) => <TimeText value={row.original.updated_at} />,
       },
-    ],
-    [t, search, selectedId],
-  );
+    ];
+    return compact ? all.filter((c) => c.id !== 'evidence' && c.id !== 'revision') : all;
+  }, [t, search, selectedId, compact]);
 
   return (
     <QueryBoundary
@@ -386,7 +403,7 @@ function MemoryList({
       empty={<EmptyList filtered={activeCount(filters) > 0 || projectId !== null} />}
     >
       {(data) => (
-        <div className="[&_th]:bg-muted/60">
+        <div className="[&_th]:bg-muted/60 [&_tr:has([aria-current=true])]:bg-muted">
           <DataTable
             columns={columns}
             data={data.items}

@@ -10,7 +10,7 @@ import { HistoryIcon, PencilIcon } from 'lucide-react';
 import * as React from 'react';
 import { Link } from 'react-router';
 import { useDemo } from '../../shell/DemoContext';
-import { QueryBoundary, useProtoQuery } from '../../shell';
+import { Facts, QueryBoundary, useProtoQuery } from '../../shell';
 import {
   EvidenceIndicator,
   KindBadge,
@@ -35,12 +35,13 @@ export function MemoryDetail({ memoryId, search }: { memoryId: string; search: s
   );
 }
 
+/** Short values: more of them share a row than in a full-width panel. */
+const FACTS = 'grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))]';
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-2">
-      <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {title}
-      </h4>
+    <section className="flex flex-col gap-3 border-t pt-5">
+      <h4 className="text-sm font-semibold">{title}</h4>
       {children}
     </section>
   );
@@ -51,8 +52,8 @@ function Loaded({ memory, search }: { memory: Memory; search: string }) {
   const label = useEnumLabel();
   return (
     <article className="flex flex-col gap-5" data-testid="memory-detail">
-      <header className="flex flex-col gap-2">
-        <h3 className="text-lg leading-snug font-semibold wrap-break-word">{memory.title}</h3>
+      <header className="flex flex-col gap-3">
+        <h3 className="text-xl leading-snug font-semibold wrap-break-word">{memory.title}</h3>
         <div className="flex flex-wrap items-center gap-1.5">
           <KindBadge kind={memory.kind} />
           <ValidityBadge validity={memory.validity} />
@@ -84,40 +85,49 @@ function Loaded({ memory, search }: { memory: Memory; search: string }) {
       </header>
 
       <Section title={t('product.memories.detail.content')}>
-        <PlainText className="rounded-md border bg-muted/30 p-3">{memory.content}</PlainText>
+        <PlainText className="rounded-md border bg-muted/30 p-4">{memory.content}</PlainText>
       </Section>
 
       <Section title={t('product.memories.detail.metadata')}>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-          <dt className="text-muted-foreground">{t('product.memories.detail.id')}</dt>
-          <dd className="font-mono text-xs wrap-break-word">{memory.id}</dd>
-          <dt className="text-muted-foreground">{t('product.memories.detail.status')}</dt>
-          <dd>{label('status', memory.status)}</dd>
-          <dt className="text-muted-foreground">{t('product.memories.detail.verification')}</dt>
-          <dd>{label('verification', memory.verification)}</dd>
-          <dt className="text-muted-foreground">{t('product.memories.detail.importance')}</dt>
-          <dd>{memory.importance}</dd>
-          <dt className="text-muted-foreground">{t('product.memories.detail.project')}</dt>
-          <dd className="font-mono text-xs">
-            {memory.project_id ?? t('product.memories.detail.none')}
-          </dd>
-          <dt className="text-muted-foreground">{t('product.memories.detail.validFrom')}</dt>
-          <dd>
-            {memory.valid_from ? (
-              <TimeText value={memory.valid_from} />
-            ) : (
-              t('product.memories.detail.none')
-            )}
-          </dd>
-          <dt className="text-muted-foreground">{t('product.memories.detail.validTo')}</dt>
-          <dd>
-            {memory.valid_to ? (
-              <TimeText value={memory.valid_to} />
-            ) : (
-              t('product.memories.detail.none')
-            )}
-          </dd>
-        </dl>
+        <Facts
+          className={FACTS}
+          items={[
+            {
+              term: t('product.memories.detail.id'),
+              value: <span className="font-mono text-xs wrap-break-word">{memory.id}</span>,
+            },
+            { term: t('product.memories.detail.status'), value: label('status', memory.status) },
+            {
+              term: t('product.memories.detail.verification'),
+              value: label('verification', memory.verification),
+            },
+            { term: t('product.memories.detail.importance'), value: memory.importance },
+            {
+              term: t('product.memories.detail.project'),
+              value: (
+                <span className="font-mono text-xs">
+                  {memory.project_id ?? t('product.memories.detail.none')}
+                </span>
+              ),
+            },
+            {
+              term: t('product.memories.detail.validFrom'),
+              value: memory.valid_from ? (
+                <TimeText value={memory.valid_from} />
+              ) : (
+                t('product.memories.detail.none')
+              ),
+            },
+            {
+              term: t('product.memories.detail.validTo'),
+              value: memory.valid_to ? (
+                <TimeText value={memory.valid_to} />
+              ) : (
+                t('product.memories.detail.none')
+              ),
+            },
+          ]}
+        />
         {memory.validity_marks && memory.validity_marks.length > 0 ? (
           <ul
             className="flex flex-col gap-1 text-sm"
@@ -145,28 +155,36 @@ function Loaded({ memory, search }: { memory: Memory; search: string }) {
       </Section>
 
       <Section title={t('product.memories.detail.revision')}>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-          <dt className="text-muted-foreground">{t('product.memories.detail.current')}</dt>
-          <dd>{memory.revision}</dd>
-          <dt className="text-muted-foreground">{t('product.memories.detail.author')}</dt>
-          <dd>
-            {label('authorKind', memory.revision_author_kind)}{' '}
-            <span className="font-mono text-xs">{memory.author}</span>
-          </dd>
-          <dt className="text-muted-foreground">{t('product.memories.detail.updated')}</dt>
-          <dd>
-            <TimeText value={memory.updated_at} />
-          </dd>
-          <dt className="text-muted-foreground">{t('product.memories.detail.commit')}</dt>
-          <dd>
-            <Link
-              to={`/app/history/${memory.commit_id}`}
-              className="font-mono text-xs underline underline-offset-4"
-            >
-              {memory.commit_id}
-            </Link>
-          </dd>
-        </dl>
+        <Facts
+          className={FACTS}
+          items={[
+            { term: t('product.memories.detail.current'), value: memory.revision },
+            {
+              term: t('product.memories.detail.author'),
+              value: (
+                <>
+                  {label('authorKind', memory.revision_author_kind)}{' '}
+                  <span className="font-mono text-xs">{memory.author}</span>
+                </>
+              ),
+            },
+            {
+              term: t('product.memories.detail.updated'),
+              value: <TimeText value={memory.updated_at} />,
+            },
+            {
+              term: t('product.memories.detail.commit'),
+              value: (
+                <Link
+                  to={`/app/history/${memory.commit_id}`}
+                  className="font-mono text-xs underline underline-offset-4"
+                >
+                  {memory.commit_id}
+                </Link>
+              ),
+            },
+          ]}
+        />
         <RevisionsBlock memoryId={memory.id} />
       </Section>
     </article>
@@ -189,9 +207,12 @@ export function EvidenceBlock({ memoryId }: { memoryId: string }) {
       empty={<p className="text-sm text-muted-foreground">{t('product.memories.evidence.none')}</p>}
     >
       {(data) => (
-        <ul className="flex flex-col gap-2" aria-label={t('product.memories.detail.evidence')}>
+        <ul
+          className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3"
+          aria-label={t('product.memories.detail.evidence')}
+        >
           {data.items.map((e) => (
-            <li key={e.id} className="rounded-md border p-2 text-sm">
+            <li key={e.id} className="rounded-md border p-3 text-sm">
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge variant="outline">{label('evidenceKind', e.kind)}</Badge>
                 <Badge variant="secondary">{label('evidenceState', e.state)}</Badge>
@@ -225,7 +246,7 @@ export function RelationsBlock({ memoryId }: { memoryId: string }) {
       }
     >
       {(data) => (
-        <ul className="flex flex-col gap-1.5" aria-label={t('product.memories.detail.relations')}>
+        <ul className="flex flex-col gap-2.5" aria-label={t('product.memories.detail.relations')}>
           {data.items.map((r) => {
             const outgoing = r.src === memoryId;
             const other = outgoing ? r.dst : r.src;
@@ -265,7 +286,7 @@ function RevisionsBlock({ memoryId }: { memoryId: string }) {
   return (
     <QueryBoundary query={query} loadingRows={1} isEmpty={(d) => d.items.length === 0}>
       {(data) => (
-        <ol className="flex flex-col gap-1.5" aria-label={t('product.memories.detail.revisions')}>
+        <ol className="flex flex-col gap-2.5" aria-label={t('product.memories.detail.revisions')}>
           {data.items.slice(0, SHOWN_REVISIONS).map((r) => (
             <li key={r.revision} className="flex flex-wrap items-center gap-1.5 text-sm">
               <RevisionBadge revision={r.revision} />

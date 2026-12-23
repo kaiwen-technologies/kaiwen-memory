@@ -4,19 +4,12 @@ import { isRedactedMemory } from '../../data';
 /** Hard caps of the prototype: the graph never draws more than this. */
 export const NODE_CAP = 24;
 export const EDGE_CAP = 48;
-export const VIEW_W = 640;
-export const VIEW_H = 520;
-const CX = VIEW_W / 2;
-const CY = VIEW_H / 2;
-const RING_RADIUS = [0, 130, 232] as const;
 
 export interface GraphNode {
   id: string;
   memory: Memory;
   redacted: boolean;
   ring: 0 | 1 | 2;
-  x: number;
-  y: number;
 }
 
 export interface GraphEdge {
@@ -40,7 +33,6 @@ export interface GraphOptions {
   showRedacted: boolean;
 }
 
-const round = (n: number): number => Math.round(n * 10) / 10;
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Memories that may appear at all, after the visibility switches. */
@@ -67,8 +59,8 @@ export function defaultCenter(memories: Memory[], relations: Relation[]): string
 }
 
 /**
- * Deterministic concentric layout: the centre in the middle, each further ring placed by identifier order at equal
- * angles starting at the top. Pure: the same input always gives the same coordinates.
+ * The bounded neighbourhood of the centre: each further ring in identifier order.
+ * Pure: the same input always gives the same graph.
  */
 export function buildGraph(memories: Memory[], relations: Relation[], o: GraphOptions): GraphModel {
   const pool = visibleMemories(memories, o);
@@ -104,36 +96,107 @@ export function buildGraph(memories: Memory[], relations: Relation[], o: GraphOp
     }
   }
 
-  const nodes: GraphNode[] = [];
-  for (const r of [0, 1, 2] as const) {
-    const ids = [...ring.entries()]
-      .filter(([, v]) => v === r)
-      .map(([id]) => id)
-      .sort(byId);
-    ids.forEach((id, i) => {
-      const angle =
-        -Math.PI / 2 +
-        (2 * Math.PI * i) / Math.max(ids.length, 1) +
-        (r === 2 ? Math.PI / ids.length : 0);
-      const radius = RING_RADIUS[r];
+  const nodes = [...ring.entries()]
+    .sort(([a, ra], [b, rb]) => ra - rb || byId(a, b))
+    .map<GraphNode>(([id, r]) => {
       const memory = byMemory.get(id)!;
-      nodes.push({
-        id,
-        memory,
-        redacted: isRedactedMemory(memory),
-        ring: r,
-        x: round(CX + radius * Math.cos(angle)),
-        y: round(CY + radius * Math.sin(angle)),
-      });
+      return { id, memory, redacted: isRedactedMemory(memory), ring: r };
     });
-  }
 
+  // the cap keeps the relations that hold the graph together: at the centre first, then between the rings
+  const weight = (r: Relation): number => {
+    const a = ring.get(r.src)!;
+    const b = ring.get(r.dst)!;
+    return a === b ? 2 : Math.min(a, b);
+  };
   const inGraph = live.filter((r) => ring.has(r.src) && ring.has(r.dst));
   if (inGraph.length > EDGE_CAP) truncated = true;
-  const edges = inGraph
+  const kept = inGraph
+    .sort((a, b) => weight(a) - weight(b))
     .slice(0, EDGE_CAP)
+    .sort((a, b) => byId(a.id, b.id));
+  // a memory whose link to the ring inside it was cut is not drawn at all
+  const linked = new Set([center]);
+  for (const depth of [1, 2]) {
+    for (const [id, r] of ring) {
+      if (r !== depth) continue;
+      const link = kept.some((e) => {
+        const other = e.src === id ? e.dst : e.dst === id ? e.src : null;
+        return other !== null && ring.get(other) === depth - 1 && linked.has(other);
+      });
+      if (link) linked.add(id);
+    }
+  }
+  const edges = kept
+    .filter((r) => linked.has(r.src) && linked.has(r.dst))
     .map<GraphEdge>((r) => ({ id: r.id, src: r.src, dst: r.dst, kind: r.kind }));
-  return { nodes, edges, truncated };
+  return { nodes: nodes.filter((n) => linked.has(n.id)), edges, truncated };
+}
+
+export interface PlacedNode {
+  node: GraphNode;
+  /** Its relations with the memory it hangs on (the centre, or a memory next to it); at least one. */
+  relations: { kind: string; outgoing: boolean }[];
+  /** Memories one relation further away. */
+  children: PlacedNode[];
+}
+
+export interface RelationGroup {
+  kind: string;
+  items: PlacedNode[];
+}
+
+/**
+ * Arranges a graph around its centre: what points at it, and what it points at, grouped by relation type. Every node
+ * is placed once. `others` counts the relations that this arrangement does not show (among the memories around it).
+ */
+export function arrange(
+  model: GraphModel,
+  centerId: string,
+): {
+  incoming: RelationGroup[];
+  outgoing: RelationGroup[];
+  /** Directions in which the centre has any relation, also one that is noted on a memory of the other side. */
+  has: { incoming: boolean; outgoing: boolean };
+  others: number;
+} {
+  let shown = 0;
+  const place = (node: GraphNode, parentId: string): PlacedNode | null => {
+    const relations = model.edges
+      .filter(
+        (e) =>
+          (e.src === node.id && e.dst === parentId) || (e.dst === node.id && e.src === parentId),
+      )
+      .map((e) => ({ kind: e.kind, outgoing: e.src === parentId }));
+    if (relations.length === 0) return null;
+    shown += relations.length;
+    return { node, relations, children: [] };
+  };
+  const inner = model.nodes.filter((n) => n.ring === 1).flatMap((n) => place(n, centerId) ?? []);
+  for (const n of model.nodes.filter((x) => x.ring === 2)) {
+    for (const parent of inner) {
+      const child = place(n, parent.node.id);
+      if (!child) continue;
+      parent.children.push(child);
+      break;
+    }
+  }
+  const groups = (outgoing: boolean): RelationGroup[] =>
+    EDGE_KINDS.map((kind) => ({
+      kind,
+      items: inner.filter(
+        (p) => p.relations[0]?.kind === kind && p.relations[0].outgoing === outgoing,
+      ),
+    })).filter((g) => g.items.length > 0);
+  return {
+    incoming: groups(false),
+    outgoing: groups(true),
+    has: {
+      incoming: model.edges.some((e) => e.dst === centerId),
+      outgoing: model.edges.some((e) => e.src === centerId),
+    },
+    others: model.edges.length - shown,
+  };
 }
 
 /** Line style per relation type: never colour alone. */
