@@ -1,0 +1,128 @@
+# ADR-0056: Commit numbers for restricted readers, and quoted text in a redaction
+
+- Status: **Proposed** (2026-12-24). Nothing here is implemented or authorized. Parts A and B are independent: either can be accepted, changed or refused without the other.
+- Date: 2026-12-24
+- Would amend, if accepted: [ADR-0027](0027-central-disclosure-gate-and-operational-quotas.md) (part A), [ADR-0033](0033-owner-redaction-of-immutable-history.md) (part B)
+- Related: gates RC-1 and RC-3 in [UI-AND-UX](../UI-AND-UX.md#real-connectivity-acceptance-gates-rc-1-to-rc-4)
+- Basis: the code of `main` at `e2161f2`, read and not executed unless a test is named.
+
+"Restricted reader" below means a reader for whom the disclosure gate is not unrestricted: today an agent principal bound to an external destination. A user principal and an agent bound to `local` are unrestricted, and nothing changes for them except the form of the log cursor.
+
+## Problem
+
+**A. Numbers count what is hidden.** Commits are numbered 1, 2, 3 per workspace. A restricted reader that sees 5 and then 8 knows of two commits it may not see. ADR-0027 records this as a known limit. The number is already withheld in receipts for the head, in checkpoints (`memory_commit_seq`) and in events (`processed_commit_seq`), but not elsewhere:
+
+- `CommitDto.seq` in the log, commit detail and diff, and in **every write response**: two writes by the same agent are enough to measure hidden activity between them;
+- `CommitDto.parent_commit_id`, which can name a hidden commit;
+- `TagDto.commit_seq` and `BlameDto.commit_seq`;
+- the log's `next_cursor`, which is a commit number.
+
+Withholding the output is not enough, because a number is also accepted as **input**. `GET commits/{n}` answers `NotFound` for a hidden commit and returns a visible one, so a reader can try 1, 2, 3 and rebuild the numbering of the commits it sees. `head` has a similar effect: it names the newest commit of the workspace and answers `NotFound` when that one is hidden, which cannot happen in a workspace that has commits and hides none.
+
+Checkpoints have the same problem on a smaller scale. `CheckpointDto.number` counts per session, so a gap shows a withheld checkpoint. The handoff text prints the number as well (`HANDOFF checkpoint <id> #<n>`).
+
+**B. A redaction leaves quotations behind, silently.** Redacting a memory blanks the messages of the commits that touch it. A commit that only *mentions* it (its title or identifier in the message of another change) keeps its text, and the plan does not say so. The same holds for the name and message of a tag. The owner is told the redaction is complete while the title can still be read in the log. This concerns every reader, the user interface included, so it is the more urgent part.
+
+## Part A: options
+
+| | A1. Keep as a known limit | A2. Withhold numbers from restricted readers | A3. A separate numbering per reader |
+| --- | --- | --- | --- |
+| Hidden activity | countable | not countable through numbers | not countable through numbers |
+| Contract | unchanged | `seq` and `commit_seq` become nullable | unchanged in form |
+| Cost | none | two generated SDKs, CLI output, UI | numbering depends on labels: it shifts when a label or binding changes, and two readers name one commit differently |
+| RC-3 | not met for restricted readers | the known number gaps are closed | same |
+
+**Recommendation: A2.** It extends what receipts, checkpoints and events already do. Commit identifiers are random (128 bits), so they carry no order and can replace the number everywhere.
+
+## Part A: proposed decision
+
+1. **One predicate.** The existing one (`head_disclosed`, an unrestricted visibility) decides for every surface. No second rule.
+2. **Output.** For a restricted reader these are `null`: `CommitDto.seq`, `CommitDto.parent_commit_id`, `TagDto.commit_seq`, `BlameDto.commit_seq`, `CheckpointDto.number`. The rule covers write responses and replayed results. The handoff text omits the checkpoint number. The parent is `null` also when it is visible: a value that is sometimes withheld would itself be a signal.
+3. **Input.** A purely numeric commit reference from a restricted reader is refused with one constant validation error, decided before any lookup, whether or not the commit exists. This applies to commit detail, diff, revert, revert preview and tag creation. Identifiers and tag names keep working; tag names cannot be numeric, so nothing becomes ambiguous.
+4. **`head`** in those operations means the newest commit the reader may see, as branch merge previews already define it. For state queries (graph and history as of `head`) it stays the present state, with no number returned.
+5. **Cursor.** The log cursor carries a commit identifier instead of a number, for every reader. An unknown, hidden or numeric cursor gives the same `invalid cursor` error. A client that holds an old cursor starts again.
+6. **Internal surfaces follow the same rule before they are exposed.** As-of graph and history queries, historical receipts, bisect and branch reads currently return the number of a commit the reader named itself. They must stop doing so. They also compare `head` case-sensitively while the store does not, so `HEAD` takes the path of a named commit; the comparison must be the same in both places.
+7. **Unrestricted readers** keep every number, numeric references included.
+
+### What part A does not hide
+
+- Time: `created_at` is shown, and answers take longer when many hidden commits are skipped.
+- Creating a tag whose name is taken by a hidden tag still conflicts.
+- An impact token covers the whole dependency closure, so it can change because of a hidden record.
+- `required_support_unavailable` and the handoff's "not available" note. They tell an agent that information is incomplete; whether to keep them is a separate decision.
+- `session_revision` is not examined here and has to be checked during implementation.
+
+## Part B: options
+
+| | B1. The UI hides such messages | B2. The plan reports candidates, the owner names them | B3. Every match is blanked automatically |
+| --- | --- | --- | --- |
+| Text in the store and in backups | stays | removed when named | removed |
+| Wrong match | harmless | the owner sees it and leaves it out | irreversible loss of an unrelated message |
+| Fits ADR-0033 | no | yes: "only may be derived" is listed, the owner names it, as for checkpoints | no: nothing is guessed |
+
+**Recommendation: B2.**
+
+## Part B: proposed decision
+
+1. **Candidates.** The plan gains `candidate_commits` (commit identifiers) and `candidate_tags`: commits and tags outside the plan whose message, or tag name, contains the identifier of a selected memory or the title of any of its stored revisions. Titles are compared after the text normalisation already used for search. There is no minimum title length: a short title gives more false candidates, which cost the owner a look and nothing else.
+2. **Naming.** The request gains `commit_ids` (identifiers only, never numbers). Tags are already named by `tags`. A commit can be named without any memory. This is the only way to remove quotations left by an **earlier** redaction, whose titles no longer exist to search for.
+3. **Effect on a named commit.** Its message and the free text of its event details are replaced by the marker, exactly as for a commit that touches a redacted memory. The memories it changed keep their text. The stored result and the request digest of the operation that made it are scrubbed too, because the result holds the message and a digest lets a short text be guessed. A later replay of that operation is refused, as today.
+4. **Finding that operation.** By the identifier of the result's own commit, not by a text search: a stored result also holds the identifier of its *parent* commit, so a text search would also scrub the operation that came next.
+5. **Confirmation.** Unchanged: the token covers the candidates and the named commits, and naming a candidate needs a new plan and a new token.
+6. **No text in durable records.** The ledger and the stored report hold commit identifiers only. Names of candidate tags are returned in the dry run and never stored, since a name can be the very text to remove.
+7. **Ledger compatibility.** The recorded scope gains `commits`, which is **omitted when empty**. This is a requirement, not a style choice: ledger records are verified against their exact canonical text, so writing an empty list would make every existing record fail verification. An older binary refuses a ledger that contains the new field instead of ignoring it. That is the safe outcome, and it means there is no downgrade after the first redaction that names a commit.
+8. **Restore.** Replaying the ledger into an older backup redacts the named commits that exist there and skips the others, as for every other target.
+9. **Schema.** No migration for the main history: `commit` is already a kind of redaction target, and the triggers allow the update for a named one.
+10. **Branches.** A message on a branch can quote too, but the immutability trigger of branch commits allows an update only for commits that touch a redacted memory. Removing such a quotation needs a migration. The plan therefore reports the **number** of quoting branch commits as not covered, and the migration is a condition for exposing any branch surface. Branches are internal today.
+
+### Residual risk the maintainer has to accept
+
+- Paraphrases, partial titles, translations and quoted **content** are not found. Only the identifier and full titles are searched.
+- Quotations of titles removed by earlier redactions are found only if the owner finds and names them.
+- Quotations in the text of *other memories*, in checkpoints that give a title without an identifier, and in events are not searched for titles.
+- Everything ADR-0033 lists as unmanaged stays so: exports, copies elsewhere, text already sent to a provider.
+- Without a redaction, a message that quotes the *title* of a hidden record is still shown to a restricted reader. The gate recognises identifiers in messages, not titles.
+
+## Compatibility and rollback
+
+| | Part A | Part B |
+| --- | --- | --- |
+| API | breaking: required fields become nullable, numeric references refused for restricted readers | additive: one request field, new report fields |
+| SDKs | both regenerated from the contract | both regenerated |
+| CLI | must print a commit without a number | new option and candidate lists |
+| Database | none | none for the main history |
+| Rollback | revert the code | revert is possible until the first ledger record that names a commit; redacted text never returns |
+
+## Verification plan
+
+Synthetic data only. Each test must fail before its change and pass after it.
+
+Part A, over real HTTP:
+
+1. For a restricted reader, every route that returns a commit, tag, blame or checkpoint, write responses and idempotent replays included, holds no number and no parent.
+2. Twin workspaces, one with additional hidden commits and checkpoints: all answers to the restricted reader are equal apart from identifiers and times.
+3. Numeric references below, at and above the head, visible and hidden, give byte-identical errors.
+4. `head` with a hidden newest commit answers as if that commit did not exist; paging over hidden commits loses and repeats nothing.
+5. Unrestricted readers get the same values as before.
+6. Log paging is measured with many hidden commits between visible ones.
+
+Part B:
+
+1. A quoting commit message, tag name and tag message are reported; a message without a match is not.
+2. A named commit loses its text in the log, detail, diff, blame, the stored operation result and the database files after `compact`; the memory it changed keeps its text, and the next operation is untouched.
+3. Restoring a backup made before the redaction does not bring the text back; `purge_inventory` covers the new case.
+4. Ledgers written before the change verify unchanged; an older binary refuses a ledger with the new field.
+5. Fault injection at the existing points leaves nothing or all of it, and a repeated confirmation is the same operation.
+6. The plan is measured on a large history, because it runs in the writer and searches every message.
+
+The ignored tests in [PR #79](https://github.com/kaiwen-technologies/kaiwen-memory/pull/79) (`a_restricted_agent_cannot_count_hidden_commits`, `a_redaction_plan_reports_commit_messages_that_name_the_record`) already show both gaps and would lose `#[ignore]`. An independent human security review remains necessary. Neither part closes RC-1 or RC-3 by itself.
+
+## Order of implementation
+
+Part B first: it concerns text that every reader can see and removes a false impression of completeness. Part A second, while the SDKs are unpublished and the breaking change is cheap. Separate pull requests.
+
+## Decisions requested
+
+1. Part A: accept A2, with numeric references refused for restricted readers?
+2. Part B: accept B2 and the residual risk listed above?
+3. Part B: accept that no older binary can open the ledger after the first redaction that names a commit?
