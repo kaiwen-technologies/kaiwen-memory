@@ -13,12 +13,24 @@ export class ApiCallError extends Error {
   readonly code: string;
   readonly status: number;
   readonly field?: string;
-  constructor(init: { code: string; message: string; status: number; field?: string }) {
+  /** Revision guard details of a CONFLICT answer (the revision the caller sent and the current one). */
+  readonly expectedRevision?: number;
+  readonly currentRevision?: number;
+  constructor(init: {
+    code: string;
+    message: string;
+    status: number;
+    field?: string;
+    expectedRevision?: number;
+    currentRevision?: number;
+  }) {
     super(init.message);
     this.name = 'ApiCallError';
     this.code = init.code;
     this.status = init.status;
     if (init.field !== undefined) this.field = init.field;
+    if (init.expectedRevision !== undefined) this.expectedRevision = init.expectedRevision;
+    if (init.currentRevision !== undefined) this.currentRevision = init.currentRevision;
   }
 }
 
@@ -32,6 +44,8 @@ export async function readOperation<T>(adapter: PlatformAdapter, call: Operation
     message: e.message,
     status: result.status,
     ...(e.field !== undefined ? { field: e.field } : {}),
+    ...(e.expectedRevision !== undefined ? { expectedRevision: e.expectedRevision } : {}),
+    ...(e.currentRevision !== undefined ? { currentRevision: e.currentRevision } : {}),
   });
 }
 

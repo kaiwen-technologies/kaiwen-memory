@@ -141,6 +141,73 @@ describe('form primitives', () => {
     await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
     expect(trigger).toHaveTextContent('Two');
   });
+
+  it('supports keyboard selection, typeahead, disabled options and form submission, with an inset popup', async () => {
+    const user = userEvent.setup();
+    const submitted: string[] = [];
+    render(
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submitted.push(String(new FormData(e.currentTarget).get('fruit')));
+        }}
+      >
+        <Select
+          name="fruit"
+          defaultValue="apple"
+          items={[
+            { value: 'apple', label: 'Apple' },
+            { value: 'banana', label: 'Banana' },
+            { value: 'blueberry', label: 'Blueberry' },
+            { value: 'grapes', label: 'Grapes' },
+          ]}
+        >
+          <SelectTrigger aria-label="Fruit">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="apple">Apple</SelectItem>
+            <SelectItem value="banana" disabled>
+              Banana
+            </SelectItem>
+            <SelectItem value="blueberry">Blueberry</SelectItem>
+            <SelectItem value="grapes">Grapes</SelectItem>
+          </SelectContent>
+        </Select>
+        <button type="submit">Send</button>
+      </form>,
+    );
+    const trigger = screen.getByRole('combobox', { name: 'Fruit' });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    const listbox = await screen.findByRole('listbox');
+    // The popup is inset like the official shadcn look (padding and rounded rows), so a highlighted row never touches its edge.
+    const popup = document.querySelector('[data-slot=select-content]')!;
+    expect(popup).toHaveClass('p-1', 'rounded-lg');
+    expect(within(listbox).getByRole('option', { name: 'Banana' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    // Typeahead jumps to the matching enabled option.
+    await user.keyboard('g');
+    await waitFor(() =>
+      expect(within(listbox).getByRole('option', { name: 'Grapes' })).toHaveAttribute(
+        'data-highlighted',
+      ),
+    );
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+    expect(trigger).toHaveTextContent('Grapes');
+    // A disabled option cannot be chosen.
+    await user.click(trigger);
+    await user.click(await screen.findByRole('option', { name: 'Banana' }));
+    expect(trigger).toHaveTextContent('Grapes');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+    // The value takes part in the form.
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(submitted).toEqual(['grapes']);
+  });
 });
 
 describe('navigation and disclosure primitives', () => {

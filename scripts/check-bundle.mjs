@@ -1,4 +1,4 @@
-// Fails when internal showcase (/preview) code or strings appear in the production bundle (apps/web/dist).
+// Fails when internal showcase (/preview) or product prototype (/app) code or strings appear in the production bundle (apps/web/dist).
 // Run through `pnpm run fe:check-bundle` (builds first). No dependencies.
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -14,8 +14,17 @@ export const SHOWCASE_MARKERS = [
   'Everything on this page is synthetic', // showcase catalogue (English); lazily registered with the page
   'Bu sayfadaki her şey sentetik', // showcase catalogue (Turkish)
 ];
-/** Chunk or asset file names that belong to the showcase. */
-export const SHOWCASE_FILE_PATTERN = /preview|showcase/i;
+/** Strings that exist only in the product prototype (WP-06I, synthetic data) or its catalogue entries. */
+export const PROTOTYPE_MARKERS = [
+  'kaiwen-prototype-sentinel', // constant of the prototype shell
+  'Demo environment \u2014 synthetic data, no daemon', // prototype catalogue (English); lazily registered
+  'Demo ortam\u0131 \u2014 sentetik veri', // prototype catalogue (Turkish)
+  'Acme Demo Studio', // the synthetic fixture dataset
+];
+/** Every marker checked by default. */
+export const ALL_MARKERS = [...SHOWCASE_MARKERS, ...PROTOTYPE_MARKERS];
+/** Chunk or asset file names that belong to the showcase or the prototype. */
+export const SHOWCASE_FILE_PATTERN = /preview|showcase|prototype/i;
 
 function* walk(dir) {
   for (const name of readdirSync(dir)) {
@@ -25,7 +34,7 @@ function* walk(dir) {
   }
 }
 
-export function findShowcaseLeaks(distDir, markers = SHOWCASE_MARKERS) {
+export function findShowcaseLeaks(distDir, markers = ALL_MARKERS) {
   const leaks = [];
   for (const file of walk(distDir)) {
     const rel = relative(distDir, file);
@@ -44,9 +53,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   const leaks = findShowcaseLeaks(dist);
   if (leaks.length > 0) {
-    console.error('check-bundle: showcase code or strings found in the production bundle:');
+    console.error('check-bundle: showcase or prototype code or strings found in the production bundle:');
     for (const l of leaks) console.error(`  ${l}`);
     process.exit(1);
   }
-  console.log(`check-bundle: OK, no showcase markers in ${relative(root, dist)}`);
+  console.log(`check-bundle: OK, no showcase or prototype markers in ${relative(root, dist)}`);
 }
