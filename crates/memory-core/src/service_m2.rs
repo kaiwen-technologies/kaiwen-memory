@@ -1320,6 +1320,8 @@ impl<S: Store> MemoryService<S> {
         for u in &mut unaffected_support {
             u.supports.retain(|x| vis.sees(x));
         }
+        // a row without supports would say that a withheld one exists
+        unaffected_support.retain(|u| !u.supports.is_empty());
         let mut unaffected_edges = plan.unaffected.clone();
         unaffected_edges.retain(|(a, b)| vis.sees(a) && vis.sees(b));
         conflicts.retain(|c| {

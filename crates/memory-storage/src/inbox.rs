@@ -145,6 +145,11 @@ fn session_from(r: &Row) -> rusqlite::Result<Session> {
     })
 }
 
+/// `,a,b,`: what the checkpoint queries look a label up in.
+fn label_list(labels: &[Privacy]) -> String {
+    labels.iter().fold(",".into(), |l, p| l + p.as_str() + ",")
+}
+
 fn checkpoint_from(r: &Row) -> rusqlite::Result<Checkpoint> {
     Ok(Checkpoint {
         workspace_id: r.get(0)?,
@@ -1388,19 +1393,22 @@ impl InboxReads for SqliteStore {
         ws: &str,
         session_id: Option<&str>,
         project_id: Option<&str>,
+        reader: Option<(&str, &[Privacy])>,
         limit: usize,
     ) -> Result<Vec<Checkpoint>, StoreError> {
         self.content(ws, || {
             rows(
                 self.readers.get()?.conn(),
                 &format!(
-                    "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR session_id = ?2) AND (?3 IS NULL OR project_id = ?3) ORDER BY created_at_us DESC, number DESC LIMIT ?4"
+                    "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR session_id = ?2) AND (?3 IS NULL OR project_id = ?3) AND (?5 IS NULL OR principal_id = ?5 OR instr(?6, ',' || privacy || ',') > 0) ORDER BY created_at_us DESC, number DESC LIMIT ?4"
                 ),
                 vec![
                     ws.to_string().into(),
                     session_id.map(str::to_string).into(),
                     project_id.map(str::to_string).into(),
                     (limit as i64).into(),
+                    reader.map(|r| r.0.to_string()).into(),
+                    label_list(reader.map_or(&[], |r| r.1)).into(),
                 ],
                 checkpoint_from,
             )
@@ -1414,11 +1422,6 @@ impl InboxReads for SqliteStore {
         without_task: Option<&str>,
     ) -> Result<Option<Checkpoint>, StoreError> {
         self.content(ws, || {
-            let allowed = privacy
-                .iter()
-                .map(|p| p.as_str())
-                .collect::<Vec<_>>()
-                .join(",");
             Ok(rows(
                 self.readers.get()?.conn(),
                 &format!(
@@ -1427,7 +1430,7 @@ impl InboxReads for SqliteStore {
                 vec![
                     ws.to_string().into(),
                     project_id.map(str::to_string).into(),
-                    format!(",{allowed},").into(),
+                    label_list(privacy).into(),
                     without_task.map(str::to_string).into(),
                 ],
                 checkpoint_from,

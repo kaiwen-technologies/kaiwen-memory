@@ -3,7 +3,7 @@
 //! Same rules as every other operation: access check first, validation, trust rules, atomic writes
 //! through the storage port. Nothing here calls a model, a network or a tool.
 
-use super::disclosure::{PolicyView, ViewLabels};
+use super::disclosure::{PolicyView, ViewLabels, Visibility};
 use super::*;
 use crate::capture::{CaptureError, check_path, read_chunk, source_key};
 use crate::consolidate::statements;
@@ -319,6 +319,21 @@ pub(super) fn stale() -> E {
         message: "the basis of the package changed while it was made".into(),
         items: Vec::new(),
     }
+}
+
+/// Why a checkpoint may be out of date: something its reader may see was committed after it.
+const MEMORY_CHANGED: &str = "memory changed after the checkpoint";
+
+/// The labels a reader at `d` may receive.
+fn permitted_labels(d: &Destination) -> Vec<Privacy> {
+    [
+        Privacy::LocalOnly,
+        Privacy::TrustedAgents,
+        Privacy::Shareable,
+    ]
+    .into_iter()
+    .filter(|l| d.permits(*l))
+    .collect()
 }
 
 /// The destination is decided from server-side policy. Agents cannot widen their binding.
@@ -1190,7 +1205,7 @@ impl<S: Store> MemoryService<S> {
         )];
         let summary = self
             .store
-            .list_checkpoints(ws, Some(sid), None, 50)
+            .list_checkpoints(ws, Some(sid), None, None, 50)
             .map_err(map)?
             .into_iter()
             .find(|c| c.body.task != RECOVERY_CHECKPOINT_TASK);
@@ -2194,7 +2209,7 @@ impl<S: Store> MemoryService<S> {
         }
         let since = self
             .store
-            .list_checkpoints(ws, None, None, 100)
+            .list_checkpoints(ws, None, None, None, 100)
             .map_err(map)?
             .into_iter()
             .filter(|c| c.principal_id == p.id && !c.body.is_recovery())
@@ -2223,17 +2238,6 @@ impl<S: Store> MemoryService<S> {
             || destination(p, policy.routes(), None).is_ok_and(|d| d.permits(c.privacy))
     }
 
-    fn visible_checkpoint(&self, p: &Principal, ws: &str, id: &str) -> Result<Checkpoint, E> {
-        let policy = self.policy_view(ws)?;
-        let c = self
-            .store
-            .get_checkpoint(ws, id)
-            .map_err(map)?
-            .filter(|c| self.may_see(p, &policy, c))
-            .ok_or(E::NotFound)?;
-        Ok(Self::filtered(p, &policy, c))
-    }
-
     /// A reader other than the author only learns of references the firewall permits.
     fn filtered(p: &Principal, policy: &PolicyView, mut c: Checkpoint) -> Checkpoint {
         if c.principal_id != p.id {
@@ -2248,35 +2252,83 @@ impl<S: Store> MemoryService<S> {
         c
     }
 
+    /// A commit after `seq` that the reader may see, or that changed a record it sees or its validity
+    /// (the commit itself may be withheld for something else it mentions). Others do not count: to this
+    /// reader they do not exist.
+    fn changed_after(&self, vis: &Visibility, ws: &str, seq: u64) -> Result<bool, E> {
+        // the newest commit decides for a reader who sees them all
+        let size = if vis.unrestricted() { 1 } else { 100 };
+        let mut before = None;
+        loop {
+            let batch = self
+                .store
+                .list_commits(ws, None, before, size)
+                .map_err(map)?;
+            for c in &batch {
+                if c.commit.seq <= seq {
+                    return Ok(false);
+                }
+                let marked = c.events.iter().any(|e| {
+                    e.kind.starts_with("validity_")
+                        // another mark on a record that stays as it is would show a hidden cause
+                        && e.detail["from"] != e.detail["to"]
+                        && e.memory_id.as_deref().is_some_and(|m| vis.sees(m))
+                });
+                if marked
+                    || c.changes.iter().any(|x| vis.sees(&x.memory_id))
+                    || self.commit_visible(vis, c)?
+                {
+                    return Ok(true);
+                }
+            }
+            if batch.len() < size {
+                return Ok(false);
+            }
+            before = batch.last().map(|c| c.commit.seq);
+        }
+    }
+
+    /// `vis`: what the reader sees; `None` if its destination is unknown (then it sees nothing).
+    /// `author`: the reader, if it is also shown its own checkpoints whatever their label. Only
+    /// what the reader may see can outdate `c`.
     fn status_of(
         &self,
         ws: &str,
         c: Checkpoint,
-        visible: impl Fn(&str) -> bool,
+        vis: Option<&Visibility>,
+        author: Option<&str>,
     ) -> Result<CheckpointStatus, E> {
+        let visible = |id: &str| vis.is_some_and(|v| v.sees(id));
         let mut reasons = Vec::new();
+        let labels = match vis {
+            Some(Visibility::Limited { destination, .. }) => permitted_labels(destination),
+            Some(Visibility::All) => permitted_labels(&Destination::Local),
+            None => Vec::new(),
+        };
+        let reader = Some((author.unwrap_or_default(), labels.as_slice()));
         let latest = self
             .store
-            .list_checkpoints(ws, Some(&c.session_id), None, 1)
+            .list_checkpoints(ws, Some(&c.session_id), None, reader, 1)
             .map_err(map)?;
         if latest.first().is_some_and(|l| l.number > c.number) {
             reasons.push("a newer checkpoint exists for this session".to_string());
         }
-        let head = self
-            .store
-            .list_commits(ws, None, None, 1)
-            .map_err(map)?
-            .first()
-            .map_or(0, |s| s.commit.seq);
-        if head > c.memory_commit_seq {
-            reasons.push("memory changed after the checkpoint".into());
+        let later = match vis {
+            Some(v) => self.changed_after(v, ws, c.memory_commit_seq)?,
+            None => false,
+        };
+        if later {
+            reasons.push(MEMORY_CHANGED.into());
         }
-        let (mut changed, mut checked) = (false, false);
+        let (mut changed, mut checked, mut unavailable) = (false, false, false);
         for r in Self::checkpoint_refs(&c) {
             if !visible(&r.0) {
+                unavailable = true;
                 continue;
             }
             let Some(m) = self.store.get_memory(ws, &r.0).map_err(map)? else {
+                // no record has this id: to a restricted reader the same as a hidden one
+                unavailable |= !vis.is_some_and(Visibility::unrestricted);
                 continue;
             };
             checked = true;
@@ -2299,7 +2351,8 @@ impl<S: Store> MemoryService<S> {
             "current"
         } else if changed {
             "stale"
-        } else if !checked && head > c.memory_commit_seq {
+        } else if vis.is_none() || (!checked && (later || unavailable)) {
+            // also when nothing it rests on can be judged: said whether or not that has changed
             "needs_review"
         } else {
             "current"
@@ -2333,12 +2386,20 @@ impl<S: Store> MemoryService<S> {
 
     pub fn get_checkpoint(&self, p: &Principal, ws: &str, id: &str) -> Result<CheckpointStatus, E> {
         self.coherent(p, ws, || {
-            let c = self.visible_checkpoint(p, ws, id)?;
             let policy = self.policy_view(ws)?;
-            let dest = destination(p, policy.routes(), None).ok();
-            self.status_of(ws, c, |m| {
-                dest.as_ref().is_some_and(|d| d.permits(policy.label(m)))
-            })
+            let c = self
+                .store
+                .get_checkpoint(ws, id)
+                .map_err(map)?
+                .filter(|c| self.may_see(p, &policy, c))
+                .ok_or(E::NotFound)?;
+            let vis = destination(p, policy.routes(), None)
+                .ok()
+                .map(|d| Visibility::at(d, policy));
+            // judged with every reference, as a handoff is; shown without the withheld ones
+            let mut status = self.status_of(ws, c, vis.as_ref(), Some(&p.id))?;
+            status.checkpoint = Self::filtered(p, &self.policy_view(ws)?, status.checkpoint);
+            Ok(status)
         })
     }
 
@@ -2352,12 +2413,17 @@ impl<S: Store> MemoryService<S> {
     ) -> Result<Vec<Checkpoint>, E> {
         self.access(p, ws, Need::Read)?;
         let policy = self.policy_view(ws)?;
-        let mut v = self
+        let labels = destination(p, policy.routes(), None)
+            .map(|d| permitted_labels(&d))
+            .unwrap_or_default();
+        let reader = Some((p.id.as_str(), labels.as_slice()));
+        let v = self
             .store
-            .list_checkpoints(ws, session_id, project_id, self.limit(limit)?)
+            .list_checkpoints(ws, session_id, project_id, reader, self.limit(limit)?)
             .map_err(map)?;
-        v.retain(|c| self.may_see(p, &policy, c));
         Ok(v.into_iter()
+            // the query already left these out; the gate decides
+            .filter(|c| self.may_see(p, &policy, c))
             .map(|c| Self::filtered(p, &policy, c))
             .collect())
     }
@@ -2374,14 +2440,7 @@ impl<S: Store> MemoryService<S> {
         self.access(p, ws, Need::Read)?;
         let policy = self.policy_view(ws)?;
         let dest = destination(p, policy.routes(), None)?;
-        let permitted: Vec<Privacy> = [
-            Privacy::LocalOnly,
-            Privacy::TrustedAgents,
-            Privacy::Shareable,
-        ]
-        .into_iter()
-        .filter(|l| dest.permits(*l))
-        .collect();
+        let permitted = permitted_labels(&dest);
         let latest = |without: Option<&str>| {
             self.store
                 .latest_checkpoint(ws, project_id, &permitted, without)
@@ -2466,8 +2525,9 @@ impl<S: Store> MemoryService<S> {
             return Err(stale());
         }
         let labels = PolicyView::new(snap.policy.clone(), ws, &*self.store);
-        let permitted = |id: &str| dest.permits(labels.label(id));
-        let status = self.status_of(ws, c.clone(), permitted)?;
+        let vis = Visibility::at(dest.clone(), labels);
+        let permitted = |id: &str| vis.sees(id);
+        let status = self.status_of(ws, c.clone(), Some(&vis), None)?;
         let b = &c.body;
         let mut lines = vec![format!("HANDOFF checkpoint {} #{}\n", c.id, c.number)];
         if status.freshness == "current" {
@@ -2492,8 +2552,15 @@ impl<S: Store> MemoryService<S> {
                 }
             }
         } else {
+            let why = if status.freshness == "stale"
+                || status.reasons.iter().any(|r| r == MEMORY_CHANGED)
+            {
+                "memory changed since this summary was written, so its text is withheld. It is not the current state."
+            } else {
+                "what this summary rests on is not available here, so it cannot be checked and its text is withheld. Do not take it for the current state."
+            };
             lines.push(format!(
-                "{}: memory changed since this summary was written, so its text is withheld. It is not the current state. Current records, if any, follow.\n",
+                "{}: {why} Current records, if any, follow.\n",
                 status.freshness.to_uppercase()
             ));
         }

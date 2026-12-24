@@ -342,11 +342,14 @@ pub trait InboxReads {
         state: Option<&str>,
         limit: usize,
     ) -> Result<Vec<MemoryCandidate>, StoreError>;
+    /// Newest first. `reader` (a principal and the labels it may receive) leaves out what others
+    /// wrote under another label, before `limit` is applied.
     fn list_checkpoints(
         &self,
         ws: &str,
         session_id: Option<&str>,
         project_id: Option<&str>,
+        reader: Option<(&str, &[Privacy])>,
         limit: usize,
     ) -> Result<Vec<Checkpoint>, StoreError>;
     /// The newest checkpoint with one of these privacy labels, optionally skipping one task text.

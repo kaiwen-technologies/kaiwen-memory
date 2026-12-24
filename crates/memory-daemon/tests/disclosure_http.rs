@@ -633,3 +633,397 @@ fn a_bound_agent_may_narrow_but_not_widen_and_cannot_name_an_unknown_destination
     d.bind("local");
     assert_eq!(d.context(&d.agent, &d.agent_session, Some("cloud")).0, 201);
 }
+
+// ------------------------------------------- hidden records must not show in what is answered
+
+impl World {
+    /// `world()` with the agent bound to the external provider, and a session of its own.
+    fn bound() -> (World, String) {
+        let w = world();
+        w.f.ok(
+            "PUT",
+            &format!("{}/sharing/bindings", w.base),
+            Some(json!({"principal_id": w.agent_id, "destination": "cloud"})),
+        );
+        let session = w.session(&w.agent);
+        (w, session)
+    }
+    fn session(&self, c: &Client) -> String {
+        let body = json!({"client_type": "synthetic-client"});
+        s(&self.sent(c, "POST", "sessions", Some(body))["id"])
+    }
+    /// A successful request below the workspace.
+    fn sent(&self, c: &Client, m: &str, path: &str, b: Option<Value>) -> Value {
+        let (status, j) = call(c, m, &format!("{}/{path}", self.base), b);
+        assert!(status < 300, "{m} {path}: {status} {j}");
+        j
+    }
+    /// The owner records a memory; `shared` lets the agent see it.
+    fn memory(&self, title: &str, shared: bool) -> String {
+        let body = json!({"title": title, "content": format!("{title} content")});
+        let id = s(&self.sent(&self.f.owner, "POST", "memories", Some(body))["memory"]["id"]);
+        if shared {
+            self.label(&id, "shareable");
+        }
+        id
+    }
+    fn label(&self, id: &str, privacy: &str) {
+        let body = json!({"privacy": privacy});
+        self.sent(
+            &self.f.owner,
+            "PUT",
+            &format!("sharing/memories/{id}"),
+            Some(body),
+        );
+    }
+    fn depends(&self, src: &str, dst: &str) {
+        let body = json!({"kind": "depends_on", "src": src, "dst": dst});
+        self.sent(&self.f.owner, "POST", "relations", Some(body));
+    }
+    fn checkpoint(&self, c: &Client, session: &str, task: &str, privacy: &str) -> String {
+        let body = json!({"session_id": session, "task": task, "remaining": ["r"],
+                          "privacy": privacy});
+        s(&self.sent(c, "POST", "checkpoints", Some(body))["checkpoint"]["id"])
+    }
+}
+
+/// RC-3: withheld checkpoints are skipped before the page is cut, so a short page never tells how
+/// many there are.
+#[test]
+fn withheld_checkpoints_never_shorten_a_page() {
+    let (w, session) = World::bound();
+    let mut own: Vec<String> = (0..3)
+        .map(|n| w.checkpoint(&w.agent, &session, &format!("own {n}"), "local_only"))
+        .collect();
+    own.reverse();
+    let hidden = w.session(&w.f.owner);
+    for n in 0..4 {
+        w.checkpoint(&w.f.owner, &hidden, &format!("{MARK} {n}"), "local_only");
+    }
+    let ids = |c: &Client, path: &str| -> Vec<String> {
+        w.sent(c, "GET", path, None)["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| s(&x["id"]))
+            .collect()
+    };
+    assert_eq!(ids(&w.agent, "checkpoints?limit=2"), own[..2]);
+    assert_eq!(ids(&w.agent, "checkpoints?limit=50"), own);
+    let foreign = format!("checkpoints?session_id={hidden}&limit=2");
+    assert!(ids(&w.agent, &foreign).is_empty());
+    // the owner is not restricted: the newest come first, whoever wrote them
+    let owner = ids(&w.f.owner, "checkpoints?limit=5");
+    assert_eq!(owner.len(), 5);
+    assert_eq!(owner[4], own[0]);
+}
+
+/// A change the reader may not see is not "memory changed after the checkpoint" for that reader.
+#[test]
+fn a_hidden_change_leaves_the_freshness_of_a_checkpoint_alone() {
+    let (w, _) = World::bound();
+    // written by the owner for sharing: an agent cannot widen a checkpoint of its own
+    let session = w.session(&w.f.owner);
+    let id = w.checkpoint(
+        &w.f.owner,
+        &session,
+        "resume the synthetic task",
+        "shareable",
+    );
+    let shown = |c: &Client| {
+        let one = w.sent(c, "GET", &format!("checkpoints/{id}"), None);
+        let handoff = w.sent(
+            c,
+            "POST",
+            &format!("checkpoints/{id}/handoff"),
+            Some(json!({})),
+        );
+        (one, handoff)
+    };
+    let before = shown(&w.agent);
+    assert_eq!(before.0["freshness"], "current", "{}", before.0);
+    w.memory(&format!("{MARK} later"), false);
+    assert_eq!(shown(&w.agent), before);
+    // the unrestricted owner is told, as before
+    let owner = shown(&w.f.owner);
+    assert_eq!(owner.0["freshness"], "needs_review", "{}", owner.0);
+    // and so is the agent once something it may see has changed
+    let visible = w.memory("codec later", true);
+    let after = shown(&w.agent);
+    assert_eq!(after.0["freshness"], "needs_review", "{}", after.0);
+    assert_eq!(after.1["freshness"], "needs_review", "{}", after.1);
+    assert!(!after.1.to_string().contains(&visible));
+}
+
+/// Not telling a reader about a hidden change must not turn an old summary into a current one.
+#[test]
+fn a_summary_that_cannot_be_judged_is_never_current() {
+    let (w, _) = World::bound();
+    let owner = &w.f.owner;
+    let session = w.session(owner);
+    let freshness = |c: &Client, id: &str| {
+        let one = w.sent(c, "GET", &format!("checkpoints/{id}"), None);
+        let path = format!("checkpoints/{id}/handoff");
+        let handed = w.sent(c, "POST", &path, Some(json!({})));
+        assert_eq!(one["freshness"], handed["freshness"], "{one} {handed}");
+        s(&one["freshness"])
+    };
+    // the only record it rests on is corrected and hidden
+    let fact = w.memory("codec fact", true);
+    let body = json!({"session_id": session, "task": "use the old codec", "privacy": "shareable",
+                      "decisions": [{"memory_id": fact, "revision": 1}]});
+    let made = w.sent(owner, "POST", "checkpoints", Some(body));
+    let resting = s(&made["checkpoint"]["id"]);
+    assert_eq!(freshness(&w.agent, &resting), "current");
+    w.label(&fact, "local_only");
+    // the answer is the same before and after the hidden record changes
+    assert_eq!(freshness(&w.agent, &resting), "needs_review");
+    let path = format!("memories/{fact}");
+    let body = json!({"expected_revision": 1, "content": "corrected"});
+    w.sent(owner, "PATCH", &path, Some(body));
+    assert_eq!(freshness(&w.agent, &resting), "needs_review");
+
+    // a visible record changes in a commit that also names a hidden one, behind a long run of
+    // commits the agent may not see
+    let plain = w.checkpoint(owner, &session, "plain summary", "shareable");
+    assert_eq!(freshness(&w.agent, &plain), "current");
+    let body = json!({"expected_revision": 1, "content": "changed",
+                      "message": format!("see {}", w.hidden)});
+    let path = format!("memories/{}", w.visible);
+    w.sent(owner, "PATCH", &path, Some(body));
+    for n in 0..101 {
+        w.memory(&format!("{MARK} {n}"), false);
+    }
+    assert_eq!(freshness(&w.agent, &plain), "needs_review");
+
+    // a hidden record supersedes one the agent sees: only its validity changes
+    let old = w.memory("codec old", true);
+    let plain = w.checkpoint(owner, &session, "another plain summary", "shareable");
+    assert_eq!(freshness(&w.agent, &plain), "current");
+    let body = json!({"kind": "supersedes", "src": w.hidden, "dst": old});
+    w.sent(owner, "POST", "relations", Some(body));
+    let seen = w.sent(&w.agent, "GET", &format!("memories/{old}"), None);
+    assert!(seen.to_string().contains("superseded"), "{seen}");
+    assert_eq!(freshness(&w.agent, &plain), "needs_review");
+
+    // a second hidden mark on it changes nothing the agent can see
+    let plain = w.checkpoint(owner, &session, "one more summary", "shareable");
+    let other = w.memory(&format!("{MARK} other"), false);
+    let body = json!({"kind": "supersedes", "src": other, "dst": old});
+    w.sent(owner, "POST", "relations", Some(body));
+    assert_eq!(freshness(&w.agent, &plain), "current");
+
+    // an agent without a destination can judge nothing, not even its own summary
+    let (_, unbound) = w.f.agent(w.base.rsplit('/').next().unwrap(), "unbound");
+    let own = w.checkpoint(&unbound, &w.session(&unbound), "own", "local_only");
+    let one = w.sent(&unbound, "GET", &format!("checkpoints/{own}"), None);
+    assert_eq!(one["freshness"], "needs_review", "{one}");
+}
+
+/// A summary that names an unknown record is not out of date for a reader who is shown everything.
+#[test]
+fn an_unknown_reference_does_not_outdate_a_checkpoint_for_the_owner() {
+    let (w, _) = World::bound();
+    let owner = &w.f.owner;
+    let session = w.session(owner);
+    let task = format!("see mem_{}", "0".repeat(32));
+    let id = w.checkpoint(owner, &session, &task, "shareable");
+    let path = format!("checkpoints/{id}");
+    let one = w.sent(owner, "GET", &path, None);
+    assert_eq!(one["freshness"], "current", "{one}");
+    assert_eq!(one["outdated"], json!(false), "{one}");
+    let handed = w.sent(owner, "POST", &format!("{path}/handoff"), Some(json!({})));
+    assert!(handed.to_string().contains(&task), "{handed}");
+    // the agent cannot tell an unknown record from a hidden one
+    let one = w.sent(&w.agent, "GET", &path, None);
+    assert_eq!(one["freshness"], "needs_review", "{one}");
+}
+
+/// A handoff withheld because it cannot be judged does not claim that memory changed.
+#[test]
+fn a_handoff_that_cannot_be_judged_claims_no_change() {
+    let (w, _) = World::bound();
+    let owner = &w.f.owner;
+    let session = w.session(owner);
+    let handoff = |id: &str| {
+        let path = format!("checkpoints/{id}/handoff");
+        let body = json!({"destination": "cloud"});
+        w.sent(owner, "POST", &path, Some(body)).to_string()
+    };
+    let body = json!({"session_id": session, "task": "rests on a hidden record",
+                      "privacy": "shareable",
+                      "decisions": [{"memory_id": w.hidden, "revision": 1}]});
+    let made = w.sent(owner, "POST", "checkpoints", Some(body));
+    let id = s(&made["checkpoint"]["id"]);
+    let text = handoff(&id);
+    assert!(
+        text.contains("NEEDS_REVIEW: what this summary rests on"),
+        "{text}"
+    );
+    assert!(!text.contains("memory changed"), "{text}");
+    assert!(!text.contains("rests on a hidden record"), "{text}");
+    // once something this destination may see has changed, it says so
+    w.memory("codec afterwards", true);
+    let text = handoff(&id);
+    assert!(
+        text.contains("NEEDS_REVIEW: memory changed since"),
+        "{text}"
+    );
+}
+
+/// A newer checkpoint of the same session that the reader may not have does not outdate this one.
+#[test]
+fn a_hidden_newer_checkpoint_does_not_outdate_an_older_one() {
+    let (w, _) = World::bound();
+    let session = w.session(&w.f.owner);
+    let id = w.checkpoint(&w.f.owner, &session, "first", "shareable");
+    let shown = |c: &Client| {
+        let one = w.sent(c, "GET", &format!("checkpoints/{id}"), None);
+        let path = format!("checkpoints/{id}/handoff");
+        (one, w.sent(c, "POST", &path, Some(json!({}))))
+    };
+    let before = shown(&w.agent);
+    assert_eq!(before.0["outdated"], json!(false), "{}", before.0);
+    w.checkpoint(&w.f.owner, &session, MARK, "local_only");
+    assert_eq!(shown(&w.agent), before);
+    assert_eq!(shown(&w.f.owner).0["outdated"], json!(true));
+    // what the owner hands to the provider does not mention it either
+    let path = format!("checkpoints/{id}/handoff");
+    let body = json!({"destination": "cloud"});
+    let handed = w.sent(&w.f.owner, "POST", &path, Some(body));
+    assert_eq!(handed["outdated"], json!(false), "{handed}");
+    w.checkpoint(&w.f.owner, &session, "third", "shareable");
+    let after = shown(&w.agent);
+    assert_eq!(after.0["outdated"], json!(true), "{}", after.0);
+    assert_eq!(after.1["outdated"], json!(true), "{}", after.1);
+}
+
+/// The two lists of what an impact preview found unaffected, with records in them.
+#[test]
+fn an_impact_preview_does_not_show_that_a_hidden_support_exists() {
+    let (w, _) = World::bound();
+    let (root, other) = (w.memory("root", true), w.memory("other support", true));
+    let (alone, helped) = (w.memory("alone", true), w.memory("helped", true));
+    w.depends(&alone, &root);
+    w.depends(&helped, &root);
+    w.depends(&helped, &other);
+    let preview = |c: &Client| {
+        let body = json!({"proposal": "archive", "expected_revision": 1});
+        let mut j = w.sent(c, "POST", &format!("memories/{root}/impact"), Some(body));
+        // binds a write to everything the evaluation read; it names and counts nothing
+        j["state_token"] = Value::Null;
+        j
+    };
+    let before = preview(&w.agent);
+    let rows = |j: &Value| j["unaffected_support"].as_array().unwrap().clone();
+    assert_eq!(rows(&before).len(), 1, "{before}");
+    assert_eq!(rows(&before)[0]["dependent"], json!(helped));
+    assert_eq!(rows(&before)[0]["supports"], json!([other]));
+    // `alone` now also rests on a record the agent may not see, and so does `helped`
+    w.depends(&alone, &w.hidden);
+    w.depends(&helped, &w.hidden);
+    assert_eq!(preview(&w.agent), before);
+    let owner = preview(&w.f.owner);
+    assert_eq!(rows(&owner).len(), 2, "{owner}");
+    assert!(owner.to_string().contains(&w.hidden));
+}
+
+/// `redacted` on a receipt says that something the reader was GIVEN is withheld now. It is never
+/// set because of a record the reader was not given.
+#[test]
+fn a_receipt_is_flagged_only_for_records_its_reader_was_given() {
+    let (w, session) = World::bound();
+    let (first, second) = (
+        w.memory("codec first", true),
+        w.memory("codec second", true),
+    );
+    let body = json!({"session_id": session, "query": "codec"});
+    let made = w.sent(&w.agent, "POST", "context", Some(body));
+    let given = made["receipt"]["items"].to_string();
+    assert!(given.contains(&first) && given.contains(&second), "{made}");
+    let path = format!("context/{}", s(&made["context_id"]));
+    let seen = w.sent(&w.agent, "GET", &path, None);
+    assert_eq!(seen["redacted"], json!(false));
+    w.memory(&format!("codec {MARK} more"), false);
+    w.depends(&second, &w.hidden);
+    assert_eq!(
+        w.sent(&w.agent, "GET", &path, None)["redacted"],
+        json!(false)
+    );
+    w.label(&second, "local_only");
+    let after = w.sent(&w.agent, "GET", &path, None);
+    assert_eq!(after["redacted"], json!(true), "{after}");
+    assert!(!after.to_string().contains(&second), "{after}");
+}
+
+// Open gaps. Each test states what is wanted and fails today; it loses `#[ignore]` with its fix.
+
+#[test]
+#[ignore = "open: commit numbers show restricted agents that hidden commits exist"]
+fn a_restricted_agent_cannot_count_hidden_commits() {
+    let (w, _) = World::bound();
+    let first = w.memory("codec first", true);
+    w.memory(&format!("{MARK} between"), false);
+    let second = w.memory("codec second", true);
+    let commits = w.sent(&w.agent, "GET", "commits", None);
+    let commits = commits["items"].as_array().unwrap();
+    let of = |id: &str| {
+        commits
+            .iter()
+            .find(|c| c.to_string().contains(id))
+            .unwrap_or_else(|| panic!("no commit of {id}"))
+    };
+    let (a, b) = (&of(&first)["commit"], &of(&second)["commit"]);
+    eprintln!(
+        "numbers {} and {}, parent {}",
+        a["seq"], b["seq"], b["parent_commit_id"]
+    );
+    assert!(
+        a["seq"].is_null() && b["seq"].is_null(),
+        "numbered: {a} {b}"
+    );
+    assert!(
+        b["parent_commit_id"].is_null() || b["parent_commit_id"] == a["commit_id"],
+        "the parent is a commit the agent may not see: {b}"
+    );
+}
+
+#[test]
+#[ignore = "open: a redaction plan does not report messages of other commits that quote the record"]
+fn a_redaction_plan_reports_commit_messages_that_name_the_record() {
+    let (w, _) = World::bound();
+    let owner = &w.f.owner;
+    let body = json!({"expected_revision": 1, "content": "changed",
+                      "message": format!("aligned with {} codec {MARK}", w.hidden)});
+    w.sent(
+        owner,
+        "PATCH",
+        &format!("memories/{}", w.visible),
+        Some(body),
+    );
+    let plan = json!({"memory_ids": [w.hidden], "dry_run": true});
+    let planned = w.sent(owner, "POST", "redactions", Some(plan));
+    let confirm = json!({"memory_ids": [w.hidden], "confirm": planned["token"]});
+    let done = w.sent(owner, "POST", "redactions", Some(confirm));
+    assert_eq!(done["dry_run"], json!(false));
+    let left = w.sent(owner, "GET", "commits", None).to_string();
+    let reported = planned["candidate_commits"]
+        .as_array()
+        .is_some_and(|c| !c.is_empty());
+    assert!(
+        !left.contains(MARK) || reported,
+        "the title is still in a commit message and the plan did not say so"
+    );
+}
+
+#[test]
+#[ignore = "open: an exclusion reason shows a restricted agent that a hidden support exists"]
+fn a_compilation_does_not_show_that_a_hidden_support_exists() {
+    let (w, session) = World::bound();
+    let claim = w.memory("codec claim", true);
+    w.depends(&claim, &w.hidden);
+    let body = json!({"session_id": session, "query": "codec claim"});
+    let made = w.sent(&w.agent, "POST", "context", Some(body));
+    let text = made["receipt"]["exclusions"].to_string();
+    assert!(!text.contains("required_support_unavailable"), "{text}");
+}
