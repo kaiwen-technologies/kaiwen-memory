@@ -48,7 +48,7 @@ The refetched failed read of the new generation stays in the cache (it belongs t
 
 ### Product prototype
 
-The product prototype (local branch `feat/wp06j-advanced-prototype`, not part of this change) is mock-only. Its mock adapter still returns unmasked text in some derived responses (impact titles, receipts, replay, conflicts) and relies on the screens to withhold it. That must be corrected in the prototype before its final acceptance, and it is no evidence for RC-2.
+The product prototype (PR #78, merge `e2161f2`) is mock-only. Its mock adapter masks derived responses (impact, receipts, replay, conflicts) before they reach the screens. This is a property of the mock and no evidence for RC-2.
 
 ## UI direction
 
