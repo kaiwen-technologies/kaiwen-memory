@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "version": "1.4.0"
+    "version": "1.5.0"
   },
   "paths": {
     "/v1/admin/backup": {
@@ -11770,8 +11770,12 @@
             "type": "string"
           },
           "depth": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int32",
+            "description": "Distance from the origin of the change; null when it is withheld from this caller, because\nrecords on the path are.",
             "minimum": 0
           },
           "memory_id": {
@@ -12888,8 +12892,12 @@
             "minimum": 0
           },
           "policy_revision": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
+            "description": "Counts the changes of the sharing policy; null when it is withheld from this caller.",
             "minimum": 0
           },
           "policy_version": {
@@ -12915,7 +12923,7 @@
           },
           "redacted": {
             "type": "boolean",
-            "description": "Entries were removed because the caller may no longer see them."
+            "description": "Entries were removed because the caller may no longer see them. The compilation had named\nthem to the same principal, so this says that access was narrowed, not that there are others."
           },
           "session_id": {
             "type": "string"
@@ -14128,8 +14136,12 @@
         ],
         "properties": {
           "depth": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int32",
+            "description": "Distance from the origin of the change; null when it is withheld from this caller, because\nrecords on the path are.",
             "minimum": 0
           },
           "from": {
@@ -14173,8 +14185,12 @@
             "type": "string"
           },
           "depth": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int32",
+            "description": "Distance from the origin of the change; null when it is withheld from this caller, because\nrecords on the path are.",
             "minimum": 0
           },
           "id": {

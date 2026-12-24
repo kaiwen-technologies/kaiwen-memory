@@ -15,7 +15,8 @@ T = TypeVar("T", bound="ValidityChangeDto")
 class ValidityChangeDto:
     """
     Attributes:
-        depth (int):
+        depth (int | None): Distance from the origin of the change; null when it is withheld from this caller, because
+            records on the path are.
         from_ (str):
         memory_id (str):
         path (list[str]):
@@ -24,7 +25,7 @@ class ValidityChangeDto:
         mark_id (None | str | Unset):
     """
 
-    depth: int
+    depth: int | None
     from_: str
     memory_id: str
     path: list[str]
@@ -34,6 +35,7 @@ class ValidityChangeDto:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        depth: int | None
         depth = self.depth
 
         from_ = self.from_
@@ -72,7 +74,13 @@ class ValidityChangeDto:
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
         d = dict(src_dict)
-        depth = d.pop("depth")
+
+        def _parse_depth(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        depth = _parse_depth(d.pop("depth"))
 
         from_ = d.pop("from")
 

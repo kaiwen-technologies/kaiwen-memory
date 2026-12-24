@@ -919,7 +919,9 @@ pub struct ReceiptDto {
     pub query_sha256: Option<String>,
     /// The commit the package describes; null when it is withheld from this caller.
     pub memory_commit_seq: Option<u64>,
-    pub policy_revision: u64,
+    /// Counts the changes of the sharing policy; null when it is withheld from this caller.
+    #[schema(required = true)]
+    pub policy_revision: Option<u64>,
     pub grant: String,
     pub compiler_version: String,
     pub policy_version: String,
@@ -936,7 +938,8 @@ pub struct ReceiptDto {
     pub exclusions: Vec<ExclusionDto>,
     pub delta: Option<DeltaDto>,
     pub created_at: String,
-    /// Entries were removed because the caller may no longer see them.
+    /// Entries were removed because the caller may no longer see them. The compilation had named
+    /// them to the same principal, so this says that access was narrowed, not that there are others.
     pub redacted: bool,
 }
 
@@ -956,7 +959,8 @@ impl ReceiptDto {
             project_id: r.project_id.clone(),
             query_sha256: r.query_sha256.clone(),
             memory_commit_seq: commit_seq,
-            policy_revision: r.policy_revision,
+            // it counts changes of hidden records too, so it is withheld with the commit number
+            policy_revision: commit_seq.map(|_| r.policy_revision),
             grant: r.grant.clone(),
             compiler_version: r.compiler_version.clone(),
             policy_version: r.policy_version.clone(),

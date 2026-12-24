@@ -15,7 +15,8 @@ class ImpactNodeDto:
     Attributes:
         already_marked (bool):
         current_validity (str):
-        depth (int):
+        depth (int | None): Distance from the origin of the change; null when it is withheld from this caller, because
+            records on the path are.
         memory_id (str):
         path (list[str]):
         protected (bool): Carries user authority or is confirmed: it will be flagged for review, never rewritten.
@@ -25,7 +26,7 @@ class ImpactNodeDto:
 
     already_marked: bool
     current_validity: str
-    depth: int
+    depth: int | None
     memory_id: str
     path: list[str]
     protected: bool
@@ -38,6 +39,7 @@ class ImpactNodeDto:
 
         current_validity = self.current_validity
 
+        depth: int | None
         depth = self.depth
 
         memory_id = self.memory_id
@@ -74,7 +76,12 @@ class ImpactNodeDto:
 
         current_validity = d.pop("current_validity")
 
-        depth = d.pop("depth")
+        def _parse_depth(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        depth = _parse_depth(d.pop("depth"))
 
         memory_id = d.pop("memory_id")
 

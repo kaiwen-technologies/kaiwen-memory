@@ -10,6 +10,11 @@ use memory_core::{
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+/// The service empties a path that holds withheld records; its length would count them.
+fn known_depth(depth: u32, path: &[String]) -> Option<u32> {
+    (depth == 0 || !path.is_empty()).then_some(depth)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ValidityMarkDto {
     pub id: String,
@@ -19,7 +24,10 @@ pub struct ValidityMarkDto {
     pub trigger_memory_id: Option<String>,
     pub trigger_revision: Option<u64>,
     pub relation_id: Option<String>,
-    pub depth: u32,
+    /// Distance from the origin of the change; null when it is withheld from this caller, because
+    /// records on the path are.
+    #[schema(required = true)]
+    pub depth: Option<u32>,
     pub path: Vec<String>,
     pub created_at: String,
 }
@@ -33,7 +41,7 @@ impl From<&ValidityMark> for ValidityMarkDto {
             trigger_memory_id: m.trigger_memory_id.clone(),
             trigger_revision: m.trigger_rev,
             relation_id: m.relation_id.clone(),
-            depth: m.depth,
+            depth: known_depth(m.depth, &m.path),
             path: m.path.clone(),
             created_at: ts(m.created_at_us),
         }
@@ -175,7 +183,10 @@ pub struct ValidityChangeDto {
     pub to: String,
     pub reason: String,
     pub mark_id: Option<String>,
-    pub depth: u32,
+    /// Distance from the origin of the change; null when it is withheld from this caller, because
+    /// records on the path are.
+    #[schema(required = true)]
+    pub depth: Option<u32>,
     pub path: Vec<String>,
 }
 
@@ -187,7 +198,7 @@ impl From<&ValidityChange> for ValidityChangeDto {
             to: v.to.as_str().into(),
             reason: v.reason.clone(),
             mark_id: v.mark_id.clone(),
-            depth: v.depth,
+            depth: known_depth(v.depth, &v.path),
             path: v.path.clone(),
         }
     }
@@ -651,7 +662,10 @@ pub struct ImpactRequest {
 pub struct ImpactNodeDto {
     pub memory_id: String,
     pub title: String,
-    pub depth: u32,
+    /// Distance from the origin of the change; null when it is withheld from this caller, because
+    /// records on the path are.
+    #[schema(required = true)]
+    pub depth: Option<u32>,
     pub reason: String,
     pub path: Vec<String>,
     pub current_validity: String,
@@ -665,7 +679,7 @@ impl From<&ImpactNode> for ImpactNodeDto {
         Self {
             memory_id: n.memory_id.clone(),
             title: n.title.clone(),
-            depth: n.depth,
+            depth: known_depth(n.depth, &n.path),
             reason: n.reason.clone(),
             path: n.path.clone(),
             current_validity: n.current_validity.as_str().into(),
