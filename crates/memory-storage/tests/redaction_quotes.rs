@@ -223,6 +223,30 @@ fn the_event_a_named_commit_came_from_is_a_candidate_and_is_left_alone() {
     assert_eq!(copies(&db, "zzevent"), ["events.payload_json"]);
 }
 
+/// An event of a commit can hold the digest of evidence content, which a short text can be guessed
+/// from. The evidence belongs to the memory, which is not redacted, and keeps its own.
+#[test]
+fn a_named_commit_loses_the_digests_in_its_event_details() {
+    let v = Vault::new();
+    let (kept, _) = write(&v, "kept record", "first", None);
+    let input = EvidenceInput {
+        revision: None,
+        kind: EvidenceKind::FileContent,
+        reference: "report.txt".into(),
+        digest_sha256: None,
+        note: None,
+        content: Some("zzshort".into()),
+    };
+    let w = (v.svc.add_evidence(&v.owner, &v.ws, &kept, input, None)).unwrap();
+    let digest = w.value.digest_sha256.unwrap();
+    let commit = w.commit.unwrap().commit_id;
+    let db = v.dir.path().join("vault.db");
+    let details = "commit_events.detail_json".to_string();
+    assert!(copies(&db, &digest).contains(&details));
+    confirm(&v, &of(&[], &[&commit]));
+    assert_eq!(copies(&db, &digest), ["evidence.digest_sha256"]);
+}
+
 #[test]
 fn quotations_left_by_an_earlier_redaction_can_be_named_alone() {
     let v = Vault::new();

@@ -12607,9 +12607,6 @@
           "derived_memories",
           "candidate_events",
           "candidate_checkpoints",
-          "candidate_commits",
-          "candidate_tags",
-          "uncovered_branch_commits",
           "dependents",
           "unidentified_sessions",
           "cleaned"

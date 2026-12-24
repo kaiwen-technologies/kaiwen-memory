@@ -616,13 +616,17 @@ pub struct PurgeDto {
     pub derived_memories: Vec<String>,
     pub candidate_events: Vec<String>,
     pub candidate_checkpoints: Vec<String>,
+    // absent in answers of a daemon older than contract 1.3.0
     /// Commits whose message quotes a selected memory, by its id or a title it had. NOT redacted
     /// unless named in `commit_ids`. Paraphrases and quoted content are not found.
+    #[serde(default)]
     pub candidate_commits: Vec<String>,
     /// Names of tags that quote one. NOT redacted unless named in `tags`. They are not stored, so
     /// a repeated confirmation answers without them.
+    #[serde(default)]
     pub candidate_tags: Vec<String>,
     /// Branch commits that quote one. They cannot be named: their text stays.
+    #[serde(default)]
     pub uncovered_branch_commits: u64,
     /// Resting on a redacted memory: marked for review, text kept.
     pub dependents: Vec<String>,

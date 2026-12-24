@@ -686,6 +686,11 @@ WARNING: {n} branch commit message(s) quote what is redacted. They cannot be rem
             ),
             _ => String::new(),
         };
+        // a daemon older than contract 1.3.0 does not look for quotations: not the same as none
+        let quoting = |key: &str| match &r[key] {
+            Value::Null => "not checked by this daemon".to_string(),
+            v => v.to_string(),
+        };
         let head = if r["dry_run"] == json!(true) {
             format!("plan (apply with --confirm {})", s(&r["token"]))
         } else if r["cleaned"] == json!(true) {
@@ -705,8 +710,8 @@ WARNING: {n} branch commit message(s) quote what is redacted. They cannot be rem
             r["derived_memories"],
             r["candidate_events"],
             r["candidate_checkpoints"],
-            r["candidate_commits"],
-            r["candidate_tags"],
+            quoting("candidate_commits"),
+            quoting("candidate_tags"),
             r["dependents"],
         )
     });
