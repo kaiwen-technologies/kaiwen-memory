@@ -307,6 +307,23 @@ pub struct SnapshotQuery {
     pub ids: Vec<String>,
 }
 
+/// See `Service::privacy_state`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivacyState {
+    pub vault_token: String,
+    pub privacy_token: String,
+}
+
+/// The identity of the vault a workspace is read from, and how many redactions (session purges
+/// included) were applied to it. Redaction records are permanent, so the count only grows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivacyBasis {
+    pub vault_id: String,
+    pub lineage_id: String,
+    pub instance_id: String,
+    pub redactions: u64,
+}
+
 pub trait InboxReads {
     /// An enabled principal, or `None`.
     fn principal(&self, id: &str) -> Result<Option<Principal>, StoreError>;
@@ -394,6 +411,8 @@ pub trait InboxReads {
     fn get_receipt(&self, ws: &str, id: &str) -> Result<Option<Receipt>, StoreError>;
     /// Redactions applied to the workspace so far (a compilation's basis, see [`ReceiptBasis`]).
     fn redaction_count(&self, ws: &str) -> Result<u64, StoreError>;
+    /// What the privacy change signal is made of (ADR-0057). Refused while a redaction is owed.
+    fn privacy_basis(&self, ws: &str) -> Result<PrivacyBasis, StoreError>;
     /// Candidates, their dependency closure, the sharing policy and the commit head, all read in
     /// ONE transaction.
     fn context_snapshot(&self, ws: &str, q: &SnapshotQuery) -> Result<Snapshot, StoreError>;

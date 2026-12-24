@@ -62,4 +62,4 @@ The licence recommendation is in the M0-A report (needs a maintainer decision; n
 | [0054](0054-branches-and-three-way-merge.md) | Branches as overlays, snapshots and three-way merge (design; maintainer directions recorded) | Proposed (2026-12-11) |
 | [0055](0055-ui-transport-and-authentication-boundary.md) | UI transport and authentication boundary: Tauri command layer first, separate local Web UI listener (design) | Desktop part accepted as direction (2026-12-24), not implemented; Local Web part Proposed |
 | [0056](0056-hidden-activity-numbers-and-quoted-text.md) | Commit numbers withheld from restricted readers; redaction plans that report quoted commit messages and tags (two independent parts) | Accepted as direction (2026-12-24); both parts and the addendum implemented and merged |
-| [0057](0057-privacy-change-signal.md) | Privacy change signal and freshness policy for a connected UI (gap G3, design) | Proposed (2026-12-24) |
+| [0057](0057-privacy-change-signal.md) | Privacy change signal and freshness policy for a connected UI (gap G3) | Accepted (2026-12-24); daemon operation and client rules implemented, not connected to a UI |

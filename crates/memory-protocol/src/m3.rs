@@ -184,6 +184,26 @@ pub struct ProcessEventsRequest {
     pub limit: Option<usize>,
 }
 
+/// Two opaque values, compared for equality only. They are no secrets, credentials or counters.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PrivacyStateDto {
+    /// Another value means another vault (a restore or a replacement): discard everything held.
+    pub vault_token: String,
+    /// Another value means that something of this workspace was redacted or purged, or that the
+    /// caller's own grant changed: discard everything held of the workspace. It does not change
+    /// with ordinary edits or with the sharing policy.
+    pub privacy_token: String,
+}
+
+impl From<memory_core::inbox::PrivacyState> for PrivacyStateDto {
+    fn from(s: memory_core::inbox::PrivacyState) -> Self {
+        Self {
+            vault_token: s.vault_token,
+            privacy_token: s.privacy_token,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ProcessReportDto {
     pub claimed: u32,

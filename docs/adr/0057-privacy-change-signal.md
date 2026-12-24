@@ -1,6 +1,6 @@
 # ADR-0057: Privacy change signal for a connected UI
 
-> **Status:** **Proposed** (2026-12-24). Design only: nothing here is implemented. It is step K1 of the [WP-06K plan](../WP-06K-DESKTOP-PLAN.md), closes gap G3 and defines the privacy-freshness policy of [UI-AND-UX](../UI-AND-UX.md#server-state-cache-freshness-and-privacy). It adds one operation to the contract. Requirements: RC-1, RC-4.
+> **Status:** **Accepted** by the maintainer (2026-12-24). The daemon operation (contract 1.6.0) and the client rules are implemented; **the rule for the Rust process and the webview (section 3, rule 5) is not**, because no Desktop application exists, and no UI is connected to a daemon. The independent human security review is still open. It is step K1 of the [WP-06K plan](../WP-06K-DESKTOP-PLAN.md), closes gap G3 and defines the privacy-freshness policy of [UI-AND-UX](../UI-AND-UX.md#server-state-cache-freshness-and-privacy). It adds one operation to the contract. Requirements: RC-1, RC-4.
 
 ## Problem
 
@@ -40,14 +40,14 @@ An agent is refused, with a new authorization class `workspace_read_user`. A res
 | **Maximum age:** content is hidden when the last successful check **started** longer ago | **10 s** |
 | Time from the decision to an empty screen | at most 1 s, measured |
 
-So redacted text leaves an open window **within 11 s, also when the daemon hangs or stops**, and normally within about 6 s. These are proposed limits to be measured, not results.
+So redacted text leaves an open window **within 11 s, also when the daemon hangs or stops**, and normally within about 6 s. See "Measured" below.
 
 1. **Baseline first.** The first check finishes before the first content read starts. Otherwise a redaction between the two would never be noticed.
 2. A read that started before a discard never fills the cache afterwards (existing epoch rule).
 3. **Fail closed.** No answer, an unknown answer or an unknown error counts as no check. After 10 s the content is hidden, not only marked as old. `FORBIDDEN` and `NOT_FOUND` from this operation discard the workspace at once, drafts included.
 4. After sleep, or when a hidden window is shown again, content stays hidden until a new check succeeds. Elapsed time must include sleep; a clock that stops during sleep is not enough.
 5. The check runs in the Rust process of the Desktop app, because a webview slows down timers of hidden windows. The webview receives "discard" and "valid for another N ms" only. N counts from the **start** of the check, not from its answer, and the webview hides its content by itself when N runs out. A message carries its check number and a deadline on a clock that both sides read and that includes sleep; a late or older message is ignored. Without this, a slow check would add up to 2 s to the maximum.
-6. Changing the workspace discards the previous one before the next baseline.
+6. A window that opens a workspace discards what the client still holds of it before it shows anything: an earlier window may have left content that no check was compared with. Drafts of that workspace go too, so a draft that should survive a change of workspace has to be kept elsewhere.
 
 ### 4. What this does not cover
 
@@ -74,9 +74,22 @@ One small read every 5 s per open window. The count of redactions of a workspace
 ## Verification plan
 
 1. Daemon: the token changes after a redaction, a session purge, a change of the caller's grant and a restore; it stays the same after create, edit, archive, tag, a sharing change, a grant change of somebody else, activity in another workspace and a daemon restart.
-2. Daemon: an agent is refused, also with verify and admin rights; a withheld workspace answers `REDACTION_PENDING`.
+2. Daemon: an agent is refused, also with admin rights; a withheld workspace answers `REDACTION_PENDING`.
 3. Client, with a controlled clock: a change between baseline and first read; a late answer; a hanging daemon; sleep; a hidden window; an unknown error; `FORBIDDEN` and `NOT_FOUND` from this operation and from another one; a check that takes the full 2 s before the daemon hangs; delayed messages to the webview.
 4. End to end with synthetic data: a redaction by the CLI while a client shows the record. The time to removal is measured over repeated runs and reported with its maximum.
+
+## Measured
+
+One Windows 11 computer, debug build, disposable vault, six windows (rendered in jsdom, not in a real webview) at once, on 2026-12-24. The time starts before the confirming CLI command is started and ends when the text has left the document. The moments of the redaction are spread over the check interval.
+
+| Daemon | Redactions | Median | Maximum | Limit |
+|---|---|---|---|---|
+| answers | 30 | 2.6 s | 4.9 s | 8 s |
+| no longer reaches the client from the moment of the redaction (simulated in the test client) | 6 | 8.0 s | 9.8 s | 11 s |
+
+Repeat: `KAIWEN_MEMORY_BIN=<program> pnpm --filter @kaiwen-technologies/api-client exec vitest run test/freshness.daemon.test.mjs`. CI has no program in the frontend job, so the test is skipped there. Not measured: a real webview, macOS, Linux, a loaded computer, and a workspace with very many redactions (their count has no index).
+
+After sleep, content whose maximum age has passed leaves the screen within 1 s even if nobody asks for a new check. While the daemon hangs the text is hidden, but stays in the memory of the client until the next answer decides.
 
 ## Compatibility and rollback
 

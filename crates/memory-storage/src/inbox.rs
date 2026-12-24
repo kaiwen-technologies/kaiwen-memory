@@ -1481,6 +1481,21 @@ impl InboxReads for SqliteStore {
         // gated: an answer is not finished while a redaction is owed
         self.content(ws, || redaction_count(self.readers.get()?.conn(), ws))
     }
+    fn privacy_basis(&self, ws: &str) -> Result<PrivacyBasis, StoreError> {
+        // gated like content: the count must not look settled while a redaction is owed
+        self.content(ws, || {
+            let reader = self.readers.get()?;
+            let c = reader.conn();
+            let id = crate::anchor::identity(c)?
+                .ok_or_else(|| StoreError::Internal("the vault has no identity".into()))?;
+            Ok(PrivacyBasis {
+                vault_id: id.vault_id,
+                lineage_id: id.lineage_id,
+                instance_id: id.instance_id,
+                redactions: redaction_count(c, ws)?,
+            })
+        })
+    }
     fn context_snapshot(&self, ws: &str, q: &SnapshotQuery) -> Result<Snapshot, StoreError> {
         self.read_hook.run();
         self.content(ws, || {

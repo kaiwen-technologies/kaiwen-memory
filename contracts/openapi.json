@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "version": "1.5.0"
+    "version": "1.6.0"
   },
   "paths": {
     "/v1/admin/backup": {
@@ -7098,6 +7098,111 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/privacy-state": {
+      "get": {
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Two opaque values that change when something held by a user interface must be discarded (a user principal; an agent is refused).",
+        "operationId": "privacy_state",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "workspace id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyStateDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests or failed authentications (RATE_LIMITED): wait Retry-After seconds. Also a count quota (QUOTA_EXCEEDED, EVENT_QUOTA_EXCEEDED) where the operation has one",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Whole seconds to wait before retrying (at least 1). Sent with every RATE_LIMITED (429) and with the QUEUE_FULL (503) refusal of a connection over the connection limit. NOT sent with QUOTA_EXCEEDED or EVENT_QUOTA_EXCEEDED (429, a count quota does not clear by waiting) nor with the QUEUE_FULL (503) of a full write queue: retry those with your own backoff. Clients must treat the header as optional."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Connection limit full (QUEUE_FULL): retry after `Retry-After` seconds when sent. A pure read is not refused by the write queue; an operation that itself writes (for example a receipt) can be",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Whole seconds to wait before retrying (at least 1). Sent with every RATE_LIMITED (429) and with the QUEUE_FULL (503) refusal of a connection over the connection limit. NOT sent with QUOTA_EXCEEDED or EVENT_QUOTA_EXCEEDED (429, a count quota does not clear by waiting) nor with the QUEUE_FULL (503) of a full write queue: retry those with your own backoff. Clients must treat the header as optional."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/projects": {
       "get": {
         "tags": [
@@ -12493,6 +12598,24 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "PrivacyStateDto": {
+        "type": "object",
+        "description": "Two opaque values, compared for equality only. They are no secrets, credentials or counters.",
+        "required": [
+          "vault_token",
+          "privacy_token"
+        ],
+        "properties": {
+          "privacy_token": {
+            "type": "string",
+            "description": "Another value means that something of this workspace was redacted or purged, or that the\ncaller's own grant changed: discard everything held of the workspace. It does not change\nwith ordinary edits or with the sharing policy."
+          },
+          "vault_token": {
+            "type": "string",
+            "description": "Another value means another vault (a restore or a replacement): discard everything held."
           }
         }
       },

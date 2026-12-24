@@ -340,6 +340,7 @@ fn every_operation_open_to_an_agent_is_probed_for_leaks() {
             | "workspace_admin"
             | "workspace_admin_user"
             | "workspace_verify_user"
+            | "workspace_read_user"
             | "workspace_write_user"
             | "self_or_admin"
             | "none" => continue,
@@ -1562,4 +1563,126 @@ fn after_a_redaction_no_read_returns_the_text_to_a_user() {
     for (what, status, text) in reads() {
         assert!(!text.contains(MARK), "{what} -> {status} {text}");
     }
+}
+
+// ADR-0057: the privacy change signal.
+
+/// A user with the given grant on the workspace.
+fn user(w: &World, name: &str, grant: Value) -> (String, Client) {
+    let made = w.f.ok(
+        "POST",
+        "/v1/principals",
+        Some(json!({"name": name, "kind": "user"})),
+    );
+    let id = s(&made["principal"]["id"]);
+    w.sent(&w.f.owner, "PUT", &format!("grants/{id}"), Some(grant));
+    let client = Client::new(w.f.owner.addr, Some(s(&made["token"])));
+    (id, client)
+}
+
+fn signal(w: &World, c: &Client) -> (String, String) {
+    let j = w.sent(c, "GET", "privacy-state", None);
+    assert_eq!(j.as_object().unwrap().len(), 2, "nothing else is told: {j}");
+    let t = (s(&j["vault_token"]), s(&j["privacy_token"]));
+    assert!(t.0.len() == 64 && t.1.len() == 64 && t.0 != t.1, "{j}");
+    t
+}
+
+/// Plan and confirm a redaction or a session purge as the owner.
+fn confirmed(w: &World, path: &str, mut request: Value) {
+    request["dry_run"] = json!(true);
+    let plan = w.sent(&w.f.owner, "POST", path, Some(request.clone()));
+    request["dry_run"] = json!(false);
+    request["confirm"] = plan["token"].clone();
+    w.sent(&w.f.owner, "POST", path, Some(request));
+}
+
+#[test]
+fn the_privacy_signal_changes_exactly_when_held_content_must_go() {
+    let mut w = world();
+    let (id, ui) = user(&w, "ui", json!({"read": true, "write": true}));
+    let (other_id, other) = user(&w, "other", json!({"read": true}));
+    let start = signal(&w, &ui);
+    assert_eq!(start.0, signal(&w, &other).0, "one vault");
+    assert_ne!(start.1, signal(&w, &other).1, "a value per principal");
+
+    // ordinary work, sharing and other people's rights change nothing
+    let made = w.memory("signal", true);
+    let path = format!("memories/{made}");
+    let body = json!({"expected_revision": 1, "content": "signal two"});
+    w.sent(&ui, "PATCH", &path, Some(body));
+    let body = json!({"expected_revision": 2});
+    w.sent(&ui, "POST", &format!("{path}/archive"), Some(body));
+    w.sent(&ui, "POST", "tags", Some(json!({"name": "signal-tag"})));
+    w.label(&w.visible, "local_only");
+    let wider = json!({"read": true, "write": true});
+    let path = format!("grants/{other_id}");
+    w.sent(&w.f.owner, "PUT", &path, Some(wider));
+    let second =
+        s(&w.f.ok("POST", "/v1/workspaces", Some(json!({"name": "w2"})))["id"]);
+    let there = format!("/v1/workspaces/{second}");
+    let body = json!({"title": "elsewhere"});
+    let m = s(&w.f.ok("POST", &format!("{there}/memories"), Some(body))["memory"]["id"]);
+    let mut request = json!({"memory_ids": [m], "dry_run": true});
+    let path = format!("{there}/redactions");
+    let plan = w.f.ok("POST", &path, Some(request.clone()));
+    request["dry_run"] = json!(false);
+    request["confirm"] = plan["token"].clone();
+    w.f.ok("POST", &path, Some(request));
+    assert_eq!(signal(&w, &ui), start);
+
+    // a plan is not a redaction; the confirmed one changes the workspace value only
+    let ask = json!({"memory_ids": [w.hidden]});
+    let mut plan = ask.clone();
+    plan["dry_run"] = json!(true);
+    w.sent(&w.f.owner, "POST", "redactions", Some(plan));
+    assert_eq!(signal(&w, &ui), start);
+    confirmed(&w, "redactions", ask);
+    let redacted = signal(&w, &ui);
+    assert_eq!(redacted.0, start.0);
+    assert_ne!(redacted.1, start.1);
+
+    // so does a purged session
+    let path = format!("sessions/{}/purge", w.session);
+    confirmed(&w, &path, json!({}));
+    let purged = signal(&w, &ui);
+    assert_ne!(purged.1, redacted.1);
+
+    // and the caller's own rights, in both directions
+    let path = format!("grants/{id}");
+    w.sent(&w.f.owner, "PUT", &path, Some(json!({"read": true})));
+    assert_ne!(signal(&w, &ui).1, purged.1);
+    w.sent(
+        &w.f.owner,
+        "PUT",
+        &path,
+        Some(json!({"read": true, "write": true})),
+    );
+    assert_eq!(signal(&w, &ui), purged);
+
+    // a restart of the daemon is not a change
+    w.f.daemon.take().unwrap().stop();
+    let daemon = Daemon::start(DaemonOptions::new(w.f._dir.path())).unwrap();
+    let ui = Client::new(daemon.addr(), ui.token.clone());
+    w.f.owner = Client::new(daemon.addr(), w.f.owner.token.clone());
+    w.f.daemon = Some(daemon);
+    assert_eq!(signal(&w, &ui), purged);
+
+    // without a right there is no value at all
+    w.sent(&w.f.owner, "PUT", &path, Some(json!({"read": false})));
+    let url = format!("{}/privacy-state", w.base);
+    assert_eq!(call(&ui, "GET", &url, None).0, 403);
+    let none = "/v1/workspaces/ws_00000000000000000000000000000000/privacy-state";
+    assert_eq!(call(&ui, "GET", none, None).0, 404);
+}
+
+/// An agent would learn from a changing value that the owner redacted something.
+#[test]
+fn no_agent_gets_the_privacy_signal() {
+    let (w, _) = World::bound();
+    let url = format!("{}/privacy-state", w.base);
+    let (status, j) = call(&w.agent, "GET", &url, None);
+    assert_eq!(status, 403, "{j}");
+    confirmed(&w, "redactions", json!({"memory_ids": [w.hidden]}));
+    assert_eq!(call(&w.agent, "GET", &url, None), (403, j));
 }

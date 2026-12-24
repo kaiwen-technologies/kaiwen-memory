@@ -112,7 +112,7 @@ fn every_operation_has_exactly_one_catalogue_entry() {
     let table: BTreeSet<String> = OPERATIONS.iter().map(|o| o.0.to_string()).collect();
     assert_eq!(table.len(), OPERATIONS.len(), "duplicate catalogue entry");
     assert_eq!(ids, table);
-    assert_eq!(ids.len(), 77, "the audited v1 surface");
+    assert_eq!(ids.len(), 78, "the audited v1 surface");
 }
 
 #[test]
@@ -429,8 +429,8 @@ fn retry_after_is_documented_on_every_429_and_503_as_an_optional_integer() {
         }
     }
     // every operation has a 503 (connection limit); every authenticated one a 429 (rate limit)
-    assert_eq!(n503, 77);
-    assert_eq!(n429, 77 - 1, "all but health");
+    assert_eq!(n503, 78);
+    assert_eq!(n429, 78 - 1, "all but health");
 }
 
 #[test]

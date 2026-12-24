@@ -109,6 +109,13 @@ pub(super) fn route(
                 to_value(200, &EventList { items })
             }),
         ),
+        ("GET", ["privacy-state"]) => (
+            "privacy-state",
+            Box::new(move || {
+                query_params(query, &[])?;
+                to_value(200, &PrivacyStateDto::from(svc.privacy_state(p, ws)?))
+            }),
+        ),
         ("POST", ["events", "process"]) => (
             "events/process",
             Box::new(move || {

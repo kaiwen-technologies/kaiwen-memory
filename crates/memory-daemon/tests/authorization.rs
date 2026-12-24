@@ -183,6 +183,12 @@ fn every_authorization_class_holds_for_a_representative_write() {
         200,
     );
 
+    // workspace_read_user: privacy_state (an agent with any grant is refused)
+    assert_eq!(catalogued("privacy_state"), "workspace_read_user");
+    call(&agent, "GET", &w.p("privacy-state"), None, 403);
+    call(&agent_admin, "GET", &w.p("privacy-state"), None, 403);
+    call(&writer, "GET", &w.p("privacy-state"), None, 200);
+
     // workspace_admin: create_project (write is not enough)
     assert_eq!(catalogued("create_project"), "workspace_admin");
     call(

@@ -1277,6 +1277,19 @@
       "tag": "consent"
     },
     {
+      "auth": "workspace_read_user",
+      "bounded_limit": false,
+      "cursor_pagination": false,
+      "expected_revision_required": false,
+      "idempotency_key": false,
+      "method": "GET",
+      "operation_id": "privacy_state",
+      "path": "/v1/workspaces/{workspace_id}/privacy-state",
+      "request": null,
+      "retry": "safe",
+      "tag": "workspace"
+    },
+    {
       "auth": "workspace_write_user",
       "bounded_limit": true,
       "cursor_pagination": false,
@@ -1672,7 +1685,7 @@
     "contract": {
       "meaning": "the document of the v1 surface: additive changes bump the minor version and keep v1; corrections that change only descriptions or meanings (no shape, status, header or enum value) bump the patch version; adding a value to a closed response enum (for example EvidenceKindDto on EvidenceRecordDto.kind) can break strict generated clients and is treated as potentially breaking (reviewed, with SDK releases); an SDK may require a minimum; not a production release",
       "source": "openapi.json info.version",
-      "value": "1.5.0"
+      "value": "1.6.0"
     },
     "product": {
       "meaning": "the build; not a release (none exists)",

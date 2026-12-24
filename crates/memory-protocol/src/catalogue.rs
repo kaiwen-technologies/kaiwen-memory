@@ -25,6 +25,8 @@ pub enum Auth {
     SelfOrAdmin,
     /// A read grant on the workspace.
     WorkspaceRead,
+    /// A USER principal with a read grant on the workspace (an agent is refused).
+    WorkspaceReadUser,
     /// A write grant on the workspace (agents additionally pass the sharing firewall and, for the
     /// MCP operation contract, consent).
     WorkspaceWrite,
@@ -69,6 +71,7 @@ pub const OPERATIONS: &[(&str, Auth, Retry)] = {
         ("status", Admin, Safe),
         ("list_workspaces", Authenticated, Safe),
         ("create_workspace", Admin, Never),
+        ("privacy_state", WorkspaceReadUser, Safe),
         ("list_projects", WorkspaceRead, Safe),
         ("create_project", WorkspaceAdmin, Never),
         ("list_memories", WorkspaceRead, Safe),

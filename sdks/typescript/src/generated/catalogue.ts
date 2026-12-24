@@ -23,7 +23,7 @@ export interface ErrorInfo {
 }
 
 /** The contract document this SDK build was generated from (openapi.json info.version). */
-export const CONTRACT_VERSION = "1.5.0";
+export const CONTRACT_VERSION = "1.6.0";
 /** The API path prefix generation (health.api_version). */
 export const CATALOGUE_API_VERSION = "v1";
 
@@ -513,6 +513,16 @@ export const OPERATIONS = {
     "path": "/v1/workspaces/{workspace_id}/operations/{operation_id}",
     "tag": "consent",
     "auth": "workspace_admin_user",
+    "retry": "safe",
+    "idempotencyKey": false,
+    "expectedRevisionRequired": false,
+    "cursorPagination": false
+  },
+  "privacy_state": {
+    "method": "GET",
+    "path": "/v1/workspaces/{workspace_id}/privacy-state",
+    "tag": "workspace",
+    "auth": "workspace_read_user",
     "retry": "safe",
     "idempotencyKey": false,
     "expectedRevisionRequired": false,

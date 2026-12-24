@@ -828,6 +828,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/privacy-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Two opaque values that change when something held by a user interface must be discarded (a user principal; an agent is refused). */
+        get: operations["privacy_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/projects": {
         parameters: {
             query?: never;
@@ -1932,6 +1949,17 @@ export interface components {
             is_admin: boolean;
             kind: string;
             name: string;
+        };
+        /** @description Two opaque values, compared for equality only. They are no secrets, credentials or counters. */
+        PrivacyStateDto: {
+            /**
+             * @description Another value means that something of this workspace was redacted or purged, or that the
+             *     caller's own grant changed: discard everything held of the workspace. It does not change
+             *     with ordinary edits or with the sharing policy.
+             */
+            privacy_token: string;
+            /** @description Another value means another vault (a restore or a replacement): discard everything held. */
+            vault_token: string;
         };
         ProcessEventsRequest: {
             limit?: number | null;
@@ -7107,6 +7135,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Authenticated but not permitted */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many requests or failed authentications (RATE_LIMITED): wait Retry-After seconds. Also a count quota (QUOTA_EXCEEDED, EVENT_QUOTA_EXCEEDED) where the operation has one */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying (at least 1). Sent with every RATE_LIMITED (429) and with the QUEUE_FULL (503) refusal of a connection over the connection limit. NOT sent with QUOTA_EXCEEDED or EVENT_QUOTA_EXCEEDED (429, a count quota does not clear by waiting) nor with the QUEUE_FULL (503) of a full write queue: retry those with your own backoff. Clients must treat the header as optional. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Connection limit full (QUEUE_FULL): retry after `Retry-After` seconds when sent. A pure read is not refused by the write queue; an operation that itself writes (for example a receipt) can be */
+            503: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying (at least 1). Sent with every RATE_LIMITED (429) and with the QUEUE_FULL (503) refusal of a connection over the connection limit. NOT sent with QUOTA_EXCEEDED or EVENT_QUOTA_EXCEEDED (429, a count quota does not clear by waiting) nor with the QUEUE_FULL (503) of a full write queue: retry those with your own backoff. Clients must treat the header as optional. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    privacy_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description workspace id */
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyStateDto"];
                 };
             };
             /** @description Missing or invalid bearer token */

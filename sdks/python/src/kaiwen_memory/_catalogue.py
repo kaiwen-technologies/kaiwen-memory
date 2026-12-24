@@ -6,9 +6,9 @@ with the catalogue so that drift fails the build.
 
 from __future__ import annotations
 
-CATALOGUE_SHA256 = "5040e8a542e205dfadf689f4a7a52b0259c9a5ab16191e6a9b1991e18f3d495b"
+CATALOGUE_SHA256 = "d8cb246246655122ca2e5f3c8a7775afb20ce368e04ceb9247619c6b9ecbfe83"
 API_VERSION = "v1"
-CONTRACT_VERSION = "1.5.0"
+CONTRACT_VERSION = "1.6.0"
 
 # operation_id -> (method, path, auth, retry, idempotency_key, expected_revision_required, cursor_pagination)
 OPERATIONS: dict[str, tuple[str, str, str, str, bool, bool, bool]] = {
@@ -61,6 +61,7 @@ OPERATIONS: dict[str, tuple[str, str, str, str, bool, bool, bool]] = {
     "me": ("GET", "/v1/me", "authenticated", "safe", False, False, False),
     "memory_history": ("GET", "/v1/workspaces/{workspace_id}/memories/{memory_id}/history", "workspace_read", "safe", False, False, False),
     "operation_status": ("GET", "/v1/workspaces/{workspace_id}/operations/{operation_id}", "workspace_admin_user", "safe", False, False, False),
+    "privacy_state": ("GET", "/v1/workspaces/{workspace_id}/privacy-state", "workspace_read_user", "safe", False, False, False),
     "process_events": ("POST", "/v1/workspaces/{workspace_id}/events/process", "workspace_write_user", "never", False, False, False),
     "purge_session": ("POST", "/v1/workspaces/{workspace_id}/sessions/{session_id}/purge", "workspace_verify_user", "never", False, False, False),
     "redact": ("POST", "/v1/workspaces/{workspace_id}/redactions", "workspace_verify_user", "never", False, False, False),
