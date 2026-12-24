@@ -197,15 +197,21 @@ fn a_restricted_reader_never_sees_or_is_influenced_by_hidden_records() {
     assert!(ids(&search(&v, &v.owner, "lantern", "head")).contains(&rests));
     // a hidden commit and an unknown one are the same NotFound for the agent
     let hidden_commit = head(&v);
-    let e1 = v
-        .svc
-        .search_as_of(&v.agent, &v.ws, &q("lantern", hidden_commit))
-        .unwrap_err();
-    let e2 = v
-        .svc
-        .search_as_of(&v.agent, &v.ws, &q("lantern", 999_999))
-        .unwrap_err();
+    let ask = |at: &str| {
+        let mut r = q("lantern", 0);
+        r.as_of = at.into();
+        v.svc.search_as_of(&v.agent, &v.ws, &r).unwrap_err()
+    };
+    let e1 = ask(&v.commit_id(hidden_commit));
+    let e2 = ask(&format!("c_{}", "0".repeat(32)));
     assert!(matches!(e1, ServiceError::NotFound) && matches!(e2, ServiceError::NotFound));
+    // and a number is refused whether or not there is such a commit
+    for n in [hidden_commit, 999_999] {
+        assert!(matches!(
+            ask(&n.to_string()),
+            ServiceError::InvalidArgument { .. }
+        ));
+    }
 }
 
 #[test]

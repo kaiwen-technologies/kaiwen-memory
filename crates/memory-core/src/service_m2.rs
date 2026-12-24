@@ -2,6 +2,7 @@
 //! revert, the Impact Analyzer and token administration. Same rules as every other write: access
 //! check first, validation, trust rules, one atomic commit through the storage port.
 
+use super::disclosure::Visibility;
 use super::*;
 use crate::deps::{Seed, seed_for_change};
 use crate::diff::{BodyDiff, FieldBlame, blame, diff_bodies};
@@ -151,21 +152,58 @@ struct PlannedChange {
     new_rev: u64,
 }
 
+/// As the store compares it.
+pub(super) fn is_head(reference: &str) -> bool {
+    reference.eq_ignore_ascii_case("head")
+}
+
 fn valid_tag(n: &str) -> bool {
     (1..=64).contains(&n.len())
         && n.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
         && !n.bytes().all(|b| b.is_ascii_digit())
-        && !n.eq_ignore_ascii_case("head")
+        && !is_head(n)
 }
 
 impl<S: Store> MemoryService<S> {
     // ------------------------------------------------------------------ version control
 
-    fn resolve(&self, ws: &str, reference: &str) -> Result<u64, E> {
+    /// Refuses what no reader may name, and a commit number from a restricted one: trying numbers
+    /// would show how many commits it is not shown. Decided before any lookup.
+    pub(super) fn check_reference(vis: &Visibility, reference: &str) -> Result<(), E> {
         if reference.is_empty() || reference.len() > 100 || reference.chars().any(char::is_control)
         {
             return Err(E::invalid("commit", "invalid commit reference"));
+        }
+        if !vis.unrestricted() && reference.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(E::invalid(
+                "commit",
+                "commit numbers are not available to this caller: use a commit id, a tag or `head`",
+            ));
+        }
+        Ok(())
+    }
+
+    /// `head` is the newest commit the reader may see.
+    fn resolve(&self, vis: &Visibility, ws: &str, reference: &str) -> Result<u64, E> {
+        Self::check_reference(vis, reference)?;
+        if is_head(reference) && !vis.unrestricted() {
+            let mut before = None;
+            loop {
+                let batch = self
+                    .store
+                    .list_commits(ws, None, before, 100)
+                    .map_err(map)?;
+                for c in &batch {
+                    if self.commit_visible(vis, c)? {
+                        return Ok(c.commit.seq);
+                    }
+                }
+                if batch.len() < 100 {
+                    return Err(E::NotFound);
+                }
+                before = batch.last().map(|c| c.commit.seq);
+            }
         }
         self.store
             .resolve_commit(ws, reference)
@@ -182,42 +220,64 @@ impl<S: Store> MemoryService<S> {
         limit: Option<usize>,
         cursor: Option<&str>,
     ) -> Result<Page<CommitSummary>, E> {
-        self.coherent(p, ws, || self.log_once(p, ws, memory_id, limit, cursor))
+        self.coherent(p, ws, || {
+            let vis = self.visibility(p, ws)?;
+            if let Some(m) = memory_id {
+                if !is_valid_id(m) {
+                    return Err(E::NotFound);
+                }
+                vis.require(m)?;
+            }
+            let limit = self.limit(limit)?;
+            let before = cursor.map(|c| self.log_cursor(&vis, ws, c)).transpose()?;
+            let (items, more) = self.log_before(&vis, ws, memory_id, limit, before)?;
+            let next_cursor = (items.last().filter(|_| more)).map(|c| c.commit.commit_id.clone());
+            Ok(Page { items, next_cursor })
+        })
     }
 
-    fn log_once(
+    /// A log cursor is the id of the last commit shown. Anything else, a commit the reader may not
+    /// see included, is the same error.
+    fn log_cursor(&self, vis: &Visibility, ws: &str, cursor: &str) -> Result<u64, E> {
+        let invalid = || E::invalid("cursor", "invalid cursor");
+        if !is_valid_id(cursor) {
+            return Err(invalid());
+        }
+        let seq = (self.store.resolve_commit(ws, cursor).map_err(map)?).ok_or_else(invalid)?;
+        let c = (self.store.get_commit(ws, seq).map_err(map)?).ok_or_else(invalid)?;
+        // the store also accepts numbers, tags and `head`
+        if c.commit.commit_id != cursor || !self.commit_visible(vis, &c)? {
+            return Err(invalid());
+        }
+        Ok(seq)
+    }
+
+    /// Up to `limit` commits before number `before` that the reader may see, newest first, and
+    /// whether there are more.
+    pub(super) fn log_before(
         &self,
-        p: &Principal,
+        vis: &Visibility,
         ws: &str,
         memory_id: Option<&str>,
-        limit: Option<usize>,
-        cursor: Option<&str>,
-    ) -> Result<Page<CommitSummary>, E> {
-        let vis = self.visibility(p, ws)?;
-        if let Some(m) = memory_id {
-            if !is_valid_id(m) {
-                return Err(E::NotFound);
-            }
-            vis.require(m)?;
-        }
-        let limit = self.limit(limit)?;
-        let before = cursor
-            .map(|c| {
-                c.parse::<u64>()
-                    .map_err(|_| E::invalid("cursor", "invalid cursor"))
-            })
-            .transpose()?;
-        let mut before = before;
+        limit: usize,
+        mut before: Option<u64>,
+    ) -> Result<(Vec<CommitSummary>, bool), E> {
         let mut items: Vec<CommitSummary> = Vec::new();
+        // many commits in a row can be hidden from a restricted reader
+        let size = if vis.unrestricted() {
+            limit + 1
+        } else {
+            (limit + 1).max(100)
+        };
         loop {
             let batch = self
                 .store
-                .list_commits(ws, memory_id, before, limit + 1)
+                .list_commits(ws, memory_id, before, size)
                 .map_err(map)?;
-            let exhausted = batch.len() < limit + 1;
+            let exhausted = batch.len() < size;
             before = batch.last().map(|c| c.commit.seq);
             for c in batch {
-                if self.commit_visible(&vis, &c)? {
+                if self.commit_visible(vis, &c)? {
                     items.push(c);
                 }
             }
@@ -225,13 +285,9 @@ impl<S: Store> MemoryService<S> {
                 break;
             }
         }
-        let next_cursor = if items.len() > limit {
-            items.truncate(limit);
-            items.last().map(|c| c.commit.seq.to_string())
-        } else {
-            None
-        };
-        Ok(Page { items, next_cursor })
+        let more = items.len() > limit;
+        items.truncate(limit);
+        Ok((items, more))
     }
 
     pub fn show_commit(
@@ -250,7 +306,7 @@ impl<S: Store> MemoryService<S> {
         reference: &str,
     ) -> Result<CommitSummary, E> {
         let vis = self.visibility(p, ws)?;
-        let seq = self.resolve(ws, reference)?;
+        let seq = self.resolve(&vis, ws, reference)?;
         let c = self
             .store
             .get_commit(ws, seq)
@@ -329,15 +385,14 @@ impl<S: Store> MemoryService<S> {
                 "1-64 of letters, digits, '.', '_', '-'; not purely numeric and not 'head'",
             ));
         }
-        let seq = self.resolve(ws, reference.unwrap_or("head"))?;
-        self.show_commit(p, ws, &seq.to_string())?;
+        let commit = self.show_commit(p, ws, reference.unwrap_or("head"))?;
         let message = self.message(&message, "tag")?;
         match self
             .store
             .submit(WriteCommand::CreateTag {
                 workspace_id: ws.into(),
                 name: name.into(),
-                commit_seq: seq,
+                commit_seq: commit.commit.seq,
                 created_by: p.id.clone(),
                 message,
                 now_us: now_us(),
@@ -924,16 +979,8 @@ impl<S: Store> MemoryService<S> {
     ) -> Result<CommitResult, E> {
         let grant = self.access(p, ws, Need::Write)?;
         let idem = self.idem(idem)?;
-        let seq = self.resolve(ws, reference)?;
-        let target = self
-            .store
-            .get_commit(ws, seq)
-            .map_err(map)?
-            .ok_or(E::NotFound)?;
         let vis = self.visibility(p, ws)?;
-        if !self.commit_visible(&vis, &target)? {
-            return Err(E::NotFound);
-        }
+        let target = self.show_commit(p, ws, reference)?;
         if target.changes.is_empty() {
             return Err(E::invalid(
                 "commit",
@@ -1119,12 +1166,7 @@ impl<S: Store> MemoryService<S> {
                 self.revalidated_body(p, grant, &cur).map(|(b, _)| b),
             ),
             Proposal::RevertCommit { reference, confirm } => {
-                let seq = self.resolve(ws, reference)?;
-                let c = self
-                    .store
-                    .get_commit(ws, seq)
-                    .map_err(map)?
-                    .ok_or(E::NotFound)?;
+                let c = self.show_commit(p, ws, reference)?;
                 let mut diff = None;
                 for ch in &c.changes {
                     let Some(cr) = self.store.get_memory(ws, &ch.memory_id).map_err(map)? else {

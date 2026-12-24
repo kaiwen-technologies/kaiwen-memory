@@ -498,21 +498,26 @@ impl From<&MemoryRecord> for MemoryDto {
 pub struct CommitDto {
     pub commit_id: String,
     pub workspace_id: String,
-    /// Per-workspace linear sequence number.
-    pub seq: u64,
+    /// Per-workspace linear sequence number; null when it is withheld from this caller.
+    #[schema(required = true)]
+    pub seq: Option<u64>,
+    /// Null for the first commit, and when it is withheld from this caller.
     pub parent_commit_id: Option<String>,
     pub author: String,
     pub message: String,
     pub created_at: String,
 }
 
-impl From<&CommitInfo> for CommitDto {
-    fn from(c: &CommitInfo) -> Self {
+impl CommitDto {
+    /// `numbers`: the caller may be told commit numbers (`MemoryService::head_disclosed`). The
+    /// parent is then withheld too, seen or not: a value that is only sometimes missing would show
+    /// that a hidden commit lies between.
+    pub fn new(c: &CommitInfo, numbers: bool) -> Self {
         Self {
             commit_id: c.commit_id.clone(),
             workspace_id: c.workspace_id.clone(),
-            seq: c.seq,
-            parent_commit_id: c.parent_commit_id.clone(),
+            seq: numbers.then_some(c.seq),
+            parent_commit_id: c.parent_commit_id.clone().filter(|_| numbers),
             author: c.author.clone(),
             message: c.message.clone(),
             created_at: ts(c.created_at_us),
@@ -531,11 +536,12 @@ pub struct MemoryWriteResponse {
     pub validity_changes: Vec<ValidityChangeDto>,
 }
 
-impl From<&Written<MemoryRecord>> for MemoryWriteResponse {
-    fn from(w: &Written<MemoryRecord>) -> Self {
+impl MemoryWriteResponse {
+    /// `numbers`: as for [`CommitDto::new`].
+    pub fn new(w: &Written<MemoryRecord>, numbers: bool) -> Self {
         Self {
             memory: (&w.value).into(),
-            commit: w.commit.as_ref().map(Into::into),
+            commit: w.commit.as_ref().map(|c| CommitDto::new(c, numbers)),
             replayed: w.replayed,
             validity_changes: w.validity.iter().map(Into::into).collect(),
         }
@@ -600,13 +606,14 @@ pub struct RevisionDto {
     pub content_sha256: String,
 }
 
-impl From<&RevisionEntry> for RevisionDto {
-    fn from(e: &RevisionEntry) -> Self {
+impl RevisionDto {
+    /// `numbers`: as for [`CommitDto::new`].
+    pub fn new(e: &RevisionEntry, numbers: bool) -> Self {
         Self {
             revision: e.rev,
             op: e.op.as_str().into(),
             before_revision: e.before_rev,
-            commit: (&e.commit).into(),
+            commit: CommitDto::new(&e.commit, numbers),
             project_id: e.body.project_id.clone(),
             kind: e.body.kind.as_str().into(),
             title: e.body.title.clone(),

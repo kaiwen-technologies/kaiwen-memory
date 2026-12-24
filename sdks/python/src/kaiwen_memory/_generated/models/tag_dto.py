@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Self, TypeVar
+from typing import Any, Self, TypeVar, cast
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
@@ -14,7 +14,7 @@ class TagDto:
     """
     Attributes:
         commit_id (str):
-        commit_seq (int):
+        commit_seq (int | None): Null when it is withheld from this caller.
         created_at (str):
         created_by (str):
         message (str):
@@ -22,7 +22,7 @@ class TagDto:
     """
 
     commit_id: str
-    commit_seq: int
+    commit_seq: int | None
     created_at: str
     created_by: str
     message: str
@@ -32,6 +32,7 @@ class TagDto:
     def to_dict(self) -> dict[str, Any]:
         commit_id = self.commit_id
 
+        commit_seq: int | None
         commit_seq = self.commit_seq
 
         created_at = self.created_at
@@ -62,7 +63,12 @@ class TagDto:
         d = dict(src_dict)
         commit_id = d.pop("commit_id")
 
-        commit_seq = d.pop("commit_seq")
+        def _parse_commit_seq(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        commit_seq = _parse_commit_seq(d.pop("commit_seq"))
 
         created_at = d.pop("created_at")
 

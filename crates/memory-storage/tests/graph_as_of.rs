@@ -81,6 +81,14 @@ impl Fx {
             .unwrap();
         (w.value.id, w.commit.unwrap().seq)
     }
+    /// The identifier of a commit known by its number: how a restricted reader names it.
+    fn commit_id(&self, seq: u64) -> String {
+        self.svc
+            .show_commit(&self.owner, &self.ws, &seq.to_string())
+            .unwrap()
+            .commit
+            .commit_id
+    }
     fn head(&self) -> u64 {
         self.svc
             .log(&self.owner, &self.ws, None, Some(1), None)
@@ -413,18 +421,29 @@ fn a_restricted_agent_sees_neither_hidden_nodes_nor_hidden_triggers_nor_hidden_c
     for hidden_commit in [c_hid_rel, c_contra, after_removal] {
         let r = f
             .svc
-            .graph_as_of(&agent, &f.ws, &visible, &hidden_commit.to_string(), &q);
+            .graph_as_of(&agent, &f.ws, &visible, &f.commit_id(hidden_commit), &q);
         assert!(
             matches!(r, Err(memory_core::ServiceError::NotFound)),
             "{hidden_commit}: {r:?}"
         );
     }
-    let unknown = f.svc.graph_as_of(&agent, &f.ws, &visible, "999999", &q);
+    let unknown = format!("c_{}", "0".repeat(32));
+    let unknown = f.svc.graph_as_of(&agent, &f.ws, &visible, &unknown, &q);
     assert!(matches!(unknown, Err(memory_core::ServiceError::NotFound)));
+    // a number is refused whether the commit is visible, hidden or does not exist
+    for n in [c_vis, c_contra, 999_999] {
+        let r = f
+            .svc
+            .graph_as_of(&agent, &f.ws, &visible, &n.to_string(), &q);
+        assert!(
+            matches!(r, Err(memory_core::ServiceError::InvalidArgument { .. })),
+            "{n}: {r:?}"
+        );
+    }
     // a commit the agent may see is answered
     let ok = f
         .svc
-        .graph_as_of(&agent, &f.ws, &visible, &c_vis.to_string(), &q)
+        .graph_as_of(&agent, &f.ws, &visible, &f.commit_id(c_vis), &q)
         .unwrap();
     assert!(ok.nodes.iter().all(|n| n.id != hidden));
     // while the hidden dispute is active, the owner sees `disputed`, the agent does not
@@ -435,7 +454,7 @@ fn a_restricted_agent_sees_neither_hidden_nodes_nor_hidden_triggers_nor_hidden_c
     assert_eq!(owner_then.nodes[0].validity, Validity::Disputed);
     let agent_then = f
         .svc
-        .graph_as_of(&agent, &f.ws, &visible, &c_vis2.to_string(), &q)
+        .graph_as_of(&agent, &f.ws, &visible, &f.commit_id(c_vis2), &q)
         .unwrap();
     assert!(
         agent_then
@@ -673,16 +692,16 @@ fn a_restricted_head_answer_never_exposes_the_real_commit_count() {
     // `head`: no number for the restricted caller, the exact one for the owner
     assert_eq!(view(&agent, "head").as_of_seq, None);
     assert_eq!(view(&f.owner, "head").as_of_seq, Some(f.head()));
-    // a visible commit the agent names itself is echoed back exactly
+    // nor for a visible commit the agent names itself
     let named = f
         .svc
         .log(&agent, &f.ws, None, Some(1), None)
         .unwrap()
         .items
         .first()
-        .map(|c| c.commit.seq)
+        .map(|c| c.commit.commit_id.clone())
         .expect("the agent sees a commit");
-    assert_eq!(view(&agent, &named.to_string()).as_of_seq, Some(named));
+    assert_eq!(view(&agent, &named).as_of_seq, None);
     // hidden-only commits change nothing observable in the restricted head answer
     let before = serde_json::to_value(view(&agent, "head")).unwrap();
     let h1 = f.memory("hidden one");

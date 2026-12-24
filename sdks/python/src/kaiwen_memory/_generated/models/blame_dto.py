@@ -22,7 +22,7 @@ class BlameDto:
         at (str):
         author (str):
         commit_id (str):
-        commit_seq (int):
+        commit_seq (int | None): Null when it is withheld from this caller.
         field (str):
         message (str):
         revision (int): Revision in which the field took its current value.
@@ -32,7 +32,7 @@ class BlameDto:
     at: str
     author: str
     commit_id: str
-    commit_seq: int
+    commit_seq: int | None
     field: str
     message: str
     revision: int
@@ -48,6 +48,7 @@ class BlameDto:
 
         commit_id = self.commit_id
 
+        commit_seq: int | None
         commit_seq = self.commit_seq
 
         field = self.field
@@ -93,7 +94,12 @@ class BlameDto:
 
         commit_id = d.pop("commit_id")
 
-        commit_seq = d.pop("commit_seq")
+        def _parse_commit_seq(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        commit_seq = _parse_commit_seq(d.pop("commit_seq"))
 
         field = d.pop("field")
 

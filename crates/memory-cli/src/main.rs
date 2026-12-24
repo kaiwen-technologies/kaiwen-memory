@@ -296,11 +296,11 @@ fn memory_human(m: &Value) -> String {
 
 fn write_human(r: &Value, verb: &str) -> String {
     format!(
-        "{verb} {} at revision {} (commit {}, seq {}){}",
+        "{verb} {} at revision {} (commit {}{}){}",
         s(&r["memory"]["id"]),
         r["memory"]["revision"],
         s(&r["commit"]["commit_id"]),
-        r["commit"]["seq"],
+        m2::numbered(", seq ", &r["commit"]["seq"]),
         if r["replayed"] == true {
             " [replayed: already applied]"
         } else {
@@ -1371,12 +1371,12 @@ fn cmd_history(ctx: &Ctx, a: &[String]) -> R {
     ctx.print(&r, || {
         lines(&r["items"], |e| {
             let mut t = format!(
-                "r{} {:<7} {}  commit {} (seq {}) by {}  \"{}\"\n    title: {}",
+                "r{} {:<7} {}  commit {}{} by {}  \"{}\"\n    title: {}",
                 e["revision"],
                 s(&e["op"]),
                 s(&e["commit"]["created_at"]),
                 s(&e["commit"]["commit_id"]),
-                e["commit"]["seq"],
+                m2::numbered(" seq ", &e["commit"]["seq"]),
                 s(&e["commit"]["author"]),
                 one_line(s(&e["commit"]["message"]), 60),
                 one_line(s(&e["title"]), 80)

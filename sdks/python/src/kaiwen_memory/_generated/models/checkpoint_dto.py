@@ -25,7 +25,7 @@ class CheckpointDto:
         decisions (list[MemoryRefDto]):
         evidence (list[str]):
         id (str):
-        number (int):
+        number (int | None): Position among the checkpoints of the session; null when it is withheld from this caller.
         principal_id (str):
         privacy (str):
         references (list[MemoryRefDto]): Every memory revision the summary names, found by the service.
@@ -48,7 +48,7 @@ class CheckpointDto:
     decisions: list[MemoryRefDto]
     evidence: list[str]
     id: str
-    number: int
+    number: int | None
     principal_id: str
     privacy: str
     references: list[MemoryRefDto]
@@ -80,6 +80,7 @@ class CheckpointDto:
 
         id = self.id
 
+        number: int | None
         number = self.number
 
         principal_id = self.principal_id
@@ -187,7 +188,12 @@ class CheckpointDto:
 
         id = d.pop("id")
 
-        number = d.pop("number")
+        def _parse_number(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        number = _parse_number(d.pop("number"))
 
         principal_id = d.pop("principal_id")
 

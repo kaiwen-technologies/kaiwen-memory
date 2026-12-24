@@ -20,12 +20,19 @@ fn pretty_op(c: &Value) -> String {
     )
 }
 
+/// `label` and a commit number, or nothing if the daemon withholds the number from this caller.
+pub(crate) fn numbered(label: &str, v: &Value) -> String {
+    v.as_u64()
+        .map(|n| format!("{label}{n}"))
+        .unwrap_or_default()
+}
+
 fn commit_human(c: &Value) -> String {
     let k = &c["commit"];
     let mut t = format!(
-        "commit {} (seq {}) by {} at {}\n    {}",
+        "commit {}{} by {} at {}\n    {}",
         s(&k["commit_id"]),
-        k["seq"],
+        numbered(" seq ", &k["seq"]),
         s(&k["author"]),
         s(&k["created_at"]),
         one_line(s(&k["message"]), 100)
@@ -232,11 +239,11 @@ pub fn cmd_blame(ctx: &Ctx, a: &[String]) -> R {
     ctx.print(&r, || {
         lines(&r["items"], |b| {
             format!(
-                "{:<13} r{:<3} {} seq {} by {} \"{}\"",
+                "{:<13} r{:<3} {}{} by {} \"{}\"",
                 s(&b["field"]),
                 b["revision"],
                 s(&b["commit_id"]),
-                b["commit_seq"],
+                numbered(" seq ", &b["commit_seq"]),
                 s(&b["author"]),
                 one_line(s(&b["message"]), 40)
             )
@@ -278,9 +285,9 @@ pub fn cmd_revert(ctx: &Ctx, a: &[String]) -> R {
         )?;
         ctx.print(&r, || {
             let mut t = format!(
-                "Reverted as new commit {} (seq {}){}",
+                "Reverted as new commit {}{}{}",
                 s(&r["commit"]["commit_id"]),
-                r["commit"]["seq"],
+                numbered(" seq ", &r["commit"]["seq"]),
                 if r["replayed"] == true {
                     " [replayed]"
                 } else {
@@ -374,10 +381,10 @@ pub fn cmd_tag(ctx: &Ctx, a: &[String]) -> R {
             )?;
             ctx.print(&r, || {
                 format!(
-                    "Tag {} -> commit {} (seq {})",
+                    "Tag {} -> commit {}{}",
                     s(&r["name"]),
                     s(&r["commit_id"]),
-                    r["commit_seq"]
+                    numbered(" seq ", &r["commit_seq"])
                 )
             });
             Ok(())
@@ -390,9 +397,9 @@ pub fn cmd_tag(ctx: &Ctx, a: &[String]) -> R {
             ctx.print(&r, || {
                 lines(&r["items"], |t| {
                     format!(
-                        "{:<24} seq {:<5} {}  {}",
+                        "{:<24} {:<9} {}  {}",
                         s(&t["name"]),
-                        t["commit_seq"],
+                        numbered("seq ", &t["commit_seq"]),
                         s(&t["commit_id"]),
                         one_line(s(&t["message"]), 40)
                     )

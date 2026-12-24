@@ -73,22 +73,7 @@ impl<S: Store> MemoryService<S> {
         if !is_valid_id(seed) || !vis.sees(seed) {
             return Err(E::NotFound);
         }
-        let seq = self
-            .store
-            .resolve_commit(ws, as_of)
-            .map_err(map)?
-            .ok_or(E::NotFound)?;
-        // A restricted caller may name only commits it may see: otherwise commit numbers could be
-        // probed to find where hidden records changed. `head` is the present state, not a probe.
-        if !vis.unrestricted() && as_of != "head" {
-            let disclosed = match self.store.get_commit(ws, seq).map_err(map)? {
-                Some(c) => self.commit_visible(&vis, &c)?,
-                None => false,
-            };
-            if !disclosed {
-                return Err(E::NotFound);
-            }
-        }
+        let (seq, disclosed) = self.resolve_history(ws, &vis, as_of)?;
         let g = StoreGraph {
             store: &*self.store as &dyn Store,
             ws,
@@ -98,13 +83,7 @@ impl<S: Store> MemoryService<S> {
             return Err(E::NotFound);
         };
         let mut view = traverse(&g, seq, seed, seed_rev, query, &|id| vis.sees(id)).map_err(map)?;
-        if !vis.unrestricted() && as_of == "head" {
-            // the head's sequence number counts commits, hidden ones included, and the newest
-            // commit this caller may see can lie behind any number of hidden ones: a restricted
-            // caller asking for `head` is told no number at all (the answer is still exactly the
-            // head's state). A commit it named itself (and may see) is echoed back.
-            view.as_of_seq = None;
-        }
+        view.as_of_seq = disclosed;
         Ok((view, used))
     }
 }

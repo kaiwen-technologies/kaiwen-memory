@@ -74,15 +74,16 @@ struct View {
 }
 
 impl<S: Store> MemoryService<S> {
-    /// The commit `as_of` names, and what the caller may be told about it. A restricted caller may
-    /// name only a commit it may see (anything else is the same `NotFound` as an unknown one);
-    /// for `head` it is told no number.
-    fn resolve_history(
+    /// The commit `as_of` names, and its number if the caller may be told it. A restricted caller
+    /// may name only a commit it may see (anything else is the same `NotFound` as an unknown one),
+    /// never by number, and is told none; `head` is the present state.
+    pub(super) fn resolve_history(
         &self,
         ws: &str,
         vis: &super::disclosure::Visibility<'_>,
         as_of: &str,
     ) -> Result<(u64, Option<u64>), E> {
+        Self::check_reference(vis, as_of)?;
         let seq = self
             .store
             .resolve_commit(ws, as_of)
@@ -91,7 +92,7 @@ impl<S: Store> MemoryService<S> {
         if vis.unrestricted() {
             return Ok((seq, Some(seq)));
         }
-        if as_of == "head" {
+        if super::m2::is_head(as_of) {
             return Ok((seq, None));
         }
         let disclosed = match self.store.get_commit(ws, seq).map_err(map)? {
@@ -101,7 +102,7 @@ impl<S: Store> MemoryService<S> {
         if !disclosed {
             return Err(E::NotFound);
         }
-        Ok((seq, Some(seq)))
+        Ok((seq, None))
     }
 
     /// The caller's limits, applied to what it may see.

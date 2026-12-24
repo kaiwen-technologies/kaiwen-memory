@@ -19,16 +19,16 @@ class CommitDto:
         commit_id (str):
         created_at (str):
         message (str):
-        seq (int): Per-workspace linear sequence number.
+        seq (int | None): Per-workspace linear sequence number; null when it is withheld from this caller.
         workspace_id (str):
-        parent_commit_id (None | str | Unset):
+        parent_commit_id (None | str | Unset): Null for the first commit, and when it is withheld from this caller.
     """
 
     author: str
     commit_id: str
     created_at: str
     message: str
-    seq: int
+    seq: int | None
     workspace_id: str
     parent_commit_id: None | str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -42,6 +42,7 @@ class CommitDto:
 
         message = self.message
 
+        seq: int | None
         seq = self.seq
 
         workspace_id = self.workspace_id
@@ -80,7 +81,12 @@ class CommitDto:
 
         message = d.pop("message")
 
-        seq = d.pop("seq")
+        def _parse_seq(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        seq = _parse_seq(d.pop("seq"))
 
         workspace_id = d.pop("workspace_id")
 

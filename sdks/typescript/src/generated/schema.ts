@@ -353,7 +353,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Inspect one commit: memory changes and evidence/relation/validity events. The reference is a sequence number, commit id, tag or head. */
+        /** Inspect one commit: memory changes and evidence/relation/validity events. The reference is a commit id, a tag, head (the newest commit the caller may see) or, for a caller who is shown them, a commit number. */
         get: operations["show_commit"];
         put?: never;
         post?: never;
@@ -1150,8 +1150,11 @@ export interface components {
             at: string;
             author: string;
             commit_id: string;
-            /** Format: int64 */
-            commit_seq: number;
+            /**
+             * Format: int64
+             * @description Null when it is withheld from this caller.
+             */
+            commit_seq: number | null;
             field: string;
             message: string;
             /**
@@ -1242,8 +1245,11 @@ export interface components {
              */
             memory_commit_seq?: number | null;
             next_action?: string | null;
-            /** Format: int64 */
-            number: number;
+            /**
+             * Format: int64
+             * @description Position among the checkpoints of the session; null when it is withheld from this caller.
+             */
+            number: number | null;
             principal_id: string;
             privacy: string;
             project_id?: string | null;
@@ -1285,12 +1291,13 @@ export interface components {
             commit_id: string;
             created_at: string;
             message: string;
+            /** @description Null for the first commit, and when it is withheld from this caller. */
             parent_commit_id?: string | null;
             /**
              * Format: int64
-             * @description Per-workspace linear sequence number.
+             * @description Per-workspace linear sequence number; null when it is withheld from this caller.
              */
-            seq: number;
+            seq: number | null;
             workspace_id: string;
         };
         CommitEventDto: {
@@ -1424,7 +1431,7 @@ export interface components {
             project_id?: string | null;
         };
         CreateTagRequest: {
-            /** @description Commit sequence number, commit id, tag or `head` (default). */
+            /** @description Commit id, tag, `head` (default) or, for a caller who is shown them, a commit number. */
             commit?: string | null;
             message?: string | null;
             name: string;
@@ -2353,8 +2360,11 @@ export interface components {
         };
         TagDto: {
             commit_id: string;
-            /** Format: int64 */
-            commit_seq: number;
+            /**
+             * Format: int64
+             * @description Null when it is withheld from this caller.
+             */
+            commit_seq: number | null;
             created_at: string;
             created_by: string;
             message: string;
@@ -4067,7 +4077,7 @@ export interface operations {
             path: {
                 /** @description Workspace id */
                 workspace_id: string;
-                /** @description Commit sequence number, commit id, tag name or head */
+                /** @description Commit id, tag name, head or, for a caller who is shown them, a commit number */
                 commit_ref: string;
             };
             cookie?: never;
@@ -4141,7 +4151,7 @@ export interface operations {
             path: {
                 /** @description Workspace id */
                 workspace_id: string;
-                /** @description Commit sequence number, commit id, tag name or head */
+                /** @description Commit id, tag name, head or, for a caller who is shown them, a commit number */
                 commit_ref: string;
             };
             cookie?: never;
@@ -4218,7 +4228,7 @@ export interface operations {
             path: {
                 /** @description Workspace id */
                 workspace_id: string;
-                /** @description Commit sequence number, commit id, tag name or head */
+                /** @description Commit id, tag name, head or, for a caller who is shown them, a commit number */
                 commit_ref: string;
             };
             cookie?: never;

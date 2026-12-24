@@ -15,7 +15,8 @@ class CreateTagRequest:
     """
     Attributes:
         name (str):
-        commit (None | str | Unset): Commit sequence number, commit id, tag or `head` (default).
+        commit (None | str | Unset): Commit id, tag, `head` (default) or, for a caller who is shown them, a commit
+            number.
         message (None | str | Unset):
     """
 

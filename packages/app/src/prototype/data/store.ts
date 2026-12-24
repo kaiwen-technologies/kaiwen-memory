@@ -78,6 +78,9 @@ export interface Page<T> {
   next_cursor: string | null;
 }
 
+/** The store itself always has the number; the contract allows it to be withheld from a caller. */
+const seqOf = (c: { commit: { seq: number | null } }): number => c.commit.seq ?? 0;
+
 interface StoredWrite {
   fingerprint: string;
   result: MemoryWriteResult;
@@ -349,7 +352,7 @@ export class DemoStore {
           authorized(c) &&
           (!memoryId || c.changes.some((ch) => ch.memory_id === memoryId)),
       )
-      .sort((a, b) => b.commit.seq - a.commit.seq);
+      .sort((a, b) => seqOf(b) - seqOf(a));
     return this.page(all, paging, { workspaceId, memoryId });
   }
 
@@ -590,10 +593,10 @@ export class DemoStore {
   private nextCommit(workspaceId: string, message: string, author = OWNER_ID): Commit['commit'] {
     const existing = this.state.commits.filter((c) => c.commit.workspace_id === workspaceId);
     const last = existing.reduce<Commit | undefined>(
-      (a, c) => (!a || c.commit.seq > a.commit.seq ? c : a),
+      (a, c) => (!a || seqOf(c) > seqOf(a) ? c : a),
       undefined,
     );
-    const seq = (last?.commit.seq ?? 0) + 1;
+    const seq = (last ? seqOf(last) : 0) + 1;
     // time moves forward from the newest known commit so history stays ordered, without reading the clock
     const base = Math.max(Date.parse(DEMO_NOW), last ? Date.parse(last.commit.created_at) : 0);
     return {

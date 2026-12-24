@@ -144,7 +144,8 @@ impl<S: Store> MemoryService<S> {
         self.access(p, ws, Need::Write)?;
         let name = self.name("name", name)?;
         let base_seq = match as_of {
-            None | Some("head") => None,
+            None => None,
+            Some(r) if super::m2::is_head(r) => None,
             Some(r) => Some(self.show_commit(p, ws, r)?.commit.seq),
         };
         match self.branch_submit(BranchCommand::Create {
@@ -694,11 +695,13 @@ impl<S: Store> MemoryService<S> {
         branch: &str,
         reference: &str,
     ) -> Result<Option<u64>, E> {
-        match reference {
-            "head" => return Ok(None),
-            "base" => return Ok(Some(0)),
-            _ => {}
+        if super::m2::is_head(reference) {
+            return Ok(None);
         }
+        if reference == "base" {
+            return Ok(Some(0));
+        }
+        Self::check_reference(&self.visibility(p, ws)?, reference)?;
         let q = BranchQuery::Resolve {
             reference: reference.into(),
         };

@@ -245,7 +245,7 @@ function Timeline({ session }: { session: Session }) {
         category: 'checkpoint',
         label: t('product.sessions.timeline.kinds.checkpoint'),
         detail: t('product.sessions.timeline.checkpointDetail', {
-          number: c.number,
+          number: c.number ?? c.id,
           trigger: tk(t, `product.sessions.checkpoints.triggers.${c.trigger}`),
         }),
       });
@@ -380,11 +380,11 @@ function Checkpoints({ sessionId }: { sessionId: string }) {
                           className="font-medium underline underline-offset-4 focus-visible:ring-3 focus-visible:ring-ring/50"
                           aria-pressed={c.id === picked}
                           aria-label={t('product.sessions.checkpoints.select', {
-                            number: c.number,
+                            number: c.number ?? c.id,
                           })}
                           onClick={() => setPicked(c.id)}
                         >
-                          {c.number}
+                          {c.number ?? c.id}
                         </button>
                         {c.id === picked ? (
                           <Badge variant="secondary" className="ml-2">
@@ -405,7 +405,9 @@ function Checkpoints({ sessionId }: { sessionId: string }) {
                   <CardHeader>
                     <CardTitle>
                       <h3>
-                        {t('product.sessions.checkpoints.detail', { number: current.number })}
+                        {t('product.sessions.checkpoints.detail', {
+                          number: current.number ?? current.id,
+                        })}
                       </h3>
                     </CardTitle>
                   </CardHeader>

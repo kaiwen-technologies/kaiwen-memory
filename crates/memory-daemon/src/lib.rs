@@ -1024,7 +1024,7 @@ fn route(
             };
             to_value(
                 if w.replayed { 200 } else { 201 },
-                &MemoryWriteResponse::from(&w),
+                &MemoryWriteResponse::new(&w, svc.head_disclosed(p, ws)),
             )
         }
         ("GET", ["v1", "workspaces", ws, "memories"]) => {
@@ -1077,7 +1077,10 @@ fn route(
                 Some(op) => svc.update_memory_operation(p, ws, id, patch, origin, op)?,
                 None => svc.update_memory_from(p, ws, id, patch, idem, origin)?,
             };
-            to_value(200, &MemoryWriteResponse::from(&w))
+            to_value(
+                200,
+                &MemoryWriteResponse::new(&w, svc.head_disclosed(p, ws)),
+            )
         }
         ("POST", ["v1", "workspaces", ws, "memories", id, "archive"]) => {
             set("/v1/workspaces/{workspace_id}/memories/{memory_id}/archive");
@@ -1091,7 +1094,10 @@ fn route(
                 idem,
                 r.impact_token,
             )?;
-            to_value(200, &MemoryWriteResponse::from(&w))
+            to_value(
+                200,
+                &MemoryWriteResponse::new(&w, svc.head_disclosed(p, ws)),
+            )
         }
         ("GET", ["v1", "workspaces", ws, "memories", id, "history"]) => {
             set("/v1/workspaces/{workspace_id}/memories/{memory_id}/history");
@@ -1103,10 +1109,10 @@ fn route(
                     return Err(ServiceError::invalid("include_content", "true or false").into());
                 }
             };
-            let items = svc
-                .history(p, ws, id, inc)?
-                .iter()
-                .map(Into::into)
+            let history = svc.history(p, ws, id, inc)?;
+            let numbers = svc.head_disclosed(p, ws);
+            let items = (history.iter())
+                .map(|e| RevisionDto::new(e, numbers))
                 .collect();
             to_value(200, &HistoryResponse { items })
         }
@@ -1153,10 +1159,13 @@ fn route(
                 })
                 .transpose()?;
             let page = svc.log(p, ws, qget(&q, "memory_id"), limit, qget(&q, "cursor"))?;
+            let numbers = svc.head_disclosed(p, ws);
             to_value(
                 200,
                 &CommitPageDto {
-                    items: page.items.iter().map(Into::into).collect(),
+                    items: (page.items.iter())
+                        .map(|c| CommitSummaryDto::new(c, numbers))
+                        .collect(),
                     next_cursor: page.next_cursor,
                 },
             )
@@ -1164,18 +1173,24 @@ fn route(
         ("GET", ["v1", "workspaces", ws, "commits", cref]) => {
             set("/v1/workspaces/{workspace_id}/commits/{commit_ref}");
             no_query(query)?;
-            to_value(200, &CommitSummaryDto::from(&svc.show_commit(p, ws, cref)?))
+            to_value(
+                200,
+                &CommitSummaryDto::new(&svc.show_commit(p, ws, cref)?, svc.head_disclosed(p, ws)),
+            )
         }
         ("GET", ["v1", "workspaces", ws, "commits", cref, "diff"]) => {
             set("/v1/workspaces/{workspace_id}/commits/{commit_ref}/diff");
             no_query(query)?;
-            to_value(200, &CommitDiffDto::from(&svc.diff_commit(p, ws, cref)?))
+            to_value(
+                200,
+                &CommitDiffDto::new(&svc.diff_commit(p, ws, cref)?, svc.head_disclosed(p, ws)),
+            )
         }
         ("POST", ["v1", "workspaces", ws, "commits", cref, "revert"]) => {
             set("/v1/workspaces/{workspace_id}/commits/{commit_ref}/revert");
             let r: RevertCommitRequest = parse_json(body)?;
             let c = svc.revert_commit(p, ws, cref, r.confirm, r.message, idem, r.impact_token)?;
-            to_value(200, &CommitResultDto::from(&c))
+            to_value(200, &CommitResultDto::new(&c, svc.head_disclosed(p, ws)))
         }
         ("GET", ["v1", "workspaces", ws, "memories", id, "diff"]) => {
             set("/v1/workspaces/{workspace_id}/memories/{memory_id}/diff");
@@ -1194,7 +1209,9 @@ fn route(
         ("GET", ["v1", "workspaces", ws, "memories", id, "blame"]) => {
             set("/v1/workspaces/{workspace_id}/memories/{memory_id}/blame");
             no_query(query)?;
-            let items = svc.blame(p, ws, id)?.iter().map(Into::into).collect();
+            let blame = svc.blame(p, ws, id)?;
+            let numbers = svc.head_disclosed(p, ws);
+            let items = blame.iter().map(|b| BlameDto::new(b, numbers)).collect();
             to_value(200, &BlameResponse { items })
         }
         ("POST", ["v1", "workspaces", ws, "memories", id, "revert"]) => {
@@ -1211,13 +1228,19 @@ fn route(
                 idem,
                 r.impact_token,
             )?;
-            to_value(200, &MemoryWriteResponse::from(&w))
+            to_value(
+                200,
+                &MemoryWriteResponse::new(&w, svc.head_disclosed(p, ws)),
+            )
         }
         ("POST", ["v1", "workspaces", ws, "memories", id, "revalidate"]) => {
             set("/v1/workspaces/{workspace_id}/memories/{memory_id}/revalidate");
             let r: RevalidateRequest = parse_json(body)?;
             let w = svc.revalidate_memory(p, ws, id, r.expected_revision, r.message, idem)?;
-            to_value(200, &MemoryWriteResponse::from(&w))
+            to_value(
+                200,
+                &MemoryWriteResponse::new(&w, svc.head_disclosed(p, ws)),
+            )
         }
         ("POST", ["v1", "workspaces", ws, "memories", id, "impact"]) => {
             set("/v1/workspaces/{workspace_id}/memories/{memory_id}/impact");
@@ -1229,12 +1252,14 @@ fn route(
             set("/v1/workspaces/{workspace_id}/tags");
             let r: CreateTagRequest = parse_json(body)?;
             let t = svc.create_tag(p, ws, &r.name, r.commit.as_deref(), r.message)?;
-            to_value(201, &TagDto::from(&t))
+            to_value(201, &TagDto::new(&t, svc.head_disclosed(p, ws)))
         }
         ("GET", ["v1", "workspaces", ws, "tags"]) => {
             set("/v1/workspaces/{workspace_id}/tags");
             no_query(query)?;
-            let items = svc.list_tags(p, ws)?.iter().map(Into::into).collect();
+            let tags = svc.list_tags(p, ws)?;
+            let numbers = svc.head_disclosed(p, ws);
+            let items = tags.iter().map(|t| TagDto::new(t, numbers)).collect();
             to_value(200, &TagList { items })
         }
         ("POST", ["v1", "workspaces", ws, "memories", id, "evidence"]) => {
@@ -1245,7 +1270,8 @@ fn route(
                 if w.replayed { 200 } else { 201 },
                 &EvidenceWriteResponse {
                     evidence: (&w.value).into(),
-                    commit: w.commit.as_ref().map(Into::into),
+                    commit: (w.commit.as_ref())
+                        .map(|c| CommitDto::new(c, svc.head_disclosed(p, ws))),
                     replayed: w.replayed,
                     validity_changes: w.validity.iter().map(Into::into).collect(),
                 },
@@ -1278,7 +1304,8 @@ fn route(
                 200,
                 &EvidenceWriteResponse {
                     evidence: (&w.value).into(),
-                    commit: w.commit.as_ref().map(Into::into),
+                    commit: (w.commit.as_ref())
+                        .map(|c| CommitDto::new(c, svc.head_disclosed(p, ws))),
                     replayed: w.replayed,
                     validity_changes: w.validity.iter().map(Into::into).collect(),
                 },
@@ -1295,7 +1322,8 @@ fn route(
                 if w.replayed { 200 } else { 201 },
                 &RelationWriteResponse {
                     relation: (&w.value).into(),
-                    commit: w.commit.as_ref().map(Into::into),
+                    commit: (w.commit.as_ref())
+                        .map(|c| CommitDto::new(c, svc.head_disclosed(p, ws))),
                     replayed: w.replayed,
                     validity_changes: w.validity.iter().map(Into::into).collect(),
                 },
@@ -1326,7 +1354,8 @@ fn route(
                 200,
                 &RelationWriteResponse {
                     relation: (&w.value).into(),
-                    commit: w.commit.as_ref().map(Into::into),
+                    commit: (w.commit.as_ref())
+                        .map(|c| CommitDto::new(c, svc.head_disclosed(p, ws))),
                     replayed: w.replayed,
                     validity_changes: w.validity.iter().map(Into::into).collect(),
                 },

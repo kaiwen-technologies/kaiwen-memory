@@ -83,8 +83,9 @@ def sync_detailed(
     *,
     client: AuthenticatedClient,
 ) -> Response[CommitSummaryDto | ErrorBody]:
-    """Inspect one commit: memory changes and evidence/relation/validity events. The reference is a
-    sequence number, commit id, tag or head.
+    """Inspect one commit: memory changes and evidence/relation/validity events. The reference is a commit
+    id, a tag, head (the newest commit the caller may see) or, for a caller who is shown them, a commit
+    number.
 
     Args:
         workspace_id (str):
@@ -116,8 +117,9 @@ def sync(
     *,
     client: AuthenticatedClient,
 ) -> CommitSummaryDto | ErrorBody | None:
-    """Inspect one commit: memory changes and evidence/relation/validity events. The reference is a
-    sequence number, commit id, tag or head.
+    """Inspect one commit: memory changes and evidence/relation/validity events. The reference is a commit
+    id, a tag, head (the newest commit the caller may see) or, for a caller who is shown them, a commit
+    number.
 
     Args:
         workspace_id (str):
@@ -144,8 +146,9 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
 ) -> Response[CommitSummaryDto | ErrorBody]:
-    """Inspect one commit: memory changes and evidence/relation/validity events. The reference is a
-    sequence number, commit id, tag or head.
+    """Inspect one commit: memory changes and evidence/relation/validity events. The reference is a commit
+    id, a tag, head (the newest commit the caller may see) or, for a caller who is shown them, a commit
+    number.
 
     Args:
         workspace_id (str):
@@ -175,8 +178,9 @@ async def asyncio(
     *,
     client: AuthenticatedClient,
 ) -> CommitSummaryDto | ErrorBody | None:
-    """Inspect one commit: memory changes and evidence/relation/validity events. The reference is a
-    sequence number, commit id, tag or head.
+    """Inspect one commit: memory changes and evidence/relation/validity events. The reference is a commit
+    id, a tag, head (the newest commit the caller may see) or, for a caller who is shown them, a commit
+    number.
 
     Args:
         workspace_id (str):

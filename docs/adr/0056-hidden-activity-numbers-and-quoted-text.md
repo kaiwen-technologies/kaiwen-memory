@@ -1,6 +1,6 @@
 # ADR-0056: Commit numbers for restricted readers, and quoted text in a redaction
 
-- Status: **Accepted as direction** (2026-12-24): the maintainer, shown the options, the residual risk of part B and the loss of a downgrade, delegated the choice to the recommended options (A2 and B2). Not a production acceptance, and the independent human review below is still owed. **Part B is implemented** on the branch `feat/redaction-quoted-text`; part A is not. The parts are independent.
+- Status: **Accepted as direction** (2026-12-24): the maintainer, shown the options, the residual risk of part B and the loss of a downgrade, delegated the choice to the recommended options (A2 and B2). Not a production acceptance, and the independent human review below is still owed. **Part B is implemented** (PR #80, merged) and **part A is implemented** on the branch `feat/restricted-commit-numbers`. The parts are independent.
 - Date: 2026-12-24
 - Amends: [ADR-0027](0027-central-disclosure-gate-and-operational-quotas.md) (part A), [ADR-0033](0033-owner-redaction-of-immutable-history.md) (part B)
 - Related: gates RC-1 and RC-3 in [UI-AND-UX](../UI-AND-UX.md#real-connectivity-acceptance-gates-rc-1-to-rc-4)
@@ -120,6 +120,16 @@ The ignored tests in [PR #79](https://github.com/kaiwen-technologies/kaiwen-memo
 ## Order of implementation
 
 Part B first: it concerns text that every reader can see and removes a false impression of completeness. Part A second, while the SDKs are unpublished and the breaking change is cheap. Separate pull requests.
+
+## Implementation status (2026-12-24, part A)
+
+Contract 1.4.0. `CommitDto.seq`, `TagDto.commit_seq`, `BlameDto.commit_seq` and `CheckpointDto.number` are required and nullable; the parent is null for a restricted reader. This breaks a client that serves a restricted agent and expects a number, and one that stored a log cursor; the SDKs are unpublished, so the API prefix stays `v1`. No migration.
+
+- The response types have no conversion without the decision about numbers, so a new route cannot leave it out by accident.
+- Decision 6 is done for as-of graph and history queries, receipts and bisect (which names a commit by identifier). `HEAD` and `head` are the same everywhere, and a restricted reader cannot name a branch commit by number either. **Still a condition for exposing a branch surface:** branch log, history and diff return branch commit numbers to the in-process caller, and the range limit of bisect counts hidden commits.
+- **Cost:** `head` and the log read on, 100 commits at a time and without a limit, until a restricted reader has a visible commit. If it may see none, every request for `head` reads the whole history.
+- `session_revision` counts changes of the session's own state (compaction, resume, end, interruption), not commits or checkpoints. It stays.
+- Tests in `crates/memory-daemon/tests/disclosure_http.rs`: `a_restricted_agent_is_shown_no_commit_or_checkpoint_number`, `hidden_commits_and_checkpoints_change_no_answer` (two workspaces, one with more hidden activity, give equal answers), `a_restricted_agent_cannot_probe_commit_numbers`, `head_and_the_log_cursor_pass_over_hidden_commits`.
 
 ## Implementation status (2026-12-24, part B)
 

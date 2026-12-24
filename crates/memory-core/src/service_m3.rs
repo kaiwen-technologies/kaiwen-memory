@@ -413,13 +413,9 @@ impl<S: Store> MemoryService<S> {
         self.visibility(p, ws).is_ok_and(|v| v.unrestricted())
     }
 
-    /// The commit of a receipt as this reader may be told it: exact for an unrestricted reader;
-    /// otherwise only a commit the caller itself was allowed to name (historical compilation).
+    /// The commit of a receipt, for a reader who may be told commit numbers.
     pub(super) fn receipt_commit(&self, p: &Principal, ws: &str, r: &Receipt) -> Option<u64> {
-        if self.head_disclosed(p, ws) {
-            return Some(r.head_seq);
-        }
-        r.retrieval.as_ref().and_then(|b| b.snapshot_seq)
+        self.head_disclosed(p, ws).then_some(r.head_seq)
     }
 
     /// Repeat a compilation whose basis moved before its receipt was recorded (bounded). Nothing
@@ -2529,7 +2525,13 @@ impl<S: Store> MemoryService<S> {
         let permitted = |id: &str| vis.sees(id);
         let status = self.status_of(ws, c.clone(), Some(&vis), None)?;
         let b = &c.body;
-        let mut lines = vec![format!("HANDOFF checkpoint {} #{}\n", c.id, c.number)];
+        // a gap between numbers would show a checkpoint that this destination is not given
+        let number = if vis.unrestricted() {
+            format!(" #{}", c.number)
+        } else {
+            String::new()
+        };
+        let mut lines = vec![format!("HANDOFF checkpoint {}{number}\n", c.id)];
         if status.freshness == "current" {
             lines.push(format!("task: {}\n", clean_text(&b.task)));
             for (name, list) in [

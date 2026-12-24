@@ -316,6 +316,15 @@ impl Vault {
         c.execute(sql, []).unwrap();
     }
 
+    /// The identifier of a commit known by its number: how a restricted reader names it.
+    pub fn commit_id(&self, seq: u64) -> String {
+        self.svc
+            .show_commit(&self.owner, &self.ws, &seq.to_string())
+            .unwrap()
+            .commit
+            .commit_id
+    }
+
     pub fn sql_scalar(&self, sql: &str) -> i64 {
         let c = rusqlite::Connection::open(self.dir.path().join("vault.db")).unwrap();
         c.query_row(sql, [], |r| r.get(0)).unwrap()

@@ -361,9 +361,9 @@ fn checkpoint_human(c: &Value) -> String {
             .collect::<String>()
     };
     format!(
-        "{}  #{} ({}, {})\n  task: {}{}{}{}{}",
+        "{}{} ({}, {})\n  task: {}{}{}{}{}",
         s(&c["id"]),
-        c["number"],
+        crate::m2::numbered("  #", &c["number"]),
         s(&c["trigger"]),
         s(&c["created_at"]),
         safe(s(&c["task"])),

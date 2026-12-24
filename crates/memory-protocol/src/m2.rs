@@ -223,10 +223,11 @@ pub struct CommitSummaryDto {
     pub events: Vec<CommitEventDto>,
 }
 
-impl From<&CommitSummary> for CommitSummaryDto {
-    fn from(c: &CommitSummary) -> Self {
+impl CommitSummaryDto {
+    /// `numbers`: as for [`CommitDto::new`].
+    pub fn new(c: &CommitSummary, numbers: bool) -> Self {
         Self {
-            commit: (&c.commit).into(),
+            commit: CommitDto::new(&c.commit, numbers),
             changes: c
                 .changes
                 .iter()
@@ -264,7 +265,7 @@ pub struct CommitPageDto {
 #[serde(deny_unknown_fields)]
 pub struct CreateTagRequest {
     pub name: String,
-    /// Commit sequence number, commit id, tag or `head` (default).
+    /// Commit id, tag, `head` (default) or, for a caller who is shown them, a commit number.
     #[serde(default)]
     pub commit: Option<String>,
     #[serde(default)]
@@ -275,18 +276,21 @@ pub struct CreateTagRequest {
 pub struct TagDto {
     pub name: String,
     pub commit_id: String,
-    pub commit_seq: u64,
+    /// Null when it is withheld from this caller.
+    #[schema(required = true)]
+    pub commit_seq: Option<u64>,
     pub created_by: String,
     pub created_at: String,
     pub message: String,
 }
 
-impl From<&Tag> for TagDto {
-    fn from(t: &Tag) -> Self {
+impl TagDto {
+    /// `numbers`: as for [`CommitDto::new`].
+    pub fn new(t: &Tag, numbers: bool) -> Self {
         Self {
             name: t.name.clone(),
             commit_id: t.commit_id.clone(),
-            commit_seq: t.commit_seq,
+            commit_seq: numbers.then_some(t.commit_seq),
             created_by: t.created_by.clone(),
             created_at: ts(t.created_at_us),
             message: t.message.clone(),
@@ -386,10 +390,11 @@ pub struct CommitDiffDto {
     pub memories: Vec<MemoryDiffDto>,
 }
 
-impl From<&CommitDiff> for CommitDiffDto {
-    fn from(d: &CommitDiff) -> Self {
+impl CommitDiffDto {
+    /// `numbers`: as for [`CommitDto::new`].
+    pub fn new(d: &CommitDiff, numbers: bool) -> Self {
         Self {
-            commit: (&d.commit).into(),
+            commit: CommitSummaryDto::new(&d.commit, numbers),
             memories: d
                 .memories
                 .iter()
@@ -413,20 +418,23 @@ pub struct BlameDto {
     /// Revision in which the field took its current value.
     pub revision: u64,
     pub commit_id: String,
-    pub commit_seq: u64,
+    /// Null when it is withheld from this caller.
+    #[schema(required = true)]
+    pub commit_seq: Option<u64>,
     pub author: String,
     pub at: String,
     pub message: String,
 }
 
-impl From<&FieldBlame> for BlameDto {
-    fn from(b: &FieldBlame) -> Self {
+impl BlameDto {
+    /// `numbers`: as for [`CommitDto::new`].
+    pub fn new(b: &FieldBlame, numbers: bool) -> Self {
         Self {
             field: b.field.clone(),
             value: b.value.clone(),
             revision: b.rev,
             commit_id: b.commit_id.clone(),
-            commit_seq: b.commit_seq,
+            commit_seq: numbers.then_some(b.commit_seq),
             author: b.author.clone(),
             at: ts(b.at_us),
             message: b.message.clone(),
@@ -484,10 +492,11 @@ pub struct CommitResultDto {
     pub replayed: bool,
 }
 
-impl From<&CommitResult> for CommitResultDto {
-    fn from(c: &CommitResult) -> Self {
+impl CommitResultDto {
+    /// `numbers`: as for [`CommitDto::new`].
+    pub fn new(c: &CommitResult, numbers: bool) -> Self {
         Self {
-            commit: (&c.commit).into(),
+            commit: CommitDto::new(&c.commit, numbers),
             memories: c.records.iter().map(Into::into).collect(),
             validity_changes: c.validity.iter().map(Into::into).collect(),
             replayed: c.replayed,
