@@ -679,6 +679,13 @@ WARNING: no client conversation is known for {}: it is NOT blocked from being ca
         } else {
             String::new()
         };
+        let branches = match r["uncovered_branch_commits"].as_u64() {
+            Some(n) if n > 0 => format!(
+                "
+WARNING: {n} branch commit message(s) quote what is redacted. They cannot be removed: their text stays."
+            ),
+            _ => String::new(),
+        };
         let head = if r["dry_run"] == json!(true) {
             format!("plan (apply with --confirm {})", s(&r["token"]))
         } else if r["cleaned"] == json!(true) {
@@ -687,7 +694,7 @@ WARNING: no client conversation is known for {}: it is NOT blocked from being ca
             "redacted; restart the daemon to finish cleaning up".to_string()
         };
         format!(
-            "{head}\nsessions {}  events {}  checkpoints {}  memories {}  commits {}  stored results {}  tags {}\nNOT redacted unless named: memories {}  events {}  checkpoints {}\nmarked for review: {}\nBackups are not changed (`backups list`); run `compact` with the daemon stopped.{warning}",
+            "{head}\nsessions {}  events {}  checkpoints {}  memories {}  commits {}  stored results {}  tags {}\nNOT redacted unless named: memories {}  events {}  checkpoints {}  commit messages {}  tags {}\nmarked for review: {}\nBackups are not changed (`backups list`); run `compact` with the daemon stopped.{branches}{warning}",
             r["sessions"],
             r["events"],
             r["checkpoints"],
@@ -698,6 +705,8 @@ WARNING: no client conversation is known for {}: it is NOT blocked from being ca
             r["derived_memories"],
             r["candidate_events"],
             r["candidate_checkpoints"],
+            r["candidate_commits"],
+            r["candidate_tags"],
             r["dependents"],
         )
     });
@@ -705,7 +714,7 @@ WARNING: no client conversation is known for {}: it is NOT blocked from being ca
 }
 
 pub fn cmd_redact(ctx: &Ctx, a: &[String]) -> R {
-    const U: &str = "redact --workspace W [--session ID] [--conversation REF,..] [--memories ID,..] [--events ID,..] [--checkpoints ID,..] [--tags NAME,..] (--dry-run | --confirm TOKEN)";
+    const U: &str = "redact --workspace W [--session ID] [--conversation REF,..] [--memories ID,..] [--events ID,..] [--checkpoints ID,..] [--commits ID,..] [--tags NAME,..] (--dry-run | --confirm TOKEN)";
     let p = parse(
         a,
         &spec(&[
@@ -715,6 +724,7 @@ pub fn cmd_redact(ctx: &Ctx, a: &[String]) -> R {
             ("memories", true),
             ("events", true),
             ("checkpoints", true),
+            ("commits", true),
             ("tags", true),
             ("dry-run", false),
             ("confirm", true),
@@ -740,6 +750,10 @@ pub fn cmd_redact(ctx: &Ctx, a: &[String]) -> R {
     body["event_ids"] = json!(list("events"));
     body["checkpoint_ids"] = json!(list("checkpoints"));
     body["tags"] = json!(list("tags"));
+    // left out when empty: a daemon older than contract 1.3.0 refuses a field it does not know
+    if !list("commits").is_empty() {
+        body["commit_ids"] = json!(list("commits"));
+    }
     let r = ctx.api(
         "POST",
         &format!("/v1/workspaces/{ws}/redactions"),

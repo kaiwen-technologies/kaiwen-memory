@@ -2,6 +2,7 @@
 
 - Status: Accepted (architectural direction, maintainer, 2026-12-05). Implemented and tested offline (M4-R4). Not a production acceptance; the limits below stand.
 - Date: 2026-12-04
+- Amended by: [ADR-0056](0056-hidden-activity-numbers-and-quoted-text.md) part B (commit messages and tags that quote a redacted record; naming commits)
 
 ## Context
 

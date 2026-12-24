@@ -16,7 +16,13 @@ class PurgeDto:
     """
     Attributes:
         candidate_checkpoints (list[str]):
+        candidate_commits (list[str]): Commits whose message quotes a selected memory, by its id or a title it had. NOT
+            redacted
+            unless named in `commit_ids`. Paraphrases and quoted content are not found.
         candidate_events (list[str]):
+        candidate_tags (list[str]): Names of tags that quote one. NOT redacted unless named in `tags`. They are not
+            stored, so
+            a repeated confirmation answers without them.
         checkpoints (int):
         cleaned (bool): Write-ahead log emptied and purge ledger written; if false, restart the daemon.
         commits (int):
@@ -29,13 +35,16 @@ class PurgeDto:
         sessions (list[str]):
         tags (int):
         token (str):
+        uncovered_branch_commits (int): Branch commits that quote one. They cannot be named: their text stays.
         unidentified_sessions (list[str]): Purged sessions whose client conversation is unknown and therefore NOT
             blocked.
         redaction_id (None | str | Unset):
     """
 
     candidate_checkpoints: list[str]
+    candidate_commits: list[str]
     candidate_events: list[str]
+    candidate_tags: list[str]
     checkpoints: int
     cleaned: bool
     commits: int
@@ -48,6 +57,7 @@ class PurgeDto:
     sessions: list[str]
     tags: int
     token: str
+    uncovered_branch_commits: int
     unidentified_sessions: list[str]
     redaction_id: None | str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -55,7 +65,11 @@ class PurgeDto:
     def to_dict(self) -> dict[str, Any]:
         candidate_checkpoints = self.candidate_checkpoints
 
+        candidate_commits = self.candidate_commits
+
         candidate_events = self.candidate_events
+
+        candidate_tags = self.candidate_tags
 
         checkpoints = self.checkpoints
 
@@ -81,6 +95,8 @@ class PurgeDto:
 
         token = self.token
 
+        uncovered_branch_commits = self.uncovered_branch_commits
+
         unidentified_sessions = self.unidentified_sessions
 
         redaction_id: None | str | Unset
@@ -94,7 +110,9 @@ class PurgeDto:
         field_dict.update(
             {
                 "candidate_checkpoints": candidate_checkpoints,
+                "candidate_commits": candidate_commits,
                 "candidate_events": candidate_events,
+                "candidate_tags": candidate_tags,
                 "checkpoints": checkpoints,
                 "cleaned": cleaned,
                 "commits": commits,
@@ -107,6 +125,7 @@ class PurgeDto:
                 "sessions": sessions,
                 "tags": tags,
                 "token": token,
+                "uncovered_branch_commits": uncovered_branch_commits,
                 "unidentified_sessions": unidentified_sessions,
             }
         )
@@ -120,7 +139,11 @@ class PurgeDto:
         d = dict(src_dict)
         candidate_checkpoints = cast(list[str], d.pop("candidate_checkpoints"))
 
+        candidate_commits = cast(list[str], d.pop("candidate_commits"))
+
         candidate_events = cast(list[str], d.pop("candidate_events"))
+
+        candidate_tags = cast(list[str], d.pop("candidate_tags"))
 
         checkpoints = d.pop("checkpoints")
 
@@ -146,6 +169,8 @@ class PurgeDto:
 
         token = d.pop("token")
 
+        uncovered_branch_commits = d.pop("uncovered_branch_commits")
+
         unidentified_sessions = cast(list[str], d.pop("unidentified_sessions"))
 
         def _parse_redaction_id(data: object) -> None | str | Unset:
@@ -159,7 +184,9 @@ class PurgeDto:
 
         purge_dto = cls(
             candidate_checkpoints=candidate_checkpoints,
+            candidate_commits=candidate_commits,
             candidate_events=candidate_events,
+            candidate_tags=candidate_tags,
             checkpoints=checkpoints,
             cleaned=cleaned,
             commits=commits,
@@ -172,6 +199,7 @@ class PurgeDto:
             sessions=sessions,
             tags=tags,
             token=token,
+            uncovered_branch_commits=uncovered_branch_commits,
             unidentified_sessions=unidentified_sessions,
             redaction_id=redaction_id,
         )

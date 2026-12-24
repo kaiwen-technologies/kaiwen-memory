@@ -1,8 +1,8 @@
 # ADR-0056: Commit numbers for restricted readers, and quoted text in a redaction
 
-- Status: **Proposed** (2026-12-24). Nothing here is implemented or authorized. Parts A and B are independent: either can be accepted, changed or refused without the other.
+- Status: **Accepted as direction** (2026-12-24): the maintainer, shown the options, the residual risk of part B and the loss of a downgrade, delegated the choice to the recommended options (A2 and B2). Not a production acceptance, and the independent human review below is still owed. **Part B is implemented** on the branch `feat/redaction-quoted-text`; part A is not. The parts are independent.
 - Date: 2026-12-24
-- Would amend, if accepted: [ADR-0027](0027-central-disclosure-gate-and-operational-quotas.md) (part A), [ADR-0033](0033-owner-redaction-of-immutable-history.md) (part B)
+- Amends: [ADR-0027](0027-central-disclosure-gate-and-operational-quotas.md) (part A), [ADR-0033](0033-owner-redaction-of-immutable-history.md) (part B)
 - Related: gates RC-1 and RC-3 in [UI-AND-UX](../UI-AND-UX.md#real-connectivity-acceptance-gates-rc-1-to-rc-4)
 - Basis: the code of `main` at `e2161f2`, read and not executed unless a test is named.
 
@@ -64,12 +64,12 @@ Checkpoints have the same problem on a smaller scale. `CheckpointDto.number` cou
 
 ## Part B: proposed decision
 
-1. **Candidates.** The plan gains `candidate_commits` (commit identifiers) and `candidate_tags`: commits and tags outside the plan whose message, or tag name, contains the identifier of a selected memory or the title of any of its stored revisions. Titles are compared after the text normalisation already used for search. There is no minimum title length: a short title gives more false candidates, which cost the owner a look and nothing else.
-2. **Naming.** The request gains `commit_ids` (identifiers only, never numbers). Tags are already named by `tags`. A commit can be named without any memory. This is the only way to remove quotations left by an **earlier** redaction, whose titles no longer exist to search for.
-3. **Effect on a named commit.** Its message and the free text of its event details are replaced by the marker, exactly as for a commit that touches a redacted memory. The memories it changed keep their text. The stored result and the request digest of the operation that made it are scrubbed too, because the result holds the message and a digest lets a short text be guessed. A later replay of that operation is refused, as today.
+1. **Candidates.** The plan gains `candidate_commits` (commit identifiers) and `candidate_tags`: commits and tags outside the plan whose message, or tag name, contains the identifier of a selected memory or the title of any of its stored revisions. Titles are compared without case, with Turkish letters folded and any run of white space as one space, whatever the search configuration of the vault. The marker of an earlier redaction is not a title. There is no minimum title length: a short title gives more false candidates, which cost the owner a look and nothing else.
+2. **Naming.** The request gains `commit_ids` (identifiers only, never numbers). Tags are already named by `tags`. A commit can be named without any memory. This is the only way to remove quotations left by an **earlier** redaction, whose titles no longer exist to search for: candidates should be named before the memory is redacted, or together with it.
+3. **Effect on a named commit.** Its message and the free text of its event details are replaced by the marker, exactly as for a commit that touches a redacted memory. The memories it changed keep their text. The event it was processed from, if any, is listed as a candidate, because its payload may hold the same message. The stored result and the request digest of the operation that made it are scrubbed too, because the result holds the message and a digest lets a short text be guessed. A later replay of that operation is refused, as today.
 4. **Finding that operation.** By the identifier of the result's own commit, not by a text search: a stored result also holds the identifier of its *parent* commit, so a text search would also scrub the operation that came next.
 5. **Confirmation.** Unchanged: the token covers the candidates and the named commits, and naming a candidate needs a new plan and a new token.
-6. **No text in durable records.** The ledger and the stored report hold commit identifiers only. Names of candidate tags are returned in the dry run and never stored, since a name can be the very text to remove.
+6. **No text in durable records.** The ledger and the stored report hold commit identifiers only. Names of candidate tags are returned to the owner and never stored, since a name can be the very text to remove; a repeated confirmation, answered from the stored report, omits them.
 7. **Ledger compatibility.** The recorded scope gains `commits`, which is **omitted when empty**. This is a requirement, not a style choice: ledger records are verified against their exact canonical text, so writing an empty list would make every existing record fail verification. An older binary refuses a ledger that contains the new field instead of ignoring it. That is the safe outcome, and it means there is no downgrade after the first redaction that names a commit.
 8. **Restore.** Replaying the ledger into an older backup redacts the named commits that exist there and skips the others, as for every other target.
 9. **Schema.** No migration for the main history: `commit` is already a kind of redaction target, and the triggers allow the update for a named one.
@@ -77,7 +77,7 @@ Checkpoints have the same problem on a smaller scale. `CheckpointDto.number` cou
 
 ### Residual risk the maintainer has to accept
 
-- Paraphrases, partial titles, translations and quoted **content** are not found. Only the identifier and full titles are searched.
+- Paraphrases, partial titles, translations and quoted **content** are not found. Only the identifier and full titles are searched, and a title written with combining characters does not match its composed form.
 - Quotations of titles removed by earlier redactions are found only if the owner finds and names them.
 - Quotations in the text of *other memories*, in checkpoints that give a title without an identifier, and in events are not searched for titles.
 - Everything ADR-0033 lists as unmanaged stays so: exports, copies elsewhere, text already sent to a provider.
@@ -110,7 +110,7 @@ Part B:
 
 1. A quoting commit message, tag name and tag message are reported; a message without a match is not.
 2. A named commit loses its text in the log, detail, diff, blame, the stored operation result and the database files after `compact`; the memory it changed keeps its text, and the next operation is untouched.
-3. Restoring a backup made before the redaction does not bring the text back; `purge_inventory` covers the new case.
+3. Restoring a backup made before the redaction does not bring the text back, and an inventory of every table finds no copy.
 4. Ledgers written before the change verify unchanged; an older binary refuses a ledger with the new field.
 5. Fault injection at the existing points leaves nothing or all of it, and a repeated confirmation is the same operation.
 6. The plan is measured on a large history, because it runs in the writer and searches every message.
@@ -121,8 +121,6 @@ The ignored tests in [PR #79](https://github.com/kaiwen-technologies/kaiwen-memo
 
 Part B first: it concerns text that every reader can see and removes a false impression of completeness. Part A second, while the SDKs are unpublished and the breaking change is cheap. Separate pull requests.
 
-## Decisions requested
+## Implementation status (2026-12-24, part B)
 
-1. Part A: accept A2, with numeric references refused for restricted readers?
-2. Part B: accept B2 and the residual risk listed above?
-3. Part B: accept that no older binary can open the ledger after the first redaction that names a commit?
+Contract 1.3.0 (additive): `commit_ids` in the request; `candidate_commits`, `candidate_tags` and `uncovered_branch_commits` in the report. CLI: `redact --commits ID,..`. No migration. Tests: `crates/memory-storage/tests/redaction_quotes.rs` and `a_redaction_plan_reports_commit_messages_that_name_the_record` in `crates/memory-daemon/tests/disclosure_http.rs`. A plan over 3001 commits took about 49 ms (one Windows machine, unoptimised build); the cost is linear in the history and is paid inside the writer. The refusal by an older binary is shown with an unknown field in a ledger, not by running an old binary.

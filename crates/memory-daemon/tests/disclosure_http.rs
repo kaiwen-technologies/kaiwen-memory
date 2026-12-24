@@ -938,7 +938,6 @@ fn a_restricted_agent_cannot_count_hidden_commits() {
 }
 
 #[test]
-#[ignore = "open: a redaction plan does not report messages of other commits that quote the record"]
 fn a_redaction_plan_reports_commit_messages_that_name_the_record() {
     let (w, _) = World::bound();
     let owner = &w.f.owner;
@@ -952,17 +951,18 @@ fn a_redaction_plan_reports_commit_messages_that_name_the_record() {
     );
     let plan = json!({"memory_ids": [w.hidden], "dry_run": true});
     let planned = w.sent(owner, "POST", "redactions", Some(plan));
-    let confirm = json!({"memory_ids": [w.hidden], "confirm": planned["token"]});
-    let done = w.sent(owner, "POST", "redactions", Some(confirm));
+    let candidates = planned["candidate_commits"].clone();
+    assert_eq!(candidates.as_array().unwrap().len(), 1, "{planned}");
+    // named by the owner, in a new plan
+    let mut request = json!({"memory_ids": [w.hidden], "commit_ids": candidates, "dry_run": true});
+    let planned = w.sent(owner, "POST", "redactions", Some(request.clone()));
+    assert_eq!(planned["candidate_commits"], json!([]));
+    request["dry_run"] = json!(false);
+    request["confirm"] = planned["token"].clone();
+    let done = w.sent(owner, "POST", "redactions", Some(request));
     assert_eq!(done["dry_run"], json!(false));
     let left = w.sent(owner, "GET", "commits", None).to_string();
-    let reported = planned["candidate_commits"]
-        .as_array()
-        .is_some_and(|c| !c.is_empty());
-    assert!(
-        !left.contains(MARK) || reported,
-        "the title is still in a commit message and the plan did not say so"
-    );
+    assert!(!left.contains(MARK), "{left}");
 }
 
 #[test]
