@@ -186,7 +186,7 @@ function Overview({ ctx }: { ctx: Ctx }) {
   const commitLabel = (id: string): string => {
     const c = commits.find((x) => x.commit.commit_id === id);
     return c
-      ? t('product.branches.detail.commit', { seq: c.commit.seq, id: id.slice(0, 12) })
+      ? t('product.branches.detail.commit', { seq: c.commit.seq ?? '–', id: id.slice(0, 12) })
       : t('product.branches.detail.commitUnknown');
   };
   const author = principals.find((p) => p.id === branch.createdBy)?.name ?? branch.createdBy;
@@ -239,7 +239,11 @@ function History({ ctx }: { ctx: Ctx }) {
   const head = commits.find((c) => c.commit.commit_id === branch.headCommitId);
   const rows =
     base && head
-      ? commits.filter((c) => c.commit.seq > base.commit.seq && c.commit.seq <= head.commit.seq)
+      ? commits.filter((c) => {
+          // a number is withheld from a restricted reader: then nothing can be placed
+          const [seq, from, to] = [c.commit.seq, base.commit.seq, head.commit.seq];
+          return seq !== null && from !== null && to !== null && seq > from && seq <= to;
+        })
       : [];
   return (
     <div className="flex flex-col gap-3">
@@ -266,7 +270,7 @@ function History({ ctx }: { ctx: Ctx }) {
           <TableBody>
             {rows.map((c) => (
               <TableRow key={c.commit.commit_id}>
-                <TableCell>{c.commit.seq}</TableCell>
+                <TableCell>{c.commit.seq ?? '–'}</TableCell>
                 <TableCell className="whitespace-normal">{redact(c.commit.message)}</TableCell>
                 <TableCell>
                   {principals.find((p) => p.id === c.commit.author)?.name ?? c.commit.author}

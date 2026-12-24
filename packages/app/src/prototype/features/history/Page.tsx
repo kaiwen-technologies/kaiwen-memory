@@ -189,7 +189,9 @@ function Timeline({
                           </span>
                         </span>
                         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 ps-6 text-xs text-muted-foreground">
-                          <span className="font-mono">#{formatNumber(locale, c.commit.seq)}</span>
+                          {c.commit.seq === null ? null : (
+                            <span className="font-mono">#{formatNumber(locale, c.commit.seq)}</span>
+                          )}
                           <span>{actor(c.commit.author)}</span>
                           <TimeText value={c.commit.created_at} />
                         </span>

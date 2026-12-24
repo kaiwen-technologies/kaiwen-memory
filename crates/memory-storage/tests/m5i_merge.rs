@@ -229,7 +229,7 @@ fn the_complete_branch_and_merge_scenario() {
         )
         .unwrap();
     assert!(
-        matches!(&r.outcome, BisectOutcome::Found { seq, .. } if *seq == m.parents.main_seq),
+        matches!(&r.outcome, BisectOutcome::Found { seq, .. } if *seq == Some(m.parents.main_seq)),
         "{r:?}"
     );
 }
@@ -868,7 +868,7 @@ fn bisect_finds_the_first_bad_commit_on_main_and_on_a_branch() {
             &broken,
         )
         .unwrap();
-    assert!(matches!(mono.outcome, BisectOutcome::Found { seq, .. } if seq == want));
+    assert!(matches!(mono.outcome, BisectOutcome::Found { seq, .. } if seq == Some(want)));
     assert!(mono.evaluated.len() <= 8, "{:?}", mono.evaluated);
     let all = s
         .bisect(
@@ -949,7 +949,7 @@ fn bisect_finds_the_first_bad_commit_on_main_and_on_a_branch() {
         )
         .unwrap();
     assert!(
-        matches!(r.outcome, BisectOutcome::Found { seq: 4, .. }),
+        matches!(r.outcome, BisectOutcome::Found { seq: Some(4), .. }),
         "{r:?}"
     );
 }
@@ -959,11 +959,10 @@ fn a_restricted_bisect_names_no_hidden_commit_and_blames_no_visible_one_for_it()
     let v = Vault::new();
     let (s, ws) = (&v.svc, v.ws.as_str());
     let a = shared(&v, "a", "fine");
-    let start = v
-        .sql_scalar(&format!(
-            "SELECT commit_seq FROM memory_revisions WHERE memory_id = '{a}'"
-        ))
-        .to_string();
+    let number = v.sql_scalar(&format!(
+        "SELECT commit_seq FROM memory_revisions WHERE memory_id = '{a}'"
+    )) as u64;
+    let start = v.commit_id(number);
     let hidden = v.add_to(ws, None, "hidden", "zebra", false);
     v.revise(&a, "fine still");
     let content = |id: &str| {
@@ -983,18 +982,17 @@ fn a_restricted_bisect_names_no_hidden_commit_and_blames_no_visible_one_for_it()
     v.revise(&hidden, "zebra third");
     let req = request(None, &start, "head", Order::Monotonic);
     let r = s.bisect(&v.agent, ws, &req, &content(&a)).unwrap();
-    let visible: Vec<u64> = s
-        .log(&v.agent, ws, None, Some(50), None)
-        .unwrap()
-        .items
-        .iter()
-        .map(|c| c.commit.seq)
-        .collect();
-    assert!(matches!(&r.outcome, BisectOutcome::Found { seq, .. } if visible.contains(seq)));
-    assert!(
-        r.evaluated.iter().all(|(s, _)| visible.contains(s)),
-        "{r:?}"
+    let visible = s.log(&v.agent, ws, None, Some(50), None).unwrap().items;
+    // named by its identifier; no number, which would count hidden commits
+    let BisectOutcome::Found { commit_id, seq } = &r.outcome else {
+        panic!("{r:?}");
+    };
+    assert_eq!(
+        *commit_id, visible[0].commit.commit_id,
+        "the change to `broken`"
     );
+    assert!(seq.is_none());
+    assert!(r.evaluated.iter().all(|(s, _)| s.is_none()), "{r:?}");
     // the same record turns bad in a commit that also touches a hidden one: that commit is hidden,
     // so no visible commit accounts for the change and none is named
     let hidden_rev = v.revision(&hidden);
@@ -1005,7 +1003,7 @@ fn a_restricted_bisect_names_no_hidden_commit_and_blames_no_visible_one_for_it()
     commit_both(&v, &ops);
     let good = {
         v.revise(&a, "fine five");
-        main_head(&v).to_string()
+        v.commit_id(main_head(&v))
     };
     commit_both(
         &v,

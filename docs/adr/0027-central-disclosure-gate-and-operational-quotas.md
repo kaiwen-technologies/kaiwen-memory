@@ -28,7 +28,7 @@ Quotas (`config.json`, section `quotas`) bound active sessions per principal and
 ## Consequences and limits
 
 - **Breaking:** an agent principal needs an owner-set binding before it can read anything.
-- Commit sequence numbers and the head sequence reveal that other activity exists.
+- Commit sequence numbers and the head sequence reveal that other activity exists. (Amended by [ADR-0056](0056-hidden-activity-numbers-and-quoted-text.md) part A: restricted readers are shown none and cannot name a commit by number.)
 - Workspace and project names are visible to any granted principal.
 - Evidence references and notes of a visible record are part of it.
 - A process of the same OS user can read the owner token; this is not a sandbox.

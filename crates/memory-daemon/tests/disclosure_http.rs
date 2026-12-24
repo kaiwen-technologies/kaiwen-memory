@@ -119,7 +119,7 @@ fn world() -> World {
         &format!("{base}/memories/{hidden}"),
         Some(json!({"expected_revision": 1, "content": format!("codec {MARK} two"), "message": MARK})),
     );
-    let hidden_commit = changed["commit"]["seq"].to_string();
+    let hidden_commit = s(&changed["commit"]["commit_id"]);
     f.ok(
         "POST",
         &format!("{base}/tags"),
@@ -385,7 +385,7 @@ fn reverting_a_visible_commit_never_names_a_withheld_dependent() {
         Some(json!({"expected_revision": 1, "content": "base content two"})),
     );
     assert_eq!(status, 200, "{changed}");
-    let commit = changed["commit"]["seq"].to_string();
+    let commit = s(&changed["commit"]["commit_id"]);
     let dependent = s(&w.f.ok(
         "POST",
         &format!("{b}/memories"),
@@ -956,37 +956,317 @@ fn a_receipt_is_flagged_only_for_records_its_reader_was_given() {
     assert!(!after.to_string().contains(&second), "{after}");
 }
 
-// Open gaps. Each test states what is wanted and fails today; it loses `#[ignore]` with its fix.
+// ADR-0056 part A: commit and checkpoint numbers.
+
+const NUMBERS: [&str; 6] = [
+    "seq",
+    "commit_seq",
+    "memory_commit_seq",
+    "processed_commit_seq",
+    "parent_commit_id",
+    "number",
+];
+
+/// `(key, value)` of every number of a commit or a checkpoint in an answer.
+fn numbers_in(j: &Value, out: &mut Vec<(String, Value)>) {
+    match j {
+        Value::Object(m) => {
+            for (k, v) in m {
+                if NUMBERS.contains(&k.as_str()) {
+                    out.push((k.clone(), v.clone()));
+                }
+                numbers_in(v, out);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|v| numbers_in(v, out)),
+        _ => {}
+    }
+}
+
+/// The same session of reads and writes for any caller: `(what, answer)`.
+fn numbered_answers(w: &World, c: &Client) -> Vec<(&'static str, Value)> {
+    let send = |m: &str, path: &str, key: &str, b: Value| {
+        let k = ("Idempotency-Key", key);
+        let path = format!("{}/{path}", w.base);
+        let r = c.send(m, &path, Some(&b), &[k]).unwrap();
+        assert!(r.status < 300, "{m} {path}: {} {}", r.status, r.json());
+        r.json()
+    };
+    let read = |path: &str| w.sent(c, "GET", path, None);
+    let mut out = Vec::new();
+    let new = json!({"title": "codec own", "content": "text"});
+    let made = send("POST", "memories", "k1", new.clone());
+    let (id, commit) = (s(&made["memory"]["id"]), s(&made["commit"]["commit_id"]));
+    w.label(&id, "shareable");
+    let replay = send("POST", "memories", "k1", new);
+    assert_eq!(replay["replayed"], json!(true));
+    out.extend([("create", made), ("create again", replay)]);
+    let body = json!({"expected_revision": 1, "content": "changed"});
+    let path = format!("memories/{id}");
+    out.push(("update", send("PATCH", &path, "k2", body)));
+    let body = json!({"kind": "test_result", "reference": "run"});
+    let path = format!("memories/{id}/evidence");
+    out.push(("evidence", send("POST", &path, "k3", body)));
+    let body = json!({"kind": "supports", "src": id, "dst": w.visible});
+    let made = send("POST", "relations", "k4", body);
+    let relation = format!("relations/{}", s(&made["relation"]["id"]));
+    out.push(("relation", made));
+    out.push(("relation removed", w.sent(c, "DELETE", &relation, None)));
+    let body = json!({"name": "own-tag", "commit": commit});
+    out.push(("tag", w.sent(c, "POST", "tags", Some(body))));
+    out.push(("tags", read("tags")));
+    out.push(("log", read("commits")));
+    out.push(("log of one", read(&format!("commits?memory_id={id}"))));
+    for reference in [commit.as_str(), "own-tag", "head"] {
+        out.push(("commit", read(&format!("commits/{reference}"))));
+        out.push(("diff", read(&format!("commits/{reference}/diff"))));
+    }
+    out.push(("history", read(&format!("memories/{id}/history"))));
+    out.push(("blame", read(&format!("memories/{id}/blame"))));
+    let body = json!({"title": "codec undone", "content": "text"});
+    let undone = send("POST", "memories", "k5", body);
+    w.label(&s(&undone["memory"]["id"]), "shareable");
+    let undone = s(&undone["commit"]["commit_id"]);
+    let path = format!("commits/{undone}/revert");
+    out.push(("revert", send("POST", &path, "k6", json!({}))));
+    let session = w.session(c);
+    let body = json!({"session_id": session, "task": "own"});
+    let made = w.sent(c, "POST", "checkpoints", Some(body));
+    let path = format!("checkpoints/{}", s(&made["checkpoint"]["id"]));
+    out.push(("checkpoint", made));
+    out.push(("checkpoints", read("checkpoints")));
+    out.push(("one checkpoint", read(&path)));
+    out
+}
 
 #[test]
-#[ignore = "open: commit numbers show restricted agents that hidden commits exist"]
-fn a_restricted_agent_cannot_count_hidden_commits() {
+fn a_restricted_agent_is_shown_no_commit_or_checkpoint_number() {
     let (w, _) = World::bound();
-    let first = w.memory("codec first", true);
-    w.memory(&format!("{MARK} between"), false);
-    let second = w.memory("codec second", true);
-    let commits = w.sent(&w.agent, "GET", "commits", None);
-    let commits = commits["items"].as_array().unwrap();
-    let of = |id: &str| {
-        commits
+    for (what, j) in numbered_answers(&w, &w.agent) {
+        let mut found = Vec::new();
+        numbers_in(&j, &mut found);
+        // the fields are there and empty, so that a client sees that they are withheld
+        assert!(!found.is_empty(), "{what}: {j}");
+        assert!(found.iter().all(|(_, v)| v.is_null()), "{what}: {found:?}");
+    }
+    // an unrestricted reader is shown them as before
+    let (w, _) = World::bound();
+    for (what, j) in numbered_answers(&w, &w.f.owner) {
+        let mut found = Vec::new();
+        numbers_in(&j, &mut found);
+        // the first commit of the workspace has no parent
+        let shown = found.iter().filter(|(k, _)| k != "parent_commit_id");
+        assert!(shown.clone().count() > 0, "{what}: {j}");
+        assert!(shown.clone().all(|(_, v)| !v.is_null()), "{what}: {j}");
+    }
+}
+
+/// The text with identifiers numbered in order of appearance and times and digests removed.
+fn anonymous(j: &Value, ids: &mut Vec<String>) -> Value {
+    match j {
+        Value::Object(m) => m
             .iter()
-            .find(|c| c.to_string().contains(id))
-            .unwrap_or_else(|| panic!("no commit of {id}"))
+            .map(|(k, v)| {
+                let timed = k == "at" || k.ends_with("_at");
+                let digest = k == "context_sha256" || k == "state_token";
+                let v = if (timed || digest) && !v.is_null() {
+                    json!("-")
+                } else {
+                    anonymous(v, ids)
+                };
+                (k.clone(), v)
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        Value::Array(a) => a.iter().map(|v| anonymous(v, ids)).collect(),
+        Value::String(t) => {
+            let words = t.split_inclusive(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+            let named = words.map(|word| {
+                let id = word.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+                let hex = id.rsplit('_').next().unwrap_or_default();
+                if hex.len() != 32 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return word.to_string();
+                }
+                let n = ids.iter().position(|x| x == id).unwrap_or_else(|| {
+                    ids.push(id.into());
+                    ids.len() - 1
+                });
+                format!("<{n}>{}", &word[id.len()..])
+            });
+            json!(named.collect::<String>())
+        }
+        other => other.clone(),
+    }
+}
+
+/// Two workspaces with the same visible content; only the second has more hidden activity.
+#[test]
+fn hidden_commits_and_checkpoints_change_no_answer() {
+    let answers = |extra: bool| {
+        let (w, _) = World::bound();
+        let owner_session = w.session(&w.f.owner);
+        let hide = |n: usize| {
+            for i in 0..if extra { n } else { 0 } {
+                w.memory(&format!("{MARK} {i}"), false);
+                w.checkpoint(&w.f.owner, &owner_session, MARK, "local_only");
+            }
+        };
+        hide(3);
+        w.memory("codec first", true);
+        w.checkpoint(&w.f.owner, &owner_session, "shared one", "shareable");
+        hide(2);
+        let id = w.checkpoint(&w.f.owner, &owner_session, "shared two", "shareable");
+        w.memory("codec second", true);
+        let mut out = vec![w.sent(&w.agent, "GET", "commits", None)];
+        hide(4);
+        let handoff = format!("checkpoints/{id}/handoff");
+        for (m, path, body) in [
+            ("GET", "commits/head", None),
+            ("GET", "commits/HEAD/diff", None),
+            ("GET", "commits?limit=1", None),
+            ("GET", "tags", None),
+            ("GET", "checkpoints", None),
+            ("POST", handoff.as_str(), Some(json!({}))),
+            ("POST", "tags", Some(json!({"name": "at-head"}))),
+        ] {
+            out.push(w.sent(&w.agent, m, path, body));
+        }
+        out.extend(numbered_answers(&w, &w.agent).into_iter().map(|(_, j)| j));
+        let mut ids = Vec::new();
+        out.iter()
+            .map(|j| anonymous(j, &mut ids))
+            .collect::<Vec<_>>()
     };
-    let (a, b) = (&of(&first)["commit"], &of(&second)["commit"]);
-    eprintln!(
-        "numbers {} and {}, parent {}",
-        a["seq"], b["seq"], b["parent_commit_id"]
-    );
-    assert!(
-        a["seq"].is_null() && b["seq"].is_null(),
-        "numbered: {a} {b}"
-    );
-    assert!(
-        b["parent_commit_id"].is_null() || b["parent_commit_id"] == a["commit_id"],
-        "the parent is a commit the agent may not see: {b}"
+    let (plain, busy) = (answers(false), answers(true));
+    assert_eq!(plain.len(), busy.len());
+    for (a, b) in plain.iter().zip(&busy) {
+        assert_eq!(a, b);
+    }
+}
+
+/// A number is refused before anything is looked up, so the answer says nothing about it.
+#[test]
+fn a_restricted_agent_cannot_probe_commit_numbers() {
+    let (w, _) = World::bound();
+    let seen = w.memory("codec seen", true);
+    let ask = |c: &Client, n: &str| {
+        let b = &w.base;
+        [
+            ("GET", format!("{b}/commits/{n}"), None),
+            ("GET", format!("{b}/commits/{n}/diff"), None),
+            ("POST", format!("{b}/commits/{n}/revert"), Some(json!({}))),
+            (
+                "POST",
+                format!("{b}/memories/{seen}/impact"),
+                Some(json!({"proposal": "revert_commit", "commit": n})),
+            ),
+            (
+                "POST",
+                format!("{b}/tags"),
+                Some(json!({"name": format!("t{n}"), "commit": n})),
+            ),
+        ]
+        .map(|(m, path, body)| {
+            let (status, mut j) = call(c, m, &path, body);
+            if let Some(e) = j["error"].as_object_mut() {
+                e.remove("request_id");
+            }
+            (status, j)
+        })
+    };
+    let first = ask(&w.agent, "1");
+    for (status, j) in &first {
+        assert_eq!(*status, 400, "{j}");
+        assert_eq!(j["error"], first[0].1["error"]);
+    }
+    // hidden, visible, the head, beyond it, not a number of a commit at all
+    for n in [
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "0",
+        "007",
+        "99999999999999999999",
+    ] {
+        assert_eq!(ask(&w.agent, n), first, "{n}");
+    }
+    // the owner still names commits by number
+    assert_eq!(
+        call(&w.f.owner, "GET", &format!("{}/commits/1", w.base), None).0,
+        200
     );
 }
+
+/// `head` is the newest commit the reader may see, and a log is walked with identifiers.
+#[test]
+fn head_and_the_log_cursor_pass_over_hidden_commits() {
+    let (w, _) = World::bound();
+    let titles = ["codec a", "codec b", "codec c"];
+    for t in titles {
+        w.memory(t, true);
+        // more than one batch of commits the agent may not see
+        for i in 0..if t == "codec b" { 101 } else { 1 } {
+            w.memory(&format!("{MARK} {i}"), false);
+        }
+    }
+    let newest = w.sent(&w.agent, "GET", "commits/head", None);
+    assert!(newest.to_string().contains("codec c"), "{newest}");
+    let owner = w.sent(&w.f.owner, "GET", "commits/head", None);
+    assert!(owner.to_string().contains(MARK), "{owner}");
+
+    let whole = w.sent(&w.agent, "GET", "commits", None);
+    let id = |c: &Value| s(&c["commit"]["commit_id"]);
+    let all: Vec<_> = whole["items"].as_array().unwrap().iter().map(id).collect();
+    let (mut walked, mut cursor) = (Vec::new(), None::<String>);
+    loop {
+        let at = cursor.map(|c| format!("&cursor={c}")).unwrap_or_default();
+        let page = w.sent(&w.agent, "GET", &format!("commits?limit=1{at}"), None);
+        walked.extend(page["items"].as_array().unwrap().iter().map(id));
+        match page["next_cursor"].as_str() {
+            Some(c) => cursor = Some(c.into()),
+            None => break,
+        }
+    }
+    assert_eq!(walked, all);
+    assert!(all.len() >= 3);
+
+    // whatever is not a commit the reader may see is the same error
+    w.sent(&w.f.owner, "POST", "tags", Some(json!({"name": "marked"})));
+    let unknown = format!("{}{}", &all[0][..all[0].len() - 32], "0".repeat(32));
+    let hidden = id(&owner);
+    let ask = |c: &Client, cursor: &str| {
+        let (status, mut j) = call(
+            c,
+            "GET",
+            &format!("{}/commits?cursor={cursor}", w.base),
+            None,
+        );
+        if let Some(e) = j["error"].as_object_mut() {
+            e.remove("request_id");
+        }
+        (status, j)
+    };
+    let refused = ask(&w.agent, "3");
+    assert_eq!(refused.0, 400, "{}", refused.1);
+    for bad in [
+        "1",
+        "999",
+        "head",
+        "marked",
+        unknown.as_str(),
+        hidden.as_str(),
+    ] {
+        assert_eq!(ask(&w.agent, bad), refused, "{bad}");
+    }
+    assert_eq!(ask(&w.f.owner, "3"), refused);
+    assert_eq!(ask(&w.f.owner, &hidden).0, 200);
+}
+
+// Open gaps. Each ignored test states what is wanted and fails today; it loses `#[ignore]` with its fix.
 
 #[test]
 fn a_redaction_plan_reports_commit_messages_that_name_the_record() {

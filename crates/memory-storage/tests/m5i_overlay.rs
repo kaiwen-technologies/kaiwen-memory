@@ -340,11 +340,17 @@ fn a_branch_is_private_and_a_restricted_agent_sees_only_what_its_destination_may
     let own = w.create(&v.owner, &b, "own", "lantern zebra-own"); // local_only
     w.update(&v.owner, &b, &open, 1, "lantern changed on the branch");
     w.update(&v.owner, &b, &hidden, 1, "lantern zebra-changed");
+    // the agent names commits by identifier
+    let commits = v.svc.branch_log(&v.owner, &v.ws, &b, None, None).unwrap();
+    let at = |n: u64| {
+        let e = commits.iter().find(|e| e.commit.seq == n).unwrap();
+        e.commit.commit_id.clone()
+    };
     // without a grant: exactly an unknown branch, for every operation
     let unknown = "brn_00000000000000000000000000000000";
-    for (x, y) in surface(&v, &v.agent, &b, &open)
+    for (x, y) in surface(&v, &v.agent, &b, &open, &at(2))
         .into_iter()
-        .zip(surface(&v, &v.agent, unknown, &open))
+        .zip(surface(&v, &v.agent, unknown, &open, &at(2)))
     {
         assert_eq!(x, y);
         assert!(x.1.starts_with("Err(NotFound"), "{x:?}");
@@ -354,7 +360,7 @@ fn a_branch_is_private_and_a_restricted_agent_sees_only_what_its_destination_may
     v.svc
         .grant_branch(&v.owner, &v.ws, &b, &v.agent.id)
         .unwrap();
-    for (name, text) in surface(&v, &v.agent, &b, &open) {
+    for (name, text) in surface(&v, &v.agent, &b, &open, &at(2)) {
         assert!(!text.contains("zebra"), "{name}: {text}");
         assert!(
             !text.contains(&hidden) && !text.contains(&own),
@@ -370,11 +376,19 @@ fn a_branch_is_private_and_a_restricted_agent_sees_only_what_its_destination_may
     );
     let log = v.svc.branch_log(&v.agent, &v.ws, &b, None, None).unwrap();
     assert_eq!(log.iter().map(|e| e.commit.seq).collect::<Vec<_>>(), [2]);
-    for hidden_ref in ["1", "3"] {
+    for n in [1, 3] {
         let e = v
             .svc
-            .branch_memory(&v.agent, &v.ws, &b, &open, Some(hidden_ref));
-        assert!(matches!(e, Err(ServiceError::NotFound)), "{hidden_ref}");
+            .branch_memory(&v.agent, &v.ws, &b, &open, Some(&at(n)));
+        assert!(matches!(e, Err(ServiceError::NotFound)), "{n}");
+    }
+    // a number is refused whether the commit is hidden, visible or does not exist
+    for n in ["1", "2", "99"] {
+        let e = v.svc.branch_memory(&v.agent, &v.ws, &b, &open, Some(n));
+        assert!(
+            matches!(e, Err(ServiceError::InvalidArgument { .. })),
+            "{n}"
+        );
     }
     let view = v.svc.get_branch(&v.agent, &v.ws, &b).unwrap();
     assert_eq!((view.base_seq, view.head_seq), (None, None));
@@ -393,7 +407,7 @@ fn a_branch_is_private_and_a_restricted_agent_sees_only_what_its_destination_may
     v.svc
         .revoke_branch(&v.owner, &v.ws, &b, &v.agent.id)
         .unwrap();
-    for (name, text) in surface(&v, &v.agent, &b, &open) {
+    for (name, text) in surface(&v, &v.agent, &b, &open, &at(2)) {
         assert!(text.starts_with("Err(NotFound"), "{name}: {text}");
     }
 }
@@ -790,7 +804,7 @@ fn an_owed_redaction_withholds_every_branch_surface() {
         .redact(&v.owner, &v.ws, r.clone(), Some(&plan.token))
         .unwrap_err();
     assert_eq!(v.sql_scalar("SELECT COUNT(*) FROM redactions"), 0);
-    for (name, text) in surface(&v, &v.owner, &b, &local) {
+    for (name, text) in surface(&v, &v.owner, &b, &local, "2") {
         if name != "info" {
             assert!(text.contains("REDACTION_PENDING"), "{name}: {text}");
         }
@@ -803,7 +817,7 @@ fn an_owed_redaction_withholds_every_branch_surface() {
         .unwrap_err();
     assert_eq!(code(&e), "REDACTION_PENDING");
     v.svc.redact(&v.owner, &v.ws, r, Some(&plan.token)).unwrap();
-    for (name, text) in surface(&v, &v.owner, &b, &local) {
+    for (name, text) in surface(&v, &v.owner, &b, &local, "2") {
         assert!(!text.contains("zebra"), "{name}: {text}");
     }
     assert!(copies(&v.dir.path().join("vault.db"), "zebra").is_empty());
@@ -928,7 +942,8 @@ fn main_reads(v: &Vault) -> Vec<(String, String)> {
     out
 }
 
-fn surface(v: &Vault, p: &Principal, b: &str, id: &str) -> Vec<(&'static str, String)> {
+/// `at` names the branch commit to read.
+fn surface(v: &Vault, p: &Principal, b: &str, id: &str, at: &str) -> Vec<(&'static str, String)> {
     let (s, ws) = (&v.svc, v.ws.as_str());
     let q = HistoricalQuery {
         query: "lantern".into(),
@@ -949,12 +964,9 @@ fn surface(v: &Vault, p: &Principal, b: &str, id: &str) -> Vec<(&'static str, St
         ),
         ("history", format!("{:?}", s.branch_history(p, ws, b, id))),
         ("log", format!("{:?}", s.branch_log(p, ws, b, None, None))),
-        ("diff", format!("{:?}", s.branch_diff(p, ws, b, "2"))),
+        ("diff", format!("{:?}", s.branch_diff(p, ws, b, at))),
         ("preview", format!("{:?}", s.merge_preview(p, ws, b, None))),
-        (
-            "pick",
-            format!("{:?}", s.merge_preview(p, ws, b, Some("2"))),
-        ),
+        ("pick", format!("{:?}", s.merge_preview(p, ws, b, Some(at)))),
         (
             "conflicts",
             format!("{:?}", s.merge_conflicts(p, ws, b, None)),

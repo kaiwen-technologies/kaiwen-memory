@@ -453,7 +453,9 @@ pub struct CheckpointDto {
     pub session_id: String,
     pub principal_id: String,
     pub project_id: Option<String>,
-    pub number: u64,
+    /// Position among the checkpoints of the session; null when it is withheld from this caller.
+    #[schema(required = true)]
+    pub number: Option<u64>,
     pub session_revision: u64,
     /// Commit head when the checkpoint was taken; null when it is withheld from this caller.
     pub memory_commit_seq: Option<u64>,
@@ -482,7 +484,7 @@ impl CheckpointDto {
             session_id: c.session_id.clone(),
             principal_id: c.principal_id.clone(),
             project_id: c.project_id.clone(),
-            number: c.number,
+            number: head.then_some(c.number),
             session_revision: c.session_revision,
             memory_commit_seq: head.then_some(c.memory_commit_seq),
             trigger: c.trigger.as_str().into(),

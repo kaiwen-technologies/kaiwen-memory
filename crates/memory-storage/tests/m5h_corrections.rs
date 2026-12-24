@@ -434,13 +434,14 @@ fn an_explicit_commit_whose_visibility_changes_during_the_read_is_judged_again()
     let at = v.sql_scalar(&format!(
         "SELECT MAX(commit_seq) FROM memory_revisions WHERE memory_id = '{id}'"
     ));
+    let at = v.commit_id(at as u64);
     let ask = |v: &Vault| {
         v.svc.search_as_of(
             &v.agent,
             &v.ws,
             &HistoricalQuery {
                 query: "lantern".into(),
-                as_of: at.to_string(),
+                as_of: at.clone(),
                 project_id: None,
                 limit: 10,
                 include_historical: false,
@@ -453,12 +454,12 @@ fn an_explicit_commit_whose_visibility_changes_during_the_read_is_judged_again()
             &v.agent,
             &v.ws,
             input(v, &v.agent, None),
-            &at.to_string(),
+            &at,
             None,
             &HistoryLimits::default(),
         )
     };
-    assert_eq!(ask(&v).unwrap().as_of_seq, Some(at as u64));
+    assert_eq!(ask(&v).unwrap().as_of_seq, None);
     for search in [true, false] {
         v.svc
             .set_sharing(&v.owner, &v.ws, &id, Privacy::Shareable)
@@ -491,7 +492,7 @@ fn an_explicit_commit_whose_visibility_changes_during_the_read_is_judged_again()
 // ---------------------------------------------------------------- commit metadata
 
 #[test]
-fn a_restricted_caller_is_told_no_commit_it_did_not_name() {
+fn a_restricted_caller_is_told_no_commit_number() {
     let v = Vault::new();
     let id = add(&v, "open", "lantern open", true);
     let named = v.sql_scalar(&format!(
@@ -528,19 +529,20 @@ fn a_restricted_caller_is_told_no_commit_it_did_not_name() {
             assert_eq!(by_owner.commit_seq, Some(head));
         }
     }
-    // a commit the caller named itself is no secret to it
-    let c = v
-        .svc
-        .compile_context_as_of(
+    // not even that of a commit it named itself, which it can only do by identifier
+    let at = |at: &str| {
+        v.svc.compile_context_as_of(
             &v.agent,
             &v.ws,
             input(&v, &v.agent, None),
-            &named.to_string(),
+            at,
             None,
             &HistoryLimits::default(),
         )
-        .unwrap();
-    assert_eq!(c.commit_seq, Some(named));
+    };
+    assert_eq!(at(&v.commit_id(named)).unwrap().commit_seq, None);
+    let e = at(&named.to_string()).unwrap_err();
+    assert!(matches!(e, ServiceError::InvalidArgument { .. }), "{e:?}");
 }
 
 // ---------------------------------------------------------------- resource bounds

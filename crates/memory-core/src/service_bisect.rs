@@ -74,7 +74,8 @@ pub const MAX_RANGE: u64 = 10_000;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum BisectOutcome {
     /// The first visible commit at which the predicate is bad, and bad because of that commit.
-    Found { commit_id: String, seq: u64 },
+    /// `seq`: `None` for a reader who may not be told commit numbers.
+    Found { commit_id: String, seq: Option<u64> },
     /// No conclusion can be established over the history the caller may see.
     Inconclusive { reason: &'static str },
 }
@@ -82,8 +83,9 @@ pub enum BisectOutcome {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct BisectResult {
     pub outcome: BisectOutcome,
-    /// Visible commits evaluated, in the order they were: `(number, verdict)`.
-    pub evaluated: Vec<(u64, Verdict)>,
+    /// Visible commits evaluated, in the order they were: `(number, verdict)`. No number for a
+    /// reader who may not be told them.
+    pub evaluated: Vec<(Option<u64>, Verdict)>,
     /// Changes of verdict along the range ([`Order::Unordered`] only).
     pub changes: Option<usize>,
 }
@@ -167,14 +169,8 @@ impl<S: Store> MemoryService<S> {
                     .map(|e| (e.commit.seq, e.commit.commit_id))
                     .collect(),
                 None => self
-                    .log(
-                        p,
-                        ws,
-                        None,
-                        Some(50),
-                        before.map(|b| b.to_string()).as_deref(),
-                    )?
-                    .items
+                    .log_before(&self.visibility(p, ws)?, ws, None, 50, before)?
+                    .0
                     .into_iter()
                     .map(|c| (c.commit.seq, c.commit.commit_id))
                     .collect(),
@@ -208,7 +204,7 @@ impl<S: Store> MemoryService<S> {
                             .head_seq
                     }
                 }),
-                None if r == "head" => self
+                None if super::m2::is_head(r) => self
                     .store
                     .resolve_commit(ws, r)
                     .map_err(map)?
@@ -224,6 +220,7 @@ impl<S: Store> MemoryService<S> {
             ));
         }
         let commits = self.visible_range(p, ws, branch, good, bad)?;
+        let numbers = self.head_disclosed(p, ws);
         let mut evaluated = Vec::new();
         let mut policy = None;
         let mut spent = 0usize;
@@ -243,7 +240,7 @@ impl<S: Store> MemoryService<S> {
                 return Err(m3::stale());
             }
             if shown {
-                evaluated.push((seq, r.verdict));
+                evaluated.push((numbers.then_some(seq), r.verdict));
             }
             Ok(r.verdict)
         };
@@ -315,7 +312,7 @@ impl<S: Store> MemoryService<S> {
             }
             BisectOutcome::Found {
                 commit_id: commit_id.clone(),
-                seq: *seq,
+                seq: numbers.then_some(*seq),
             }
         };
         Ok(BisectResult {
