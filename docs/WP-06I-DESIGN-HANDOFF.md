@@ -74,7 +74,7 @@ Brand identity; colour palette; typography; application shell; sidebar structure
 
 ## Security dependencies (unchanged by this handoff)
 
-* [ADR-0055](adr/0055-ui-transport-and-authentication-boundary.md) is **Proposed**; the browser channel and authentication stay blocked on it.
+* The Desktop part of [ADR-0055](adr/0055-ui-transport-and-authentication-boundary.md) is accepted as direction (2026-12-24, not implemented), the Local Web part is **Proposed**; the browser channel and authentication stay blocked on it.
 * A verified privacy-freshness policy and the G3 change notification (or an accepted equivalent) are mandatory before real daemon connectivity ([UI-AND-UX](UI-AND-UX.md#server-state-cache-freshness-and-privacy)). `staleTime` is a refetch-scheduling threshold, not a privacy, deletion or eviction guarantee; discards are the only mechanism that removes content.
 * The four **real-connectivity acceptance gates RC-1 to RC-4** (commit-derived privacy, derived response privacy, authorization-aware pagination, error and cache privacy) are mandatory before real connectivity: see [UI-AND-UX](UI-AND-UX.md#real-connectivity-acceptance-gates-rc-1-to-rc-4).
 * There is **no real connectivity**: the UI uses the mock adapter and synthetic data only.
