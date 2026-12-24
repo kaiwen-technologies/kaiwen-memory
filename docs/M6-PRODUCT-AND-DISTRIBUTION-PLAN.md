@@ -355,16 +355,16 @@ Observed 2026-12-14 (GitHub/npm metadata). "Use" = architectural reference (Ref)
 | D-02 | Confirm Base UI (preferred) after compatibility and accessibility verification, else Radix | WP-06F/06G |
 | D-03 | Install the i18n library (i18next + react-i18next preferred) | WP-06H |
 | D-04 | OpenAPI generators for Python and TypeScript (and later Rust) | WP-06C/D/E |
-| D-05 | Local Web channel: daemon-served same-origin UI with cookie session + CSRF (ADR) vs Desktop-only first | WP-06C/06L |
+| D-05 | Local Web channel: daemon-served same-origin UI with cookie session + CSRF (ADR) vs Desktop-only first. **Decided 2026-12-24: Desktop first** ([plan](WP-06K-DESKTOP-PLAN.md)) | WP-06C/06L |
 | D-06 | Isolated component environment (Storybook, Ladle or none) | WP-06G |
 | D-07 | Graph library (Cytoscape.js vs React Flow) and editor (CodeMirror vs alternatives) | WP-06J / WP-06I |
-| D-08 | Which owner-offline operations (restore, lineage, connect) get a Desktop-native path, and how | WP-06I/K |
+| D-08 | Which owner-offline operations (restore, lineage, connect) get a Desktop-native path, and how. **Decided 2026-12-24: none in the first version, guided CLI steps** | WP-06I/K |
 | D-09 | Short-lived UI/SDK credentials, token expiry policy (ADR-0023 pre-release item) | WP-06C |
 | D-10 | Package names, registries, versions; whether any crate is published | first distribution |
 | D-11 | Code-signing identities and update channel | first installer |
 | D-12 | Node and Python minimum versions supported by the SDKs | WP-06D/E |
 | D-13 | Authorization of WP-06N (Antigravity, incl. live checks) and WP-06O (Git evidence hooks) in their proposed slots | before 06N/06O |
-| D-16 | Accept ADR-0055 (UI boundary) and the review required before implementing it | WP-06K/06L |
+| D-16 | Accept ADR-0055 (UI boundary) and the review required before implementing it. **Desktop part accepted as direction 2026-12-24; the review is still required** | WP-06K/06L |
 | D-17 | Approve generator acquisition (openapi-python-client, openapi-typescript/openapi-fetch) | WP-06D/06E |
 | D-18 | Package names and npm scope creation (`kaiwen-memory` on PyPI, `@kaiwen-technologies/memory` or `kaiwen-memory` on npm) | first SDK distribution |
 | D-19 | Pagination for the seven unbounded list endpoints (G6) | WP-06I |

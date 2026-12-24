@@ -1,6 +1,6 @@
 # ADR-0056: Commit numbers for restricted readers, and quoted text in a redaction
 
-- Status: **Accepted as direction** (2026-12-24): the maintainer, shown the options, the residual risk of part B and the loss of a downgrade, delegated the choice to the recommended options (A2 and B2). Not a production acceptance, and the independent human review below is still owed. **Part B is implemented** (PR #80, merged) and **part A is implemented** (PR #81, merged). The addendum to part A is proposed; its code is on the branch `feat/privacy-plan-closure`. The parts are independent.
+- Status: **Accepted as direction** (2026-12-24): the maintainer, shown the options, the residual risk of part B and the loss of a downgrade, delegated the choice to the recommended options (A2 and B2). Not a production acceptance, and the independent human review below is still owed. **Part B is implemented** (PR #80, merged) and **part A is implemented** (PR #81, merged). The addendum to part A was merged with PR #82. The parts are independent.
 - Date: 2026-12-24
 - Amends: [ADR-0027](0027-central-disclosure-gate-and-operational-quotas.md) (part A), [ADR-0033](0033-owner-redaction-of-immutable-history.md) (part B)
 - Related: gates RC-1 and RC-3 in [UI-AND-UX](../UI-AND-UX.md#real-connectivity-acceptance-gates-rc-1-to-rc-4)
@@ -53,7 +53,7 @@ Checkpoints have the same problem on a smaller scale. `CheckpointDto.number` cou
 - `session_revision` counts state changes of a session (see the implementation status), also of another session whose checkpoint is shared.
 - An impact preview says that the traversal limit was reached when hidden dependents alone reach it: without that the reader could not tell why its change is refused.
 
-### Addendum (2026-12-24, proposed): what stays, and one more number
+### Addendum (2026-12-24, accepted with PR #82): what stays, and one more number
 
 - **`policy_revision` of a receipt is withheld like a commit number.** It counts every change of the sharing policy of the workspace, those of hidden records included. Branch merge previews already withheld it. Contract 1.5.0: required and nullable.
 - **`depth` in validity marks, validity changes and impact nodes is withheld when its path is.** The path was already emptied when it held a hidden record, but its length still said how many. That there is at least one still shows.

@@ -87,6 +87,7 @@ struct World {
     hidden_event: String,
     hidden_checkpoint: String,
     owner_context: String,
+    session: String,
     relation: String,
     evidence: String,
 }
@@ -174,6 +175,7 @@ fn world() -> World {
         hidden_event,
         hidden_checkpoint,
         owner_context,
+        session,
         relation,
         evidence,
     }
@@ -217,7 +219,11 @@ fn probes(w: &World) -> Vec<(&'static str, String, Option<Value>)> {
         format!("{b}/context/{}", w.owner_context),
         format!("{b}/context/{}/replay", w.owner_context),
         format!("{b}/sharing"),
+        format!("{b}/projects"),
+        format!("{b}/sessions/{}", w.session),
         "/v1/status".to_string(),
+        "/v1/workspaces".to_string(),
+        "/v1/me".to_string(),
     ] {
         p.push(("GET", path, None));
     }
@@ -275,6 +281,32 @@ fn probes(w: &World) -> Vec<(&'static str, String, Option<Value>)> {
         json!({"destination": "local"}),
     );
     post(format!("{b}/events/process"), json!({}));
+    post(
+        format!("{b}/context"),
+        json!({"session_id": w.session, "query": "codec"}),
+    );
+    post(
+        format!("{b}/context/{}/delivery", w.owner_context),
+        json!({"state": "confirmed"}),
+    );
+    post(
+        format!("{b}/checkpoints"),
+        json!({"session_id": w.session, "task": "probe",
+               "decisions": [{"memory_id": h, "revision": 2}]}),
+    );
+    for action in ["reset-context", "end", "resume"] {
+        post(format!("{b}/sessions/{}/{action}", w.session), json!({}));
+    }
+    // allowed to an agent: what it is told about its own new records
+    post(format!("{b}/memories"), json!({"title": "codec probe"}));
+    post(format!("{b}/sessions"), json!({"client_type": "probe"}));
+    post(
+        format!("{b}/events"),
+        json!({"events": [{
+            "protocol": "kaiwen.event/0.1", "idempotency_key": "p1",
+            "event_type": "USER_MESSAGE_CAPTURED", "client": {"type": "probe"},
+            "source": {"kind": "test", "ref": "t"}, "payload": {"text": "probe"}}]}),
+    );
     p.push((
         "PATCH",
         format!("{b}/memories/{h}"),
@@ -282,6 +314,48 @@ fn probes(w: &World) -> Vec<(&'static str, String, Option<Value>)> {
     ));
     p.push(("DELETE", format!("{b}/relations/{}", w.relation), None));
     p
+}
+
+/// The leak check covers every operation of the contract that a principal without administrative or
+/// owner rights may call: a new one fails here until it is probed (RC-1, RC-2, RC-4).
+#[test]
+fn every_operation_open_to_an_agent_is_probed_for_leaks() {
+    let w = world();
+    let probed: Vec<(&str, String)> = probes(&w)
+        .into_iter()
+        .map(|(m, path, _)| (m, path.split('?').next().unwrap().to_string()))
+        .collect();
+    let matches = |template: &str, path: &str| {
+        let (t, p): (Vec<_>, Vec<_>) = (template.split('/').collect(), path.split('/').collect());
+        t.len() == p.len() && t.iter().zip(&p).all(|(t, p)| t.starts_with('{') || t == p)
+    };
+    let catalogue: Value =
+        serde_json::from_str(include_str!("../../../contracts/api-catalogue.json")).unwrap();
+    let (mut open, mut missing) = (0, Vec::new());
+    for o in catalogue["operations"].as_array().unwrap() {
+        match o["auth"].as_str().unwrap() {
+            "workspace_read" | "workspace_write" | "authenticated" => {}
+            // refused to an agent by kind or right, or without any record in the answer
+            "admin"
+            | "workspace_admin"
+            | "workspace_admin_user"
+            | "workspace_verify_user"
+            | "workspace_write_user"
+            | "self_or_admin"
+            | "none" => continue,
+            other => panic!("unknown authorization class {other}: decide whether to probe it"),
+        }
+        open += 1;
+        let (method, template) = (o["method"].as_str().unwrap(), o["path"].as_str().unwrap());
+        if !probed
+            .iter()
+            .any(|(m, p)| *m == method && matches(template, p))
+        {
+            missing.push(format!("{method} {template}"));
+        }
+    }
+    assert!(open > 40, "{open}");
+    assert!(missing.is_empty(), "not probed: {missing:#?}");
 }
 
 fn assert_nothing_leaks(w: &World) {
@@ -1419,30 +1493,73 @@ fn the_number_of_hidden_records_on_a_path_is_not_shown() {
     assert!(far.iter().any(|n| n["depth"] == json!(4)), "{far:?}");
 }
 
-/// A receipt is marked `redacted` only for records its compilation named to the same reader.
+/// RC-1 and RC-2 after a redaction, for the principal a UI would use: a user with read and write
+/// access, who is restricted by no sharing policy. The owner names every candidate of the plan, and
+/// what no plan finds: an event without a link, and a tag that quotes only a part of the title.
 #[test]
-fn a_receipt_is_marked_redacted_only_for_what_its_reader_was_already_given() {
-    let (w, session) = World::bound();
-    let kept = w.memory("codec kept", true);
-    let narrowed = w.memory("codec narrowed", true);
-    let claim = w.memory("codec claim", true);
-    w.depends(&claim, &w.hidden);
-    let body = json!({"session_id": session, "query": "codec"});
-    let made = w.sent(&w.agent, "POST", "context", Some(body));
-    let given = made["receipt"].to_string();
-    for id in [&kept, &narrowed, &claim] {
-        assert!(given.contains(id.as_str()), "{given}");
+fn after_a_redaction_no_read_returns_the_text_to_a_user() {
+    let w = world();
+    let made = w.f.ok(
+        "POST",
+        "/v1/principals",
+        Some(json!({"name": "ui", "kind": "user"})),
+    );
+    let id = s(&made["principal"]["id"]);
+    let ws = w.base.rsplit('/').next().unwrap();
+    w.f.ok(
+        "PUT",
+        &format!("/v1/workspaces/{ws}/grants/{id}"),
+        Some(json!({"read": true, "write": true})),
+    );
+    let ui = Client::new(w.f.owner.addr, Some(s(&made["token"])));
+    // a second record quotes the first in its commit message
+    let body = json!({"expected_revision": 1, "content": "codec public two",
+                      "message": format!("as in {}", w.hidden)});
+    let path = format!("memories/{}", w.visible);
+    w.sent(&w.f.owner, "PATCH", &path, Some(body));
+    let body = json!({"name": "quoting", "message": format!("before codec {MARK}")});
+    w.sent(&w.f.owner, "POST", "tags", Some(body));
+    let reads = || {
+        let mut out = Vec::new();
+        for (method, path, body) in probes(&w) {
+            let read = method == "GET"
+                || ["/search", "/handoff", "/context", "/impact"]
+                    .iter()
+                    .any(|end| path.ends_with(end));
+            if read {
+                let (status, j) = call(&ui, method, &path, body);
+                assert!(status < 500, "{method} {path} -> {status} {j}");
+                out.push((format!("{method} {path}"), status, j.to_string()));
+            }
+        }
+        out
+    };
+    let before = reads();
+    let told = |v: &[(String, u16, String)]| v.iter().filter(|r| r.2.contains(MARK)).count();
+    assert!(
+        told(&before) > 15,
+        "the probes reach the text: {}",
+        told(&before)
+    );
+
+    let mut request = json!({"memory_ids": [w.hidden], "event_ids": [w.hidden_event],
+                             "tags": ["secret-tag"], "dry_run": true});
+    let plan = w.sent(&w.f.owner, "POST", "redactions", Some(request.clone()));
+    for (from, to) in [
+        ("candidate_checkpoints", "checkpoint_ids"),
+        ("candidate_commits", "commit_ids"),
+    ] {
+        request[to] = plan[from].clone();
     }
-    let path = format!("context/{}", s(&made["context_id"]));
-    let read = || w.sent(&w.agent, "GET", &path, None);
-    // hidden records were near it from the start, and more come and go
-    assert_eq!(read()["redacted"], json!(false));
-    let more = w.memory(&format!("codec {MARK}"), false);
-    w.depends(&kept, &more);
-    assert_eq!(read()["redacted"], json!(false));
-    // a record it was given is withdrawn
-    w.label(&narrowed, "local_only");
-    let after = read();
-    assert_eq!(after["redacted"], json!(true));
-    assert!(!after.to_string().contains(&narrowed), "{after}");
+    assert_eq!(plan["candidate_tags"], json!(["quoting"]));
+    request["tags"] = json!(["secret-tag", "quoting"]);
+    assert_eq!(request["commit_ids"].as_array().unwrap().len(), 1, "{plan}");
+    let plan = w.sent(&w.f.owner, "POST", "redactions", Some(request.clone()));
+    request["dry_run"] = json!(false);
+    request["confirm"] = plan["token"].clone();
+    w.sent(&w.f.owner, "POST", "redactions", Some(request));
+
+    for (what, status, text) in reads() {
+        assert!(!text.contains(MARK), "{what} -> {status} {text}");
+    }
 }
