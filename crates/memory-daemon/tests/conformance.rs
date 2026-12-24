@@ -398,12 +398,12 @@ fn every_documented_operation_is_routed_by_the_real_daemon() {
         );
         probed += 1;
     }
-    assert_eq!(probed, 76);
+    assert_eq!(probed, 77);
     r.daemon.unwrap().stop();
 }
 
 /// The authorization classes of the workspace-scoped reads hold against the real daemon: a USER
-/// principal with only a read grant gets `200` exactly where the catalogue says `workspace_read`,
+/// principal with only a read grant gets `200` exactly where the catalogue says `workspace_read` or `workspace_read_user`,
 /// and `403` where it requires more (admin or verify grants).
 #[test]
 fn read_only_principal_matches_the_catalogued_authorization() {
@@ -442,7 +442,7 @@ fn read_only_principal_matches_the_catalogued_authorization() {
         let res = reader
             .send("GET", &path.replace("{workspace_id}", &ws), None, &[])
             .unwrap();
-        let want = if op["auth"] == "workspace_read" {
+        let want = if op["auth"] == "workspace_read" || op["auth"] == "workspace_read_user" {
             200
         } else {
             403

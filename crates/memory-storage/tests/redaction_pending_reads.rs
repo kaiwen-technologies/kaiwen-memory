@@ -319,6 +319,9 @@ fn nothing_of_the_workspace_is_read_between_the_ledger_and_the_database() {
             assert_eq!(code(&e), "REDACTION_PENDING", "{name}: {e:?}");
             assert!(!format!("{e:?}").contains(MARKER), "{name}");
         }
+        // nor does the privacy change signal answer as if nothing had happened (users only)
+        let signal = v.svc.privacy_state(&v.owner, &v.ws).unwrap_err();
+        assert_eq!(code(&signal), "REDACTION_PENDING");
         // another workspace is not affected
         v.svc
             .list_memories(&v.owner, &v.other_ws, None, None, None, None)

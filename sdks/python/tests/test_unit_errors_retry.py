@@ -33,7 +33,7 @@ def test_catalogue_table_matches_contract_exactly():
     current = (SRC / "_catalogue.py").read_bytes().decode().replace("\r\n", "\n")
     assert current == gen.render(), "run scripts/gen_catalogue_table.py"
     ops = CATALOGUE["operations"]
-    assert len(ops) == len(_catalogue.OPERATIONS) == 77
+    assert len(ops) == len(_catalogue.OPERATIONS) == 78
     for o in ops:
         assert _catalogue.OPERATIONS[o["operation_id"]] == (o["method"], o["path"], o["auth"], o["retry"], o["idempotency_key"], o["expected_revision_required"], o["cursor_pagination"])
     for e in CATALOGUE["errors"]:

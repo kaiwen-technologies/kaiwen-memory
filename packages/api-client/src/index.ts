@@ -21,9 +21,22 @@ export {
   QUERY_STALE_TIME_MS,
 } from './client';
 export {
+  createPrivacyGate,
+  startPrivacyPolling,
+  PRIVACY_CHECK_INTERVAL_MS,
+  PRIVACY_CHECK_TIMEOUT_MS,
+  PRIVACY_MAX_AGE_MS,
+  type FreshnessClock,
+  type PrivacyCheck,
+  type PrivacyGate,
+  type PrivacyGateState,
+  type PrivacyPoller,
+} from './freshness';
+export {
   StaleMutationError,
   useOperationMutation,
   useOperationQuery,
+  usePrivacyGate,
   type UseOperationMutationOptions,
   type UseOperationQueryOptions,
 } from './hooks';

@@ -795,6 +795,30 @@ impl<S: Store> MemoryService<S> {
         self.get_event(p, ws, id)
     }
 
+    /// The privacy change signal of a workspace (ADR-0057), for a connected user interface. Two
+    /// opaque values, compared for equality only. An agent is refused: a value that changes would
+    /// tell it that the owner redacted something.
+    pub fn privacy_state(&self, p: &Principal, ws: &str) -> Result<PrivacyState, E> {
+        let grant = self.access(p, ws, Need::Read)?;
+        if p.kind != PrincipalKind::User {
+            return Err(E::Forbidden("a user principal is required".into()));
+        }
+        let b = self.store.privacy_basis(ws).map_err(map)?;
+        // every part is an identifier or a number, so a line break cannot occur inside one
+        let vault = [&*b.vault_id, &*b.lineage_id, &*b.instance_id].join("\n");
+        let bits = [grant.read, grant.write, grant.verify, grant.admin].map(u8::from);
+        Ok(PrivacyState {
+            vault_token: sha256_hex(format!("kaiwen-privacy-vault/1\n{vault}").as_bytes()),
+            privacy_token: sha256_hex(
+                format!(
+                    "kaiwen-privacy-workspace/1\n{vault}\n{ws}\n{}\n{bits:?}\n{}",
+                    p.id, b.redactions
+                )
+                .as_bytes(),
+            ),
+        })
+    }
+
     pub fn process_events(
         &self,
         p: &Principal,

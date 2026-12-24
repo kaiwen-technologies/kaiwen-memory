@@ -242,9 +242,19 @@ fn a_valid_protected_restore_reports_exactly_what_it_verified() {
     // not a half-made vault: the marker is gone and it opens
     assert!(!target.path().join(RESTORE_MARKER).exists());
     let cfg = VaultConfig::default();
-    SqliteStore::open(StoreOptions::new(target.path(), &cfg).unwrap())
-        .unwrap()
-        .close();
+    let copy =
+        Arc::new(SqliteStore::open(StoreOptions::new(target.path(), &cfg).unwrap()).unwrap());
+    // the privacy change signal names it another vault, although the content is the same (ADR-0057)
+    let live = l.v.svc.privacy_state(&l.v.owner, &l.v.ws).unwrap();
+    let svc = MemoryService::new(
+        copy.clone(),
+        Limits::default(),
+        cfg.search_config().unwrap(),
+    );
+    let other = svc.privacy_state(&l.v.owner, &l.v.ws).unwrap();
+    assert_ne!(live.vault_token, other.vault_token);
+    assert_ne!(live.privacy_token, other.privacy_token);
+    copy.close();
 }
 
 #[test]

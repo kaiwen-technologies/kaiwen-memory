@@ -84,6 +84,7 @@ from .operation_status_dto import OperationStatusDto
 from .policy_revision_dto import PolicyRevisionDto
 from .principal_created_dto import PrincipalCreatedDto
 from .principal_dto import PrincipalDto
+from .privacy_state_dto import PrivacyStateDto
 from .process_events_request import ProcessEventsRequest
 from .process_report_dto import ProcessReportDto
 from .project_dto import ProjectDto
@@ -223,6 +224,7 @@ __all__ = (
     "PolicyRevisionDto",
     "PrincipalCreatedDto",
     "PrincipalDto",
+    "PrivacyStateDto",
     "ProcessEventsRequest",
     "ProcessReportDto",
     "ProjectDto",

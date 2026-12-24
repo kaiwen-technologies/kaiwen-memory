@@ -3,6 +3,7 @@ import * as React from 'react';
 import type { OperationCall, PlatformAdapter } from '@kaiwen-technologies/platform';
 import { readOperation, type ApiCallError } from './client';
 import { epochStoreFor } from './epoch';
+import type { PrivacyGate, PrivacyGateState } from './freshness';
 import { queryKeys, type QueryKey } from './keys';
 
 export interface UseOperationQueryOptions<T> {
@@ -119,4 +120,12 @@ export function useOperationMutation<TData = unknown, TVars = void>(
     mutateAsync: (variables: TVars, callbacks?: Parameters<typeof mutateAsync>[1]) =>
       mutateAsync(wrap(variables), callbacks),
   };
+}
+
+/**
+ * The state of the privacy gate. Render workspace content only while it is `open`, and do not mount it otherwise:
+ * its first read may start only after the first check (ADR-0057), and unmounted content is off the screen.
+ */
+export function usePrivacyGate(gate: PrivacyGate): PrivacyGateState {
+  return React.useSyncExternalStore(gate.subscribe, gate.getState, gate.getState);
 }
