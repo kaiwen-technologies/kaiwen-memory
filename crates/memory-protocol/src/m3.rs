@@ -577,6 +577,9 @@ pub struct RedactRequest {
     pub checkpoint_ids: Vec<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Commit ids whose message is removed. The memories they changed keep their text.
+    #[serde(default)]
+    pub commit_ids: Vec<String>,
     #[serde(default)]
     pub dry_run: bool,
     #[serde(default)]
@@ -592,6 +595,7 @@ impl RedactRequest {
             event_ids: self.event_ids,
             checkpoint_ids: self.checkpoint_ids,
             tags: self.tags,
+            commit_ids: self.commit_ids,
         }
     }
 }
@@ -612,6 +616,18 @@ pub struct PurgeDto {
     pub derived_memories: Vec<String>,
     pub candidate_events: Vec<String>,
     pub candidate_checkpoints: Vec<String>,
+    // absent in answers of a daemon older than contract 1.3.0
+    /// Commits whose message quotes a selected memory, by its id or a title it had. NOT redacted
+    /// unless named in `commit_ids`. Paraphrases and quoted content are not found.
+    #[serde(default)]
+    pub candidate_commits: Vec<String>,
+    /// Names of tags that quote one. NOT redacted unless named in `tags`. They are not stored, so
+    /// a repeated confirmation answers without them.
+    #[serde(default)]
+    pub candidate_tags: Vec<String>,
+    /// Branch commits that quote one. They cannot be named: their text stays.
+    #[serde(default)]
+    pub uncovered_branch_commits: u64,
     /// Resting on a redacted memory: marked for review, text kept.
     pub dependents: Vec<String>,
     /// Purged sessions whose client conversation is unknown and therefore NOT blocked.
@@ -636,6 +652,9 @@ impl PurgeDto {
             derived_memories: r.derived_memories,
             candidate_events: r.candidate_events,
             candidate_checkpoints: r.candidate_checkpoints,
+            candidate_commits: r.candidate_commits,
+            candidate_tags: r.candidate_tags,
+            uncovered_branch_commits: r.uncovered_branch_commits,
             dependents: r.dependents,
             unidentified_sessions: r.unidentified_sessions,
             cleaned,

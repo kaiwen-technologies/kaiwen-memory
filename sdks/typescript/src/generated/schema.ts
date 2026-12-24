@@ -1964,7 +1964,17 @@ export interface components {
         };
         PurgeDto: {
             candidate_checkpoints: string[];
+            /**
+             * @description Commits whose message quotes a selected memory, by its id or a title it had. NOT redacted
+             *     unless named in `commit_ids`. Paraphrases and quoted content are not found.
+             */
+            candidate_commits?: string[];
             candidate_events: string[];
+            /**
+             * @description Names of tags that quote one. NOT redacted unless named in `tags`. They are not stored, so
+             *     a repeated confirmation answers without them.
+             */
+            candidate_tags?: string[];
             /** Format: int64 */
             checkpoints: number;
             /** @description Write-ahead log emptied and purge ledger written; if false, restart the daemon. */
@@ -1986,6 +1996,11 @@ export interface components {
             /** Format: int64 */
             tags: number;
             token: string;
+            /**
+             * Format: int64
+             * @description Branch commits that quote one. They cannot be named: their text stays.
+             */
+            uncovered_branch_commits?: number;
             /** @description Purged sessions whose client conversation is unknown and therefore NOT blocked. */
             unidentified_sessions: string[];
         };
@@ -2042,6 +2057,8 @@ export interface components {
         };
         RedactRequest: {
             checkpoint_ids?: string[];
+            /** @description Commit ids whose message is removed. The memories they changed keep their text. */
+            commit_ids?: string[];
             confirm?: string | null;
             conversations?: string[];
             dry_run?: boolean;

@@ -12,7 +12,7 @@ use memory_core::event::{CheckpointBody, RECOVERY_CHECKPOINT_TASK};
 use memory_core::ids::sha256_hex;
 use memory_core::inbox::{RedactionReport, RedactionRequest, RedactionSpec};
 use memory_core::operation::{KEY_PREFIX, OperationResult};
-use memory_core::search::SearchConfig;
+use memory_core::search::{Normalization, SearchConfig, normalize};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -65,6 +65,90 @@ struct Plan {
     unidentified: Set,
     /// `branch/seq` of every branch commit that touches a selected memory.
     branch_commits: Set,
+    /// Filled where the plan is shown to the owner; a replay into a backup has nobody to advise.
+    quoting: Quoting,
+}
+
+/// Texts outside the plan that quote a selected memory. Advice to the owner, nothing is guessed.
+#[derive(Default)]
+struct Quoting {
+    commits: Set,
+    /// Tag key (as in the spec) and name.
+    tags: BTreeSet<(String, String)>,
+    branch_commits: Set,
+}
+
+/// Compared without case, Turkish letters folded, any run of white space as one space.
+fn folded(s: &str) -> String {
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    normalize(&s, Normalization::TurkicAscii)
+}
+
+fn quoting(c: &Connection, ws: &str, p: &Plan) -> Result<Quoting, StoreError> {
+    let memories = &p.spec.memories;
+    let mut found = Quoting::default();
+    if memories.is_empty() {
+        return Ok(found);
+    }
+    let mut titles = Set::new();
+    for m in memories {
+        titles.extend(column(
+            c,
+            "SELECT title FROM memory_revisions WHERE workspace_id = ?1 AND memory_id = ?2
+             UNION SELECT title FROM branch_revisions WHERE workspace_id = ?1 AND memory_id = ?2",
+            &[&ws, m],
+        )?);
+    }
+    // the marker of an earlier redaction is not a title: it would match every redacted message
+    titles.remove(MARKER);
+    let titles: Set = (titles.iter().map(|t| folded(t)))
+        .filter(|t| !t.is_empty())
+        .collect();
+    let quotes = |text: &str| {
+        text != MARKER
+            && (memories.iter().any(|m| text.contains(m.as_str())) || {
+                let text = folded(text);
+                titles.iter().any(|t| text.contains(t.as_str()))
+            })
+    };
+    // read row by row: the history can be long and only the matches are kept
+    let each = |sql: &str, f: &mut dyn FnMut(String, String, String)| -> Result<(), StoreError> {
+        let mut s = c.prepare(sql).map_err(db_err)?;
+        let mut rows = s.query([ws]).map_err(db_err)?;
+        while let Some(r) = rows.next().map_err(db_err)? {
+            f(
+                r.get(0).map_err(db_err)?,
+                r.get(1).map_err(db_err)?,
+                r.get(2).map_err(db_err)?,
+            );
+        }
+        Ok(())
+    };
+    each(
+        "SELECT CAST(seq AS TEXT), commit_id, message FROM commits WHERE workspace_id = ?1",
+        &mut |seq, id, message| {
+            if !p.commits.contains(&seq) && quotes(&message) {
+                found.commits.insert(id);
+            }
+        },
+    )?;
+    each(
+        "SELECT CAST(commit_seq AS TEXT) || '/' || CAST(created_at_us AS TEXT), name, message FROM tags WHERE workspace_id = ?1",
+        &mut |key, name, message| {
+            if !p.spec.tags.contains(&key) && (quotes(&name) || quotes(&message)) {
+                found.tags.insert((key, name));
+            }
+        },
+    )?;
+    each(
+        "SELECT branch_id || '/' || seq, commit_id, message FROM branch_commits WHERE workspace_id = ?1",
+        &mut |key, _, message| {
+            if !p.branch_commits.contains(&key) && quotes(&message) {
+                found.branch_commits.insert(key);
+            }
+        },
+    )?;
+    Ok(found)
 }
 
 /// The plan of an obligation that was ALREADY authorized and recorded (a ledger entry, a
@@ -184,6 +268,46 @@ fn plan(
             &[&ws, seq],
         )?);
     }
+    // Commits the owner named: their text goes, what they changed stays. After the step above, so
+    // that naming one does not reach the event it came from (that event is a candidate).
+    let mut named = Set::new();
+    let mut seqs = Vec::new();
+    for id in std::mem::take(&mut spec.commits) {
+        let seq: Option<i64> = c
+            .query_row(
+                "SELECT seq FROM commits WHERE workspace_id = ?1 AND commit_id = ?2",
+                params![ws, id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db_err)?;
+        match seq {
+            Some(seq) => {
+                commits.insert(seq.to_string());
+                seqs.push(seq);
+                named.insert(id);
+            }
+            None => missing()?,
+        }
+    }
+    let mut named_events = Vec::new();
+    if !named.is_empty() {
+        // one pass each, however many are named: neither column is indexed
+        named_events = column(
+            c,
+            "SELECT id FROM events WHERE workspace_id = ?1
+               AND processed_commit_seq IN (SELECT value FROM json_each(?2))",
+            &[&ws, &json!(seqs).to_string()],
+        )?;
+        // The stored result holds the message. It also names the PARENT commit: the operation is
+        // the one whose own commit was named.
+        operations.extend(column(
+            c,
+            "SELECT principal_id || '/' || idempotency_key FROM operations WHERE workspace_id = ?1
+               AND json_extract(result_json, '$.commit.commit_id') IN (SELECT value FROM json_each(?2))",
+            &[&ws, &json!(named).to_string()],
+        )?);
+    }
     let mut branch_commits = Set::new();
     for m in &memories {
         branch_commits.extend(column(
@@ -247,6 +371,7 @@ fn plan(
             &[&ws, m],
         )?);
     }
+    candidate_events.extend(named_events.into_iter().filter(|e| !events.contains(e)));
     let mut frontier: Vec<String> = memories.iter().cloned().collect();
     while let Some(m) = frontier.pop() {
         for src in column(
@@ -270,6 +395,7 @@ fn plan(
     spec.events = events.into_iter().collect();
     spec.checkpoints = checkpoints.into_iter().collect();
     spec.tags = tags;
+    spec.commits = named.into_iter().collect();
     Ok(Plan {
         spec,
         commits,
@@ -280,6 +406,7 @@ fn plan(
         dependents,
         unidentified,
         branch_commits,
+        quoting: Quoting::default(),
     })
 }
 
@@ -308,6 +435,13 @@ fn token(c: &Connection, ws: &str, p: &Plan) -> Result<String, StoreError> {
     {
         a.push(json!(p.branch_commits));
     }
+    // identifiers only: a digest that covers a tag name would let a short name be guessed
+    let tags: Vec<&String> = p.quoting.tags.iter().map(|(key, _)| key).collect();
+    let quoting =
+        json!({"commits": p.quoting.commits, "tags": tags, "branch": p.quoting.branch_commits});
+    if let Some(a) = state.as_array_mut() {
+        a.push(quoting);
+    }
     Ok(sha256_hex(state.to_string().as_bytes())[..32].to_string())
 }
 
@@ -327,6 +461,9 @@ fn report(p: &Plan, token: String, redaction_id: Option<String>) -> RedactionRep
         derived_memories: list(&p.candidate_memories),
         candidate_events: list(&p.candidate_events),
         candidate_checkpoints: list(&p.candidate_checkpoints),
+        candidate_commits: list(&p.quoting.commits),
+        candidate_tags: p.quoting.tags.iter().map(|(_, n)| n.clone()).collect(),
+        uncovered_branch_commits: p.quoting.branch_commits.len() as u64,
         dependents: list(&p.dependents),
         unidentified_sessions: list(&p.unidentified),
     }
@@ -353,6 +490,7 @@ fn spec_of(c: &Connection, ws: &str, r: &RedactionRequest) -> Result<RedactionSp
         events: r.event_ids.clone(),
         checkpoints: r.checkpoint_ids.clone(),
         tags,
+        commits: r.commit_ids.clone(),
     })
 }
 
@@ -385,7 +523,8 @@ fn report_json(r: &RedactionReport) -> String {
         "memories": r.memories, "commits": r.commits, "operations": r.operations, "tags": r.tags,
         "derived_memories": r.derived_memories, "candidate_events": r.candidate_events,
         "candidate_checkpoints": r.candidate_checkpoints, "dependents": r.dependents,
-        "unidentified_sessions": r.unidentified_sessions,
+        "unidentified_sessions": r.unidentified_sessions, "candidate_commits": r.candidate_commits,
+        "uncovered_branch_commits": r.uncovered_branch_commits,
     })
     .to_string()
 }
@@ -440,6 +579,10 @@ fn stored_report(
             derived_memories: strings(&v, "derived_memories"),
             candidate_events: strings(&v, "candidate_events"),
             candidate_checkpoints: strings(&v, "candidate_checkpoints"),
+            candidate_commits: strings(&v, "candidate_commits"),
+            // names are never stored
+            candidate_tags: Vec::new(),
+            uncovered_branch_commits: v["uncovered_branch_commits"].as_u64().unwrap_or(0),
             dependents: strings(&v, "dependents"),
             unidentified_sessions: strings(&v, "unidentified_sessions"),
         }));
@@ -493,7 +636,8 @@ pub(crate) fn request(
             return complete_prepared(c, ws, &prepared, confirm, by, cfg, faults);
         }
     }
-    let p = plan(c, ws, spec_of(c, ws, r)?, true)?;
+    let mut p = plan(c, ws, spec_of(c, ws, r)?, true)?;
+    p.quoting = quoting(c, ws, &p)?;
     let current = token(c, ws, &p)?;
     let Some(confirm) = confirm else {
         return Ok(report(&p, current, None));
@@ -552,7 +696,8 @@ pub(crate) fn complete_prepared(
             Vec::new(),
         ));
     }
-    let p = plan_recorded(c, ws, prepared.spec.clone())?;
+    let mut p = plan_recorded(c, ws, prepared.spec.clone())?;
+    p.quoting = quoting(c, ws, &p)?;
     let rep = report(&p, confirm.to_string(), Some(prepared.id.clone()));
     // attributed to whoever authorized it, as recorded
     let who: bool = c

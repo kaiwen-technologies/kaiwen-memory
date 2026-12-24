@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "version": "1.2.1"
+    "version": "1.3.0"
   },
   "paths": {
     "/v1/admin/backup": {
@@ -12618,11 +12618,25 @@
               "type": "string"
             }
           },
+          "candidate_commits": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Commits whose message quotes a selected memory, by its id or a title it had. NOT redacted\nunless named in `commit_ids`. Paraphrases and quoted content are not found."
+          },
           "candidate_events": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "candidate_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of tags that quote one. NOT redacted unless named in `tags`. They are not stored, so\na repeated confirmation answers without them."
           },
           "checkpoints": {
             "type": "integer",
@@ -12690,6 +12704,12 @@
           },
           "token": {
             "type": "string"
+          },
+          "uncovered_branch_commits": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Branch commits that quote one. They cannot be named: their text stays.",
+            "minimum": 0
           },
           "unidentified_sessions": {
             "type": "array",
@@ -12898,6 +12918,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "commit_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Commit ids whose message is removed. The memories they changed keep their text."
           },
           "confirm": {
             "type": [

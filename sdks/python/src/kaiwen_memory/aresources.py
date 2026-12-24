@@ -259,11 +259,11 @@ class Sessions(_Resource):
 class Redactions(_Resource):
     """Irreversible erasure of content. Two explicit steps: ``plan`` then ``confirm``."""
 
-    async def plan(self, workspace_id: str, *, memory_ids: Sequence[str] = (), session_id: str | None = None, conversations: Sequence[str] = (), event_ids: Sequence[str] = (), checkpoint_ids: Sequence[str] = (), tags: Sequence[str] = ()) -> ErasurePlan:
+    async def plan(self, workspace_id: str, *, memory_ids: Sequence[str] = (), session_id: str | None = None, conversations: Sequence[str] = (), event_ids: Sequence[str] = (), checkpoint_ids: Sequence[str] = (), tags: Sequence[str] = (), commit_ids: Sequence[str] = ()) -> ErasurePlan:
         """Step 1: preview a redaction. Erases nothing."""
-        selection: dict[str, Any] = {"memory_ids": list(memory_ids), "session_id": session_id, "conversations": list(conversations), "event_ids": list(event_ids), "checkpoint_ids": list(checkpoint_ids), "tags": list(tags)}
-        if not (memory_ids or session_id or conversations or event_ids or checkpoint_ids or tags):
-            raise ValueError("select at least one memory, session, conversation, event, checkpoint or tag")
+        selection: dict[str, Any] = {"memory_ids": list(memory_ids), "session_id": session_id, "conversations": list(conversations), "event_ids": list(event_ids), "checkpoint_ids": list(checkpoint_ids), "tags": list(tags), "commit_ids": list(commit_ids)}
+        if not (memory_ids or session_id or conversations or event_ids or checkpoint_ids or tags or commit_ids):
+            raise ValueError("select at least one memory, session, conversation, event, checkpoint, tag or commit")
         preview = await self._t.run(_call("redact", _redact, PurgeDto, workspace_id, body=_redact_body(selection, dry_run=True, confirm=None)))
         return ErasurePlan("redaction", workspace_id, selection, preview, preview.token)
 

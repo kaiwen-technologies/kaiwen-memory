@@ -15,6 +15,7 @@ class RedactRequest:
     """
     Attributes:
         checkpoint_ids (list[str] | Unset):
+        commit_ids (list[str] | Unset): Commit ids whose message is removed. The memories they changed keep their text.
         confirm (None | str | Unset):
         conversations (list[str] | Unset):
         dry_run (bool | Unset):
@@ -25,6 +26,7 @@ class RedactRequest:
     """
 
     checkpoint_ids: list[str] | Unset = UNSET
+    commit_ids: list[str] | Unset = UNSET
     confirm: None | str | Unset = UNSET
     conversations: list[str] | Unset = UNSET
     dry_run: bool | Unset = UNSET
@@ -37,6 +39,10 @@ class RedactRequest:
         checkpoint_ids: list[str] | Unset = UNSET
         if not isinstance(self.checkpoint_ids, Unset):
             checkpoint_ids = self.checkpoint_ids
+
+        commit_ids: list[str] | Unset = UNSET
+        if not isinstance(self.commit_ids, Unset):
+            commit_ids = self.commit_ids
 
         confirm: None | str | Unset
         if isinstance(self.confirm, Unset):
@@ -73,6 +79,8 @@ class RedactRequest:
         field_dict.update({})
         if checkpoint_ids is not UNSET:
             field_dict["checkpoint_ids"] = checkpoint_ids
+        if commit_ids is not UNSET:
+            field_dict["commit_ids"] = commit_ids
         if confirm is not UNSET:
             field_dict["confirm"] = confirm
         if conversations is not UNSET:
@@ -94,6 +102,8 @@ class RedactRequest:
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
         d = dict(src_dict)
         checkpoint_ids = cast(list[str], d.pop("checkpoint_ids", UNSET))
+
+        commit_ids = cast(list[str], d.pop("commit_ids", UNSET))
 
         def _parse_confirm(data: object) -> None | str | Unset:
             if data is None:
@@ -125,6 +135,7 @@ class RedactRequest:
 
         redact_request = cls(
             checkpoint_ids=checkpoint_ids,
+            commit_ids=commit_ids,
             confirm=confirm,
             conversations=conversations,
             dry_run=dry_run,

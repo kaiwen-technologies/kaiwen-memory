@@ -31,7 +31,14 @@ class PurgeDto:
         token (str):
         unidentified_sessions (list[str]): Purged sessions whose client conversation is unknown and therefore NOT
             blocked.
+        candidate_commits (list[str] | Unset): Commits whose message quotes a selected memory, by its id or a title it
+            had. NOT redacted
+            unless named in `commit_ids`. Paraphrases and quoted content are not found.
+        candidate_tags (list[str] | Unset): Names of tags that quote one. NOT redacted unless named in `tags`. They are
+            not stored, so
+            a repeated confirmation answers without them.
         redaction_id (None | str | Unset):
+        uncovered_branch_commits (int | Unset): Branch commits that quote one. They cannot be named: their text stays.
     """
 
     candidate_checkpoints: list[str]
@@ -49,7 +56,10 @@ class PurgeDto:
     tags: int
     token: str
     unidentified_sessions: list[str]
+    candidate_commits: list[str] | Unset = UNSET
+    candidate_tags: list[str] | Unset = UNSET
     redaction_id: None | str | Unset = UNSET
+    uncovered_branch_commits: int | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -83,11 +93,21 @@ class PurgeDto:
 
         unidentified_sessions = self.unidentified_sessions
 
+        candidate_commits: list[str] | Unset = UNSET
+        if not isinstance(self.candidate_commits, Unset):
+            candidate_commits = self.candidate_commits
+
+        candidate_tags: list[str] | Unset = UNSET
+        if not isinstance(self.candidate_tags, Unset):
+            candidate_tags = self.candidate_tags
+
         redaction_id: None | str | Unset
         if isinstance(self.redaction_id, Unset):
             redaction_id = UNSET
         else:
             redaction_id = self.redaction_id
+
+        uncovered_branch_commits = self.uncovered_branch_commits
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -110,8 +130,14 @@ class PurgeDto:
                 "unidentified_sessions": unidentified_sessions,
             }
         )
+        if candidate_commits is not UNSET:
+            field_dict["candidate_commits"] = candidate_commits
+        if candidate_tags is not UNSET:
+            field_dict["candidate_tags"] = candidate_tags
         if redaction_id is not UNSET:
             field_dict["redaction_id"] = redaction_id
+        if uncovered_branch_commits is not UNSET:
+            field_dict["uncovered_branch_commits"] = uncovered_branch_commits
 
         return field_dict
 
@@ -148,6 +174,10 @@ class PurgeDto:
 
         unidentified_sessions = cast(list[str], d.pop("unidentified_sessions"))
 
+        candidate_commits = cast(list[str], d.pop("candidate_commits", UNSET))
+
+        candidate_tags = cast(list[str], d.pop("candidate_tags", UNSET))
+
         def _parse_redaction_id(data: object) -> None | str | Unset:
             if data is None:
                 return data
@@ -156,6 +186,8 @@ class PurgeDto:
             return cast(None | str | Unset, data)
 
         redaction_id = _parse_redaction_id(d.pop("redaction_id", UNSET))
+
+        uncovered_branch_commits = d.pop("uncovered_branch_commits", UNSET)
 
         purge_dto = cls(
             candidate_checkpoints=candidate_checkpoints,
@@ -173,7 +205,10 @@ class PurgeDto:
             tags=tags,
             token=token,
             unidentified_sessions=unidentified_sessions,
+            candidate_commits=candidate_commits,
+            candidate_tags=candidate_tags,
             redaction_id=redaction_id,
+            uncovered_branch_commits=uncovered_branch_commits,
         )
 
         purge_dto.additional_properties = d

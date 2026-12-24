@@ -61,6 +61,7 @@ def _redact_body(sel: dict[str, Any], *, dry_run: bool, confirm: str | None) -> 
         event_ids=sel["event_ids"],
         checkpoint_ids=sel["checkpoint_ids"],
         tags=sel["tags"],
+        commit_ids=_u(sel["commit_ids"] or None),  # a daemon older than contract 1.3.0 refuses the field
         dry_run=dry_run,
         confirm=_u(confirm),
     )

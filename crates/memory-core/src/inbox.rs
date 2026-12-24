@@ -29,6 +29,8 @@ pub struct RedactionRequest {
     pub event_ids: Vec<String>,
     pub checkpoint_ids: Vec<String>,
     pub tags: Vec<String>,
+    /// Commits whose message goes, by identifier (ADR-0056 part B). What they changed stays.
+    pub commit_ids: Vec<String>,
 }
 
 /// The identifiers one redaction covers, as kept in the ledger: no content, names or digests.
@@ -41,6 +43,10 @@ pub struct RedactionSpec {
     pub checkpoints: Vec<String>,
     /// `commit sequence/creation time` of each tag.
     pub tags: Vec<String>,
+    /// Identifiers of commits named by the owner. Left out when empty: a ledger record is verified
+    /// against its exact canonical text, and records made before this field existed have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commits: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -60,6 +66,13 @@ pub struct RedactionReport {
     pub derived_memories: Vec<String>,
     pub candidate_events: Vec<String>,
     pub candidate_checkpoints: Vec<String>,
+    /// Commits whose message quotes a selected memory (its identifier or a title it ever had).
+    pub candidate_commits: Vec<String>,
+    /// Names of tags that quote one. Never stored, a name can be the text: a repeated confirmation
+    /// answers without them.
+    pub candidate_tags: Vec<String>,
+    /// Branch commits that quote one. They cannot be named: their text stays.
+    pub uncovered_branch_commits: u64,
     /// Purged sessions with no recorded conversation and none named: their client conversation is
     /// NOT blocked and could be captured again.
     pub unidentified_sessions: Vec<String>,

@@ -834,6 +834,31 @@ fn a_purged_conversation_has_no_consent_and_gets_none_again() {
 }
 
 #[test]
+fn naming_its_commit_in_a_redaction_removes_the_digest_of_a_logical_operation() {
+    let c = Case::new();
+    let g = c.allow();
+    let v = &c.v;
+    let (op, next) = (
+        c.op("memory_remember", 1, &g),
+        c.op("memory_remember", 2, &g),
+    );
+    let commit = c.remember("zebra", &op).unwrap().commit.unwrap().commit_id;
+    c.remember("lion", &next).unwrap();
+    let r = memory_core::inbox::RedactionRequest {
+        commit_ids: vec![commit],
+        ..Default::default()
+    };
+    let (plan, _) = v.svc.redact(&v.owner, &v.ws, r.clone(), None).unwrap();
+    v.svc.redact(&v.owner, &v.ws, r, Some(&plan.token)).unwrap();
+    assert_eq!(
+        v.sql_scalar("SELECT COUNT(*) FROM logical_operations WHERE request_digest = 'redacted'"),
+        1
+    );
+    assert!(c.remember("zebra", &op).is_err());
+    assert!(c.remember("lion", &next).unwrap().replayed);
+}
+
+#[test]
 fn an_owed_redaction_withholds_a_replayed_result() {
     let c = Case::new();
     let g = c.allow();
