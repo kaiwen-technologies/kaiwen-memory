@@ -60,6 +60,8 @@ Controls: one disclosure gate applies the sharing policy to every operation, so 
 Known limits, none of which may be presented as solved:
 - Commit sequence numbers and parent commit ids reveal that other activity exists, and gaps in checkpoint numbers that other checkpoints of a session do; workspace and project names are visible to granted principals; evidence of a visible record is part of it.
 - The exclusion reason `required_support_unavailable` of a compilation can show a restricted agent that a record it sees rests on one it does not see. A handoff does the same: it leaves such a record out and says that some referenced records are not available.
+- A shareable checkpoint of which a restricted reader sees no reference is `needs_review` for that reader, without a reason; one that never had references is not. The difference shows that it rests on records that are hidden or do not exist. This is accepted so that such a summary never passes for current.
+- A checkpoint that names no records, although it was written from hidden ones, stays `current` for a restricted reader when those records change: saying otherwise would show the hidden change.
 - Judging a checkpoint for a restricted reader walks the commits made since, so its duration grows with activity the reader is not shown.
 - A redaction plan does not report messages of other commits, or tags, that quote the redacted record; their text stays. (Ignored tests in `crates/memory-daemon/tests/disclosure_http.rs` show three of these limits: commit numbers, the exclusion reason, quoted commit messages.)
 - The destination binding is an attestation; the daemon cannot verify where text goes.

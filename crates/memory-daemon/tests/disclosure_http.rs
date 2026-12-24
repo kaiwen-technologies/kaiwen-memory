@@ -820,6 +820,57 @@ fn a_summary_that_cannot_be_judged_is_never_current() {
     assert_eq!(one["freshness"], "needs_review", "{one}");
 }
 
+/// A summary that names an unknown record is not out of date for a reader who is shown everything.
+#[test]
+fn an_unknown_reference_does_not_outdate_a_checkpoint_for_the_owner() {
+    let (w, _) = World::bound();
+    let owner = &w.f.owner;
+    let session = w.session(owner);
+    let task = format!("see mem_{}", "0".repeat(32));
+    let id = w.checkpoint(owner, &session, &task, "shareable");
+    let path = format!("checkpoints/{id}");
+    let one = w.sent(owner, "GET", &path, None);
+    assert_eq!(one["freshness"], "current", "{one}");
+    assert_eq!(one["outdated"], json!(false), "{one}");
+    let handed = w.sent(owner, "POST", &format!("{path}/handoff"), Some(json!({})));
+    assert!(handed.to_string().contains(&task), "{handed}");
+    // the agent cannot tell an unknown record from a hidden one
+    let one = w.sent(&w.agent, "GET", &path, None);
+    assert_eq!(one["freshness"], "needs_review", "{one}");
+}
+
+/// A handoff withheld because it cannot be judged does not claim that memory changed.
+#[test]
+fn a_handoff_that_cannot_be_judged_claims_no_change() {
+    let (w, _) = World::bound();
+    let owner = &w.f.owner;
+    let session = w.session(owner);
+    let handoff = |id: &str| {
+        let path = format!("checkpoints/{id}/handoff");
+        let body = json!({"destination": "cloud"});
+        w.sent(owner, "POST", &path, Some(body)).to_string()
+    };
+    let body = json!({"session_id": session, "task": "rests on a hidden record",
+                      "privacy": "shareable",
+                      "decisions": [{"memory_id": w.hidden, "revision": 1}]});
+    let made = w.sent(owner, "POST", "checkpoints", Some(body));
+    let id = s(&made["checkpoint"]["id"]);
+    let text = handoff(&id);
+    assert!(
+        text.contains("NEEDS_REVIEW: what this summary rests on"),
+        "{text}"
+    );
+    assert!(!text.contains("memory changed"), "{text}");
+    assert!(!text.contains("rests on a hidden record"), "{text}");
+    // once something this destination may see has changed, it says so
+    w.memory("codec afterwards", true);
+    let text = handoff(&id);
+    assert!(
+        text.contains("NEEDS_REVIEW: memory changed since"),
+        "{text}"
+    );
+}
+
 /// A newer checkpoint of the same session that the reader may not have does not outdate this one.
 #[test]
 fn a_hidden_newer_checkpoint_does_not_outdate_an_older_one() {
