@@ -39,11 +39,13 @@ class ReceiptDto:
         kind (str): `full` or `delta`.
         latency_us (int):
         max_bytes (int):
-        policy_revision (int):
+        policy_revision (int | None): Counts the changes of the sharing policy; null when it is withheld from this
+            caller.
         policy_version (str):
         principal_id (str):
         profile (str):
-        redacted (bool): Entries were removed because the caller may no longer see them.
+        redacted (bool): Entries were removed because the caller may no longer see them. The compilation had named
+            them to the same principal, so this says that access was narrowed, not that there are others.
         session_id (str):
         base_context_id (None | str | Unset):
         delta (DeltaDto | None | Unset):
@@ -72,7 +74,7 @@ class ReceiptDto:
     kind: str
     latency_us: int
     max_bytes: int
-    policy_revision: int
+    policy_revision: int | None
     policy_version: str
     principal_id: str
     profile: str
@@ -131,6 +133,7 @@ class ReceiptDto:
 
         max_bytes = self.max_bytes
 
+        policy_revision: int | None
         policy_revision = self.policy_revision
 
         policy_version = self.policy_version
@@ -279,7 +282,12 @@ class ReceiptDto:
 
         max_bytes = d.pop("max_bytes")
 
-        policy_revision = d.pop("policy_revision")
+        def _parse_policy_revision(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        policy_revision = _parse_policy_revision(d.pop("policy_revision"))
 
         policy_version = d.pop("policy_version")
 

@@ -16,7 +16,8 @@ class ValidityMarkDto:
     """
     Attributes:
         created_at (str):
-        depth (int):
+        depth (int | None): Distance from the origin of the change; null when it is withheld from this caller, because
+            records on the path are.
         id (str):
         kind (str): `needs_review`, `disputed` or `superseded`.
         path (list[str]):
@@ -27,7 +28,7 @@ class ValidityMarkDto:
     """
 
     created_at: str
-    depth: int
+    depth: int | None
     id: str
     kind: str
     path: list[str]
@@ -40,6 +41,7 @@ class ValidityMarkDto:
     def to_dict(self) -> dict[str, Any]:
         created_at = self.created_at
 
+        depth: int | None
         depth = self.depth
 
         id = self.id
@@ -94,7 +96,12 @@ class ValidityMarkDto:
         d = dict(src_dict)
         created_at = d.pop("created_at")
 
-        depth = d.pop("depth")
+        def _parse_depth(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        depth = _parse_depth(d.pop("depth"))
 
         id = d.pop("id")
 

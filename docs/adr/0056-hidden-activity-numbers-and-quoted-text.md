@@ -1,6 +1,6 @@
 # ADR-0056: Commit numbers for restricted readers, and quoted text in a redaction
 
-- Status: **Accepted as direction** (2026-12-24): the maintainer, shown the options, the residual risk of part B and the loss of a downgrade, delegated the choice to the recommended options (A2 and B2). Not a production acceptance, and the independent human review below is still owed. **Part B is implemented** (PR #80, merged) and **part A is implemented** on the branch `feat/restricted-commit-numbers`. The parts are independent.
+- Status: **Accepted as direction** (2026-12-24): the maintainer, shown the options, the residual risk of part B and the loss of a downgrade, delegated the choice to the recommended options (A2 and B2). Not a production acceptance, and the independent human review below is still owed. **Part B is implemented** (PR #80, merged) and **part A is implemented** (PR #81, merged). The addendum to part A is proposed; its code is on the branch `feat/privacy-plan-closure`. The parts are independent.
 - Date: 2026-12-24
 - Amends: [ADR-0027](0027-central-disclosure-gate-and-operational-quotas.md) (part A), [ADR-0033](0033-owner-redaction-of-immutable-history.md) (part B)
 - Related: gates RC-1 and RC-3 in [UI-AND-UX](../UI-AND-UX.md#real-connectivity-acceptance-gates-rc-1-to-rc-4)
@@ -49,8 +49,18 @@ Checkpoints have the same problem on a smaller scale. `CheckpointDto.number` cou
 - Time: `created_at` is shown, and answers take longer when many hidden commits are skipped.
 - Creating a tag whose name is taken by a hidden tag still conflicts.
 - An impact token covers the whole dependency closure, so it can change because of a hidden record.
-- `required_support_unavailable` and the handoff's "not available" note. They tell an agent that information is incomplete; whether to keep them is a separate decision.
-- `session_revision` is not examined here and has to be checked during implementation.
+- `required_support_unavailable` and the handoff's "not available" note. They tell an agent that information is incomplete; see the addendum.
+- `session_revision` counts state changes of a session (see the implementation status), also of another session whose checkpoint is shared.
+- An impact preview says that the traversal limit was reached when hidden dependents alone reach it: without that the reader could not tell why its change is refused.
+
+### Addendum (2026-12-24, proposed): what stays, and one more number
+
+- **`policy_revision` of a receipt is withheld like a commit number.** It counts every change of the sharing policy of the workspace, those of hidden records included. Branch merge previews already withheld it. Contract 1.5.0: required and nullable.
+- **`depth` in validity marks, validity changes and impact nodes is withheld when its path is.** The path was already emptied when it held a hidden record, but its length still said how many. That there is at least one still shows.
+- **The exclusion reason `required_support_unavailable` stays.** Leaving it out hides nothing: the reader sees the record itself and that it was not delivered, and the package would pass for complete. Delivering the record without its support would present an unsupported claim as usable. What the reader learns is limited to "it rests on something not available here": not what, how many, or whether its content or sharing changed, except as follows.
+- **A visible record that rests on a hidden one becomes `needs_review` when the hidden one changes, is archived or is disputed.** This does show that something happened. It is kept because the alternative shows outdated content as current. The cause is not named and is the same for all three.
+- **The `redacted` mark of a receipt stays.** Only the principal that compiled it, or a user who administers the workspace, can open a receipt. The mark is set only for entries the compilation had already named.
+- **Project names stay visible** to every principal granted the workspace, as ADR-0027 states. There is no permission per project; work whose name is confidential belongs in its own workspace.
 
 ## Part B: options
 

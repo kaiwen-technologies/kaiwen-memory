@@ -958,13 +958,14 @@ fn a_receipt_is_flagged_only_for_records_its_reader_was_given() {
 
 // ADR-0056 part A: commit and checkpoint numbers.
 
-const NUMBERS: [&str; 6] = [
+const NUMBERS: [&str; 7] = [
     "seq",
     "commit_seq",
     "memory_commit_seq",
     "processed_commit_seq",
     "parent_commit_id",
     "number",
+    "policy_revision",
 ];
 
 /// `(key, value)` of every number of a commit or a checkpoint in an answer.
@@ -1036,6 +1037,11 @@ fn numbered_answers(w: &World, c: &Client) -> Vec<(&'static str, Value)> {
     out.push(("checkpoint", made));
     out.push(("checkpoints", read("checkpoints")));
     out.push(("one checkpoint", read(&path)));
+    let body = json!({"session_id": session, "query": "codec"});
+    let made = w.sent(c, "POST", "context", Some(body));
+    let path = format!("context/{}", s(&made["context_id"]));
+    out.push(("context", made));
+    out.push(("receipt", read(&path)));
     out
 }
 
@@ -1067,8 +1073,10 @@ fn anonymous(j: &Value, ids: &mut Vec<String>) -> Value {
         Value::Object(m) => m
             .iter()
             .map(|(k, v)| {
-                let timed = k == "at" || k.ends_with("_at");
-                let digest = k == "context_sha256" || k == "state_token";
+                let timed = k == "at" || k.ends_with("_at") || k == "latency_us";
+                // the digest of a query is keyed by the vault
+                let digest =
+                    ["context_sha256", "query_sha256", "state_token"].contains(&k.as_str());
                 let v = if (timed || digest) && !v.is_null() {
                     json!("-")
                 } else {
@@ -1107,7 +1115,8 @@ fn hidden_commits_and_checkpoints_change_no_answer() {
         let owner_session = w.session(&w.f.owner);
         let hide = |n: usize| {
             for i in 0..if extra { n } else { 0 } {
-                w.memory(&format!("{MARK} {i}"), false);
+                let id = w.memory(&format!("{MARK} {i}"), false);
+                w.label(&id, "local_only");
                 w.checkpoint(&w.f.owner, &owner_session, MARK, "local_only");
             }
         };
@@ -1131,6 +1140,14 @@ fn hidden_commits_and_checkpoints_change_no_answer() {
         ] {
             out.push(w.sent(&w.agent, m, path, body));
         }
+        let session = w.session(&w.agent);
+        let body = json!({"session_id": session, "query": "first second"});
+        let made = w.sent(&w.agent, "POST", "context", Some(body));
+        assert!(made["receipt"]["items"].as_array().unwrap().len() >= 2);
+        let receipt = format!("context/{}", s(&made["context_id"]));
+        out.push(made);
+        out.push(w.sent(&w.agent, "GET", &receipt, None));
+        out.push(w.sent(&w.agent, "GET", &format!("{receipt}/replay"), None));
         out.extend(numbered_answers(&w, &w.agent).into_iter().map(|(_, j)| j));
         let mut ids = Vec::new();
         out.iter()
@@ -1266,8 +1283,6 @@ fn head_and_the_log_cursor_pass_over_hidden_commits() {
     assert_eq!(ask(&w.f.owner, &hidden).0, 200);
 }
 
-// Open gaps. Each ignored test states what is wanted and fails today; it loses `#[ignore]` with its fix.
-
 #[test]
 fn a_redaction_plan_reports_commit_messages_that_name_the_record() {
     let (w, _) = World::bound();
@@ -1296,14 +1311,138 @@ fn a_redaction_plan_reports_commit_messages_that_name_the_record() {
     assert!(!left.contains(MARK), "{left}");
 }
 
+/// A visible record that rests on a hidden one is left out with a reason. That it rests on
+/// something unavailable is the one thing the reader learns: not what, how much, or what became of
+/// it.
 #[test]
-#[ignore = "open: an exclusion reason shows a restricted agent that a hidden support exists"]
-fn a_compilation_does_not_show_that_a_hidden_support_exists() {
+fn an_unavailable_support_is_all_a_reader_learns_about_hidden_supports() {
+    let answers = |supports: usize, then: &str| {
+        let (w, session) = World::bound();
+        let claim = w.memory("codec claim", true);
+        let mut last = String::new();
+        for i in 0..supports {
+            last = w.memory(&format!("{MARK} {i}"), false);
+            w.depends(&claim, &last);
+        }
+        let owner = &w.f.owner;
+        let path = format!("memories/{last}");
+        match then {
+            "changed" => {
+                let body = json!({"expected_revision": 1, "content": "other"});
+                w.sent(owner, "PATCH", &path, Some(body));
+            }
+            "archived" => {
+                let body = json!({"expected_revision": 1});
+                w.sent(owner, "POST", &format!("{path}/archive"), Some(body));
+            }
+            "relabelled" => {
+                w.label(&last, "shareable");
+                w.label(&last, "local_only");
+            }
+            "disputed" => {
+                let other = w.memory(&format!("{MARK} against"), false);
+                let body = json!({"kind": "contradicts", "src": other, "dst": last});
+                w.sent(owner, "POST", "relations", Some(body));
+            }
+            _ => {}
+        }
+        let body = json!({"session_id": session, "query": "codec claim"});
+        let mut made = w.sent(&w.agent, "POST", "context", Some(body));
+        assert!(!made.to_string().contains(MARK), "{made}");
+        // listed by identifier, which is random: the claim first
+        let listed = made["receipt"]["exclusions"].as_array_mut().unwrap();
+        listed.sort_by_key(|e| s(&e["memory_id"]) != claim);
+        assert_eq!(s(&listed[0]["memory_id"]), claim);
+        let record = w.sent(&w.agent, "GET", &format!("memories/{claim}"), None);
+        let mut ids = vec![claim];
+        [made, record].map(|j| anonymous(&j, &mut ids))
+    };
+    let one = answers(1, "");
+    let text = one[0]["receipt"]["exclusions"].to_string();
+    assert!(text.contains("required_support_unavailable"), "{text}");
+    assert_eq!(answers(3, ""), one, "how many");
+    assert_eq!(answers(1, "relabelled"), one, "its sharing");
+    // a record that may no longer hold is not shown as current; why is not shown
+    let changed = answers(1, "changed");
+    assert_eq!(changed[1]["validity"], json!("needs_review"));
+    assert_eq!(changed[1]["validity_marks"], json!([]));
+    for then in ["archived", "disputed"] {
+        assert_eq!(answers(1, then), changed, "{then}");
+    }
+}
+
+/// Between two visible records, hidden ones may lie: how many is not shown.
+#[test]
+fn the_number_of_hidden_records_on_a_path_is_not_shown() {
+    let answers = |hops: usize| {
+        let (w, _) = World::bound();
+        let base = w.memory("codec base", true);
+        let mut last = base.clone();
+        for i in 0..hops {
+            let hidden = w.memory(&format!("{MARK} {i}"), false);
+            w.depends(&hidden, &last);
+            last = hidden;
+        }
+        let claim = w.memory("codec claim", true);
+        w.depends(&claim, &last);
+        let mut out = Vec::new();
+        for c in [&w.agent, &w.f.owner] {
+            let body = json!({"proposal": "archive", "expected_revision": 1});
+            let path = format!("memories/{base}/impact");
+            out.push(w.sent(c, "POST", &path, Some(body)));
+        }
+        let body = json!({"expected_revision": 1, "content": "changed"});
+        let changed = w.sent(&w.agent, "PATCH", &format!("memories/{base}"), Some(body));
+        out.push(changed);
+        for c in [&w.agent, &w.f.owner] {
+            out.push(w.sent(c, "GET", &format!("memories/{claim}"), None));
+        }
+        let mut ids = vec![base, claim];
+        let owner = [out.remove(1), out.pop().unwrap()];
+        let agent: Vec<_> = out.iter().map(|j| anonymous(j, &mut ids)).collect();
+        (agent, owner)
+    };
+    let (one, _) = answers(1);
+    let (three, owner) = answers(3);
+    assert_eq!(one, three);
+    // the reader still learns that the claim is affected, and that its distance is withheld
+    let affected = &one[0]["transitive_dependents"][0];
+    assert_eq!(
+        (&affected["depth"], &affected["path"]),
+        (&Value::Null, &json!([]))
+    );
+    assert_eq!(one[1]["validity_changes"][0]["depth"], Value::Null);
+    assert_eq!(one[2]["validity_marks"][0]["depth"], Value::Null);
+    // the owner sees it
+    assert_eq!(owner[1]["validity_marks"][0]["depth"], json!(4));
+    let far = owner[0]["transitive_dependents"].as_array().unwrap();
+    assert!(far.iter().any(|n| n["depth"] == json!(4)), "{far:?}");
+}
+
+/// A receipt is marked `redacted` only for records its compilation named to the same reader.
+#[test]
+fn a_receipt_is_marked_redacted_only_for_what_its_reader_was_already_given() {
     let (w, session) = World::bound();
+    let kept = w.memory("codec kept", true);
+    let narrowed = w.memory("codec narrowed", true);
     let claim = w.memory("codec claim", true);
     w.depends(&claim, &w.hidden);
-    let body = json!({"session_id": session, "query": "codec claim"});
+    let body = json!({"session_id": session, "query": "codec"});
     let made = w.sent(&w.agent, "POST", "context", Some(body));
-    let text = made["receipt"]["exclusions"].to_string();
-    assert!(!text.contains("required_support_unavailable"), "{text}");
+    let given = made["receipt"].to_string();
+    for id in [&kept, &narrowed, &claim] {
+        assert!(given.contains(id.as_str()), "{given}");
+    }
+    let path = format!("context/{}", s(&made["context_id"]));
+    let read = || w.sent(&w.agent, "GET", &path, None);
+    // hidden records were near it from the start, and more come and go
+    assert_eq!(read()["redacted"], json!(false));
+    let more = w.memory(&format!("codec {MARK}"), false);
+    w.depends(&kept, &more);
+    assert_eq!(read()["redacted"], json!(false));
+    // a record it was given is withdrawn
+    w.label(&narrowed, "local_only");
+    let after = read();
+    assert_eq!(after["redacted"], json!(true));
+    assert!(!after.to_string().contains(&narrowed), "{after}");
 }

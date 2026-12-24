@@ -566,10 +566,10 @@ pub fn cmd_relation(ctx: &Ctx, a: &[String]) -> R {
 
 fn node_line(n: &Value) -> String {
     format!(
-        "  {}  {}  depth {}  {}{}{}",
+        "  {}  {}{}  {}{}{}",
         s(&n["memory_id"]),
         one_line(s(&n["title"]), 40),
-        n["depth"],
+        numbered("  depth ", &n["depth"]),
         s(&n["reason"]),
         if n["protected"] == true {
             "  [protected: flagged, never rewritten]"

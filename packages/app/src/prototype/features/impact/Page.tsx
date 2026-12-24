@@ -44,7 +44,7 @@ const tk = (t: TFunction, key: string): string => tKey(t, key as ParseKeys);
 interface ImpactNode {
   memory_id: string;
   title: string;
-  depth: number;
+  depth: number | null;
   path: string[];
   current_validity: string;
   already_marked: boolean;
@@ -206,7 +206,7 @@ function Dependents({ report, byId }: { report: ImpactReport; byId: Map<string, 
                     {n.depth === 1
                       ? t('product.impact.dependents.direct')
                       : t('product.impact.dependents.indirect', {
-                          depth: n.depth,
+                          depth: n.depth ?? '–',
                         })}
                   </TableCell>
                   <TableCell className="min-w-40 whitespace-normal">

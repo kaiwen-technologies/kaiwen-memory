@@ -1715,8 +1715,12 @@ export interface components {
         ImpactNodeDto: {
             already_marked: boolean;
             current_validity: string;
-            /** Format: int32 */
-            depth: number;
+            /**
+             * Format: int32
+             * @description Distance from the origin of the change; null when it is withheld from this caller, because
+             *     records on the path are.
+             */
+            depth: number | null;
             memory_id: string;
             path: string[];
             /** @description Carries user authority or is confirmed: it will be flagged for review, never rewritten. */
@@ -2051,14 +2055,20 @@ export interface components {
              * @description The commit the package describes; null when it is withheld from this caller.
              */
             memory_commit_seq?: number | null;
-            /** Format: int64 */
-            policy_revision: number;
+            /**
+             * Format: int64
+             * @description Counts the changes of the sharing policy; null when it is withheld from this caller.
+             */
+            policy_revision: number | null;
             policy_version: string;
             principal_id: string;
             profile: string;
             project_id?: string | null;
             query_sha256?: string | null;
-            /** @description Entries were removed because the caller may no longer see them. */
+            /**
+             * @description Entries were removed because the caller may no longer see them. The compilation had named
+             *     them to the same principal, so this says that access was narrowed, not that there are others.
+             */
             redacted: boolean;
             session_id: string;
         };
@@ -2404,8 +2414,12 @@ export interface components {
             verification?: string | null;
         };
         ValidityChangeDto: {
-            /** Format: int32 */
-            depth: number;
+            /**
+             * Format: int32
+             * @description Distance from the origin of the change; null when it is withheld from this caller, because
+             *     records on the path are.
+             */
+            depth: number | null;
             from: string;
             mark_id?: string | null;
             memory_id: string;
@@ -2415,8 +2429,12 @@ export interface components {
         };
         ValidityMarkDto: {
             created_at: string;
-            /** Format: int32 */
-            depth: number;
+            /**
+             * Format: int32
+             * @description Distance from the origin of the change; null when it is withheld from this caller, because
+             *     records on the path are.
+             */
+            depth: number | null;
             id: string;
             /** @description `needs_review`, `disputed` or `superseded`. */
             kind: string;
