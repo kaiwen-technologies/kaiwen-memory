@@ -321,6 +321,9 @@ pub(super) fn stale() -> E {
     }
 }
 
+/// Why a checkpoint may be out of date: something its reader may see was committed after it.
+const MEMORY_CHANGED: &str = "memory changed after the checkpoint";
+
 /// The labels a reader at `d` may receive.
 fn permitted_labels(d: &Destination) -> Vec<Privacy> {
     [
@@ -2315,7 +2318,7 @@ impl<S: Store> MemoryService<S> {
             None => false,
         };
         if later {
-            reasons.push("memory changed after the checkpoint".into());
+            reasons.push(MEMORY_CHANGED.into());
         }
         let (mut changed, mut checked, mut unavailable) = (false, false, false);
         for r in Self::checkpoint_refs(&c) {
@@ -2324,7 +2327,8 @@ impl<S: Store> MemoryService<S> {
                 continue;
             }
             let Some(m) = self.store.get_memory(ws, &r.0).map_err(map)? else {
-                unavailable = true;
+                // no record has this id: to a restricted reader the same as a hidden one
+                unavailable |= !vis.is_some_and(Visibility::unrestricted);
                 continue;
             };
             checked = true;
@@ -2548,8 +2552,15 @@ impl<S: Store> MemoryService<S> {
                 }
             }
         } else {
+            let why = if status.freshness == "stale"
+                || status.reasons.iter().any(|r| r == MEMORY_CHANGED)
+            {
+                "memory changed since this summary was written, so its text is withheld. It is not the current state."
+            } else {
+                "what this summary rests on is not available here, so it cannot be checked and its text is withheld. Do not take it for the current state."
+            };
             lines.push(format!(
-                "{}: memory changed since this summary was written, so its text is withheld. It is not the current state. Current records, if any, follow.\n",
+                "{}: {why} Current records, if any, follow.\n",
                 status.freshness.to_uppercase()
             ));
         }
