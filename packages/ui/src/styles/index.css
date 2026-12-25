@@ -93,3 +93,14 @@
     outline-offset: 2px;
   }
 }
+
+/* Base UI would inject this rule as a <style> element, which a strict content security policy blocks
+   (see components/ui/csp.tsx). The class name is the library's. */
+@layer base {
+  .base-ui-disable-scrollbar {
+    scrollbar-width: none;
+  }
+  .base-ui-disable-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

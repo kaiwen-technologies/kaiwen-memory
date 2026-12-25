@@ -1,7 +1,7 @@
 import { createQueryClient } from '@kaiwen-technologies/api-client';
 import { useTranslation } from '@kaiwen-technologies/i18n';
 import type { PlatformAdapter } from '@kaiwen-technologies/platform';
-import { Toaster, TooltipProvider } from '@kaiwen-technologies/ui';
+import { StrictCspProvider, Toaster, TooltipProvider } from '@kaiwen-technologies/ui';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import * as React from 'react';
 import { AppearanceProvider, useLocale, useTheme } from './state/appearance';
@@ -20,28 +20,30 @@ export interface AppProvidersProps {
 
 /**
  * Provider composition: query client, platform, appearance (theme + i18n), shortcuts, command palette,
- * cache invalidation, tooltips and toasts. Routing is composed by the caller (a router wraps this).
+ * cache invalidation, tooltips and toasts, without injected style elements (content security policy). Routing is composed by the caller (a router wraps this).
  */
 export function AppProviders({ platform, queryClient, children }: AppProvidersProps) {
   const [client] = React.useState(() => queryClient ?? createQueryClient());
   return (
-    <QueryClientProvider client={client}>
-      <PlatformProvider adapter={platform}>
-        <AppearanceProvider>
-          <ShortcutProvider>
-            <CommandProvider>
-              <InvalidationProvider>
-                <TooltipProvider>
-                  <GlobalCommands />
-                  {children}
-                  <LocalizedToaster />
-                </TooltipProvider>
-              </InvalidationProvider>
-            </CommandProvider>
-          </ShortcutProvider>
-        </AppearanceProvider>
-      </PlatformProvider>
-    </QueryClientProvider>
+    <StrictCspProvider>
+      <QueryClientProvider client={client}>
+        <PlatformProvider adapter={platform}>
+          <AppearanceProvider>
+            <ShortcutProvider>
+              <CommandProvider>
+                <InvalidationProvider>
+                  <TooltipProvider>
+                    <GlobalCommands />
+                    {children}
+                    <LocalizedToaster />
+                  </TooltipProvider>
+                </InvalidationProvider>
+              </CommandProvider>
+            </ShortcutProvider>
+          </AppearanceProvider>
+        </PlatformProvider>
+      </QueryClientProvider>
+    </StrictCspProvider>
   );
 }
 

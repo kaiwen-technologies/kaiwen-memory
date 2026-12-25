@@ -1,14 +1,12 @@
 // Provenance: shadcn/ui "base-vega" style (Base UI variant), component "chart".
 // Upstream: https://ui.shadcn.com/r/styles/base-vega/chart.json (https://github.com/shadcn-ui/ui), MIT licence, Copyright (c) 2023 shadcn (full text in packages/config/THIRD-PARTY.md).
 // Fetched 2026-12-17 from the official registry (sha256 606103f061b595df5ff9ae52f1cfc3586b206664b078ff499c531d68e59e31db); adapted only to this package's layout
-// (import path for `cn`, no "use client", formatted with the workspace prettier config). Requires recharts@3.8.0 (Founder-scoped A2 authorisation 2026-12-17).
+// (import path for `cn`, no "use client", formatted with the workspace prettier config), and the colours are set
+// without a <style> element (see chartColorVariables). Requires recharts@3.8.0 (Founder-scoped A2 authorisation 2026-12-17).
 import * as React from 'react';
 import { cn } from '../../lib/utils';
 import * as RechartsPrimitive from 'recharts';
 import type { TooltipValueType } from 'recharts';
-
-// Format: { THEME_NAME: CSS_SELECTOR }
-const THEMES = { light: '', dark: '.dark' } as const;
 
 const INITIAL_DIMENSION = { width: 320, height: 200 } as const;
 type TooltipNameType = number | string;
@@ -19,8 +17,7 @@ export type ChartConfig = Record<
     label?: React.ReactNode;
     icon?: React.ComponentType;
   } & (
-    | { color?: string; theme?: never }
-    | { color?: never; theme: Record<keyof typeof THEMES, string> }
+    { color?: string; theme?: never } | { color?: never; theme: Record<'light' | 'dark', string> }
   )
 >;
 
@@ -46,6 +43,7 @@ function ChartContainer({
   children,
   config,
   initialDimension = INITIAL_DIMENSION,
+  style,
   ...props
 }: React.ComponentProps<'div'> & {
   config: ChartConfig;
@@ -67,9 +65,9 @@ function ChartContainer({
           "flex aspect-video justify-center text-xs [&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line[stroke='#ccc']]:stroke-border/50 [&_.recharts-curve.recharts-tooltip-cursor]:stroke-border [&_.recharts-dot[stroke='#fff']]:stroke-transparent [&_.recharts-layer]:outline-hidden [&_.recharts-polar-grid_[stroke='#ccc']]:stroke-border [&_.recharts-radial-bar-background-sector]:fill-muted [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-reference-line_[stroke='#ccc']]:stroke-border [&_.recharts-sector]:outline-hidden [&_.recharts-sector[stroke='#fff']]:stroke-transparent [&_.recharts-surface]:outline-hidden",
           className,
         )}
+        style={{ ...chartColorVariables(config), ...style }}
         {...props}
       >
-        <ChartStyle id={chartId} config={config} />
         <RechartsPrimitive.ResponsiveContainer initialDimension={initialDimension}>
           {children}
         </RechartsPrimitive.ResponsiveContainer>
@@ -78,34 +76,19 @@ function ChartContainer({
   );
 }
 
-const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
-  const colorConfig = Object.entries(config).filter(([, config]) => config.theme ?? config.color);
-
-  if (!colorConfig.length) {
-    return null;
-  }
-
-  return (
-    <style
-      dangerouslySetInnerHTML={{
-        __html: Object.entries(THEMES)
-          .map(
-            ([theme, prefix]) => `
-${prefix} [data-chart=${id}] {
-${colorConfig
-  .map(([key, itemConfig]) => {
-    const color = itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ?? itemConfig.color;
-    return color ? `  --color-${key}: ${color};` : null;
-  })
-  .join('\n')}
-}
-`,
-          )
-          .join('\n'),
-      }}
-    />
+/**
+ * The `--color-<key>` variables of a chart, set through the element's `style` property. Upstream writes a `<style>`
+ * element instead, which a strict Content Security Policy blocks (the desktop shell has one). `light-dark()` follows
+ * the `color-scheme` that tokens.css sets for each theme.
+ */
+function chartColorVariables(config: ChartConfig): React.CSSProperties {
+  return Object.fromEntries(
+    Object.entries(config).flatMap(([key, { theme, color }]) => {
+      const value = theme ? `light-dark(${theme.light}, ${theme.dark})` : color;
+      return value ? [[`--color-${key}`, value]] : [];
+    }),
   );
-};
+}
 
 const ChartTooltip = RechartsPrimitive.Tooltip;
 
@@ -330,11 +313,4 @@ function getPayloadConfigFromPayload(config: ChartConfig, payload: unknown, key:
   return configLabelKey in config ? config[configLabelKey] : config[key];
 }
 
-export {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  ChartLegend,
-  ChartLegendContent,
-  ChartStyle,
-};
+export { ChartContainer, ChartTooltip, ChartTooltipContent, ChartLegend, ChartLegendContent };

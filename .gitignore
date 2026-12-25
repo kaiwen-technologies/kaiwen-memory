@@ -1,5 +1,7 @@
 # Build artifacts
 /target/
+/apps/desktop/src-tauri/target/
+/apps/desktop/src-tauri/gen/
 **/*.rs.bk
 
 # Databases, WAL/SHM, backups: never commit live or private memory data

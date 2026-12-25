@@ -14,6 +14,6 @@ while IFS= read -r -d '' f; do
       fail=1
     fi
   done < <(grep -oE '\]\([^)]+\)' "$f" | sed -E 's/^\]\(//; s/\)$//' | grep -v '^<' || true)
-done < <(find . -name '*.md' -not -path './target/*' -not -path './.git/*' -print0)
+done < <(find . \( -name node_modules -o -name target -o -name .git \) -prune -o -name '*.md' -print0)
 [ "$fail" -eq 0 ] && echo "doc links ok"
 exit "$fail"

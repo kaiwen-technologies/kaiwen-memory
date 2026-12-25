@@ -1,0 +1,5 @@
+# Allows nothing. It exists so that the program has a permission manifest: without one, Tauri lets the page call every
+# command that main.rs registers. With it, a command is refused until a permission here and a capability allow it.
+[[permission]]
+identifier = "no-command"
+description = "Allows no command."

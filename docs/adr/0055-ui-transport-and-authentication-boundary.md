@@ -1,6 +1,6 @@
 # ADR-0055: UI transport and authentication boundary (Desktop and local Web)
 
-> **Status:** **Desktop part accepted as direction** by the maintainer (2026-12-24); **the Local Web part stays Proposed** and needs its own decision. Design only: nothing in this ADR is implemented. Connecting to a real daemon still needs the independent security review required for this project's risk class, the gates RC-1 to RC-4 and change notification (G3). It changes a trust boundary. Steps: [WP-06K plan](../WP-06K-DESKTOP-PLAN.md).
+> **Status:** **Desktop part accepted as direction** by the maintainer (2026-12-24); **the Local Web part stays Proposed** and needs its own decision. Nothing of the connection in this ADR is implemented; an empty desktop shell on synthetic data exists ([K3 report](../reports/M6-WP06K-K3-SHELL.md)). Connecting to a real daemon still needs the independent security review required for this project's risk class, the gates RC-1 to RC-4 and change notification (G3). It changes a trust boundary. Steps: [WP-06K plan](../WP-06K-DESKTOP-PLAN.md).
 
 ## Context
 

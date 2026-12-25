@@ -1,0 +1,51 @@
+{
+  "productName": "Kaiwen Memory",
+  "version": "0.0.0",
+  "identifier": "com.kaiwen-technologies.memory.synthetic-shell",
+  "build": {
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Kaiwen Memory (synthetic data)",
+        "url": "app",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 480,
+        "minHeight": 480,
+        "center": true,
+        "devtools": false,
+        "browserExtensionsEnabled": false,
+        "browserAcceleratorKeys": false,
+        "generalAutofillEnabled": false,
+        "allowLinkPreview": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --host-resolver-rules=\"MAP * ~NOTFOUND\" --webrtc-ip-handling-policy=disable_non_proxied_udp"
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'none'",
+        "script-src": "'self'",
+        "style-src": "'self'",
+        "img-src": "'self' data:",
+        "font-src": "'self'",
+        "connect-src": "ipc: http://ipc.localhost",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'",
+        "object-src": "'none'"
+      },
+      "freezePrototype": false,
+      "assetProtocol": { "enable": false, "scope": [] },
+      "capabilities": ["main"]
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.ico", "icons/icon.png"]
+  }
+}

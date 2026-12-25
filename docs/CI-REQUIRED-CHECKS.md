@@ -16,6 +16,8 @@ A required check is identified by the exact job name as GitHub reports it. The n
 | `sdk python <version> (ubuntu-latest)`, one per interpreter in the final `sdk-python` matrix | `.github/workflows/sdk-python.yml` | proposed | after the workflow is on `main` and has passed there |
 | `frontend (ubuntu-latest)` | `.github/workflows/frontend.yml` | proposed | after the workflow is on `main` and has passed there |
 
+Not proposed as required: `desktop shell (<os>)` in `.github/workflows/desktop.yml` (WP-06K). It runs only when its files change, and on macOS only on `main`. The boundary of the shell is checked in `frontend (ubuntu-latest)`.
+
 Python rows: the job name is `sdk python ${{ matrix.python }} (ubuntu-latest)`; the final matrix in `.github/workflows/sdk-python.yml` is `3.11`, `3.12`, `3.13`, `3.14` (all four present in the ubuntu-latest runner tool cache; first green on the candidate branch in run 49653551420):
 
 | Interpreter | Exact check name | Confirmed against the final workflow? |
