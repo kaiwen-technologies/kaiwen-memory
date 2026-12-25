@@ -15,7 +15,7 @@ Tauri offers neither on macOS and Linux: `Resumed` and `Suspended` do not arrive
 
 **The connection to a daemon asks the platform for proof, and there is no other way to open one.**
 
-- `curtain::install` returns `Option<HidesInTime>`, the network setup `Option<NoNetwork>`. Both types have a private field, so only the code that has registered with the system, or tested the block, can make one.
+- `curtain::install` will return `Option<HidesInTime>`, the network setup `Option<NoNetwork>`. (Today a failed registration stops the program.) Both types have a private field, so only the code that has registered with the system, or tested the block, can make one.
 - The function that opens a daemon connection (K4) takes both **by value**. A platform without them does not compile a path to real data; one where registration fails at run time gets `None` and stays on synthetic data, with a plain message.
 - There is no setting, variable or command-line switch to skip this. An override would be the first thing a guide recommends.
 - `NoNetwork` is made by a check at every start: the page tries to reach a listener of the shell on loopback. A request that arrives means no proof. A setting that is present but does nothing then fails closed.
@@ -32,7 +32,7 @@ Read in documentation and in the source of the pinned crates. **None of the macO
 | Told before sleep | `PBT_APMSUSPEND`, about 2 s | `NSWorkspace.willSleepNotification`; an observer may delay sleep up to 30 s, reports of missing messages on battery with the lid closed | logind `PrepareForSleep` with a *delay* inhibitor, 5 s by default. Needs systemd or elogind |
 | Screen lock | `WM_WTSSESSION_CHANGE` | **no supported way**: `com.apple.screenIsLocked` is widely used, undocumented, and Apple advises against it. `sessionDidResignActive` covers another user, `screensDidSleep` the display | logind `Lock` and `LockedHint`, or the ScreenSaver interface of the desktop; not every desktop sends them |
 | Take the page off the window | child window hidden | `WKWebView.isHidden`, or a plain view above it | `gtk_widget_hide`, or a plain widget above it. A hidden page may stop drawing, so the widget above is the safer choice |
-| Pictures kept by the system | the window is empty before it is minimised (below) | Mission Control and Dock keep pictures; `NSWindow.sharingType = none` does not remove them for certain | depends on the compositor |
+| Pictures kept by the system | the window is empty before it is minimised (measured in the report) | Mission Control and Dock keep pictures; `NSWindow.sharingType = none` does not remove them for certain | depends on the compositor |
 | No network for the page | resolver rules, WebRTC policy | a content rule list that blocks every address, plus a proxy that leads nowhere (macOS 14, Tauri feature `macos-proxy`). A sandbox without the client permission is said to break local pages too | a proxy that leads nowhere and WebRTC off, or a package without network (Flatpak). The last one also cuts the shell from the daemon |
 
 ## Dependencies

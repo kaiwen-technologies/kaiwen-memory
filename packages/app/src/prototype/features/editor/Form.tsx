@@ -84,8 +84,8 @@ interface EditorInput {
   readonly base: Memory | null;
   /** Of a save whose answer never reached this form: the same request again must not write twice. */
   readonly key: string | undefined;
-  /** A save that had not been answered yet: it is finished before anything can be edited. */
-  readonly unanswered: SaveVars | undefined;
+  /** A save without a known result: sent again as it was, at once when it was still under way. */
+  readonly unanswered: { readonly request: SaveVars; readonly underWay: boolean } | undefined;
 }
 
 interface SaveVars {
@@ -132,7 +132,7 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
     kept ? kept.projectId : demo.projectId,
   );
   const [errors, setErrors] = React.useState<ReturnType<typeof validate>>({});
-  const [reviewOpen, setReviewOpen] = React.useState(kept?.unanswered !== undefined);
+  const [reviewOpen, setReviewOpen] = React.useState(kept?.unanswered?.underWay === true);
   const [failure, setFailure] = React.useState<Failure | null>(null);
   const [saved, setSaved] = React.useState<Saved | null>(null);
   // After a save the review dialog closes and its opener is replaced; focus the confirmation so keyboard and screen
@@ -220,10 +220,11 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
     }),
   });
 
-  const rebase = (next: Memory) => {
+  /** What was typed after the request was made stays, as an unsaved change of the new version. */
+  const rebase = (next: Memory, request?: SaveVars) => {
     setBase(next);
-    setDraft(draftOf(next));
-    setReason('');
+    setDraft((d) => (request && changedFields(request.draft, d).length > 0 ? d : draftOf(next)));
+    setReason((r) => (request && r !== request.reason ? r : ''));
   };
 
   const commitToast = (commitId: string | null, replayed: boolean) =>
@@ -251,21 +252,25 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
     setReviewOpen(true);
   };
 
+  // A creation that timed out may have been done. Its request goes first, unchanged, even when the text was edited
+  // since: a new request would make a second memory. (A repeated update cannot: its revision is then an old one.)
   const confirmSave = () =>
-    send({
-      mode: creating ? 'create' : 'update',
-      ...(base ? { memoryId: base.id, expectedRevision: base.revision } : {}),
-      draft,
-      projectId,
-      patchFields: changed,
-      reason,
-      key: idem.current(),
-    });
+    send(
+      unanswered.current?.request ?? {
+        mode: creating ? 'create' : 'update',
+        ...(base ? { memoryId: base.id, expectedRevision: base.revision } : {}),
+        draft,
+        projectId,
+        patchFields: changed,
+        reason,
+        key: idem.current(),
+      },
+    );
 
   // not `save.isPending`: that is known only after the next render
-  const unanswered = React.useRef<SaveVars | undefined>(undefined);
+  const unanswered = React.useRef<EditorInput['unanswered']>(kept?.unanswered);
   const send = (request: SaveVars) => {
-    unanswered.current = request;
+    unanswered.current = { request, underWay: true };
     save.mutate(request, {
       onSuccess: (data) => {
         unanswered.current = undefined;
@@ -279,14 +284,17 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
           created: creating,
         });
         commitToast(data.commit?.commit_id ?? null, data.replayed);
-        rebase(data.memory);
+        rebase(data.memory, request);
         idem.renew();
       },
       onError: (error) => {
-        unanswered.current = undefined;
         setReviewOpen(false);
         const api = asApiError(error);
         const code = api?.code ?? 'INTERNAL';
+        unanswered.current =
+          code === 'TIMEOUT' && request.mode === 'create'
+            ? { request, underWay: false }
+            : undefined;
         if (code === 'CONFLICT' && base) {
           setConflict({ base, current: null });
           void (reload?.() ?? Promise.resolve(undefined)).then((current) =>
@@ -318,7 +326,7 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
   );
   // the same request with the same key: the service answers with the first result, or does it now
   const finishSave = React.useEffectEvent(() => {
-    if (kept?.unanswered) send(kept.unanswered);
+    if (kept?.unanswered?.underWay) send(kept.unanswered.request);
   });
   React.useEffect(() => finishSave(), []);
 

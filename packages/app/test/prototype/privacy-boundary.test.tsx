@@ -387,6 +387,57 @@ describe('privacy boundary of the desktop build', () => {
       expect(store.data.memories.some((m) => m.content === 'typed later')).toBe(true);
     });
 
+    it('text typed while a save is under way is not replaced by its result', async () => {
+      await open(`/app/memories/${newest().id}/edit`);
+      type();
+      const later = () =>
+        act(() => void fireEvent.change(box()!, { target: { value: 'typed meanwhile' } }));
+      await save(later);
+      expect(store.data.memories.some((m) => m.content === typed)).toBe(true);
+      expect(box()?.value).toBe('typed meanwhile');
+
+      await save(() => {
+        act(() => void fireEvent.change(box()!, { target: { value: 'and hidden' } }));
+        send('hidden');
+      });
+      send('shown');
+      await pass(1_000);
+      expect(box()?.value, 'also when the save is finished after the return').toBe('and hidden');
+      expect(store.data.memories.some((m) => m.content === 'typed meanwhile')).toBe(true);
+    });
+
+    it.each([false, true])(
+      'a creation that timed out after it was done is not made twice, hidden meanwhile: %s',
+      async (hide) => {
+        await open('/app/memories/new');
+        const title = document.querySelector('main form input')!;
+        act(() => void fireEvent.change(title, { target: { value: 'One' } }));
+        type();
+        const count = store.data.memories.length;
+        const original = DemoStore.prototype.createMemory;
+        const create = vi.spyOn(DemoStore.prototype, 'createMemory');
+        create.mockImplementationOnce(function (this: DemoStore, ...args) {
+          original.apply(this, args);
+          return { ok: false, status: 504, error: { code: 'TIMEOUT', message: 'x' } } as never;
+        });
+        await save();
+        expect(store.data.memories.length).toBe(count + 1);
+        if (hide) {
+          send('hidden');
+          send('shown');
+          await pass(1_000);
+          expect(create, 'nothing is sent without being asked').toHaveBeenCalledTimes(1);
+        }
+        act(() => void fireEvent.change(box()!, { target: { value: 'edited after it' } }));
+        await save();
+        expect(store.data.memories.length, 'the same request again').toBe(count + 1);
+        expect(box()?.value).toBe('edited after it');
+        await save();
+        expect(store.data.memories.length).toBe(count + 1);
+        expect(store.data.memories.some((m) => m.content === 'edited after it')).toBe(true);
+      },
+    );
+
     it('settings too', async () => {
       await open('/app/settings');
       const days = () => document.querySelector<HTMLInputElement>('#settings-retention');
