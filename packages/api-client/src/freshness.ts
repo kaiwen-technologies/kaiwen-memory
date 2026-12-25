@@ -152,15 +152,16 @@ export function createPrivacyGate(options: {
       last = number;
       // the timer is late: say so first, or a listener that already saw `unavailable` misses the next `open`
       if (state === 'open' && remaining(shownSince) <= 0) set('unavailable');
-      if (result === undefined) return; // no check: the age of the last one decides
-      const tokens = tokensOf(result);
-      const refusal = result.ok ? undefined : REFUSALS[result.error.code];
+      const tokens = result && tokensOf(result);
+      const refusal = result === undefined || result.ok ? undefined : REFUSALS[result.error.code];
       if (refusal !== undefined) {
         owe(refusal);
         privacy = undefined; // the vault is remembered: it can be replaced before access returns
         set('refused');
       } else if (tokens === undefined) {
-        return; // an unknown answer or error is no check either
+        // no answer or an unknown one is no check: the age of the last one decides, and without one say so
+        if (state === 'checking') set('unavailable');
+        return;
       } else {
         if (vault !== undefined && vault !== tokens.vault) owe('vault_replaced');
         else if (privacy !== undefined && privacy !== tokens.privacy) owe('redaction');

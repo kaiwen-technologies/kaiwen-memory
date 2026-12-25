@@ -10,6 +10,8 @@
 
 /** Sent by apps/desktop/src-tauri/src/lifecycle.rs; `detail` is `hidden` or `shown`. */
 export const NATIVE_WINDOW_EVENT = 'kaiwen:window';
+/** `<html data-window="hidden">`, set with the event: it is still there for code that is loaded later. */
+const nativeState = () => document.documentElement.dataset.window;
 
 const TICK_MS = 1_000;
 /** A tick this late means that the computer slept or the page was suspended. A busy page may be a little late. */
@@ -28,8 +30,8 @@ export interface WindowLifecycleHandlers {
 
 /** Returns the function that stops watching. */
 export function watchWindow(on: WindowLifecycleHandlers): () => void {
-  let nativeHidden = false;
-  let visible = document.visibilityState !== 'hidden';
+  let nativeHidden = nativeState() === 'hidden';
+  let visible = !nativeHidden && document.visibilityState !== 'hidden';
   const update = () => {
     const now = !nativeHidden && document.visibilityState !== 'hidden';
     if (now === visible) return;

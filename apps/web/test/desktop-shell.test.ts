@@ -126,6 +126,7 @@ describe('desktop shell boundary', () => {
         '.on_new_window(|_, _| NewWindowResponse::Deny)',
         '.on_download(|_, _| false)',
         '.on_permission_request(|_, _| PermissionResponse::Deny)',
+        '.on_page_load(|window, _| lifecycle::page_loaded(&window))',
         '.build()?;',
       ].join(' '),
     );
@@ -148,7 +149,7 @@ describe('desktop shell boundary', () => {
     expect(calls).toEqual(['eval(script)']);
     const lifecycle = text('src/lifecycle.rs');
     const event = (detail: string) =>
-      `window.dispatchEvent(new CustomEvent('${NATIVE_WINDOW_EVENT}', { detail: '${detail}' }))`;
+      `document.documentElement.dataset.window = '${detail}'; window.dispatchEvent(new CustomEvent('${NATIVE_WINDOW_EVENT}', { detail: '${detail}' }))`;
     expect([...lifecycle.matchAll(/&str =\s*"([^"]*)";/g)].map(([, script]) => script)).toEqual([
       event('hidden'),
       event('shown'),

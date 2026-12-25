@@ -368,8 +368,9 @@ describe('the gate', () => {
     ['no answer', undefined],
   ])('%s is no check: it opens nothing and extends nothing', async (_, result) => {
     const { gate, discards, report } = gateOnly();
-    await report(result);
     expect(gate.getState()).toBe('checking');
+    await report(result);
+    expect(gate.getState(), 'the window can say why it waits').toBe('unavailable');
     await report(ok());
     await pass(MAX_AGE - 1);
     await report(result);

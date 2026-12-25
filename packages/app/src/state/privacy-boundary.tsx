@@ -4,6 +4,7 @@ import {
   type PrivacyGate,
   type PrivacyGateState,
 } from '@kaiwen-technologies/api-client';
+import type { PlatformAdapter } from '@kaiwen-technologies/platform';
 import { toast } from '@kaiwen-technologies/ui';
 import * as React from 'react';
 import { useBlockCommandPalette } from './command-provider';
@@ -23,18 +24,19 @@ export type PrivacyCoverState = Exclude<PrivacyGateState, 'open'> | 'hidden';
 
 interface Session {
   readonly workspaceId: string;
+  readonly platform: PlatformAdapter;
   readonly gate: PrivacyGate;
   subscribe(listener: () => void): () => void;
   /** Undefined while content may be shown. */
   cover(): PrivacyCoverState | undefined;
   /** React has replaced the content by the cover, or is about to remove the cover. */
   settled(value: boolean): void;
-  checkNow(): void;
   stop(): void;
 }
 
 function startSession(
   workspaceId: string,
+  platform: PlatformAdapter,
   options: {
     readonly invalidation: Parameters<typeof createPrivacyGate>[0]['invalidation'];
     readonly check: Parameters<typeof startPrivacyPolling>[0]['check'];
@@ -80,6 +82,7 @@ function startSession(
   mark();
   return {
     workspaceId,
+    platform,
     gate,
     cover,
     subscribe(listener) {
@@ -90,7 +93,6 @@ function startSession(
       settled = value;
       mark();
     },
-    checkNow: () => poller.checkNow(),
     stop() {
       stopped = true;
       offWindow();
@@ -119,41 +121,37 @@ export interface PrivacyBoundaryProps {
 export function PrivacyBoundary({ workspaceId, cover, children }: PrivacyBoundaryProps) {
   const platform = usePlatform();
   const { controller } = useInvalidation();
-  const platformRef = React.useRef(platform);
   const [session, setSession] = React.useState<Session | null>(null);
 
-  // before the session's effect, so that its first check uses the current adapter
+  // another adapter can be another daemon or another principal: start from nothing
   React.useLayoutEffect(() => {
-    platformRef.current = platform;
-  }, [platform]);
-
-  React.useLayoutEffect(() => {
-    const started = startSession(workspaceId, {
+    const started = startSession(workspaceId, platform, {
       invalidation: controller,
       check: (signal) =>
-        platformRef.current.call({
+        platform.call({
           operationId: 'privacy_state',
           path: { workspace_id: workspaceId },
           signal,
         }),
     });
+    // the session has timers and listeners, so it can only be made here; until then the cover is shown
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSession(started);
     return () => {
       started.stop();
       setSession(null);
     };
-  }, [workspaceId, controller]);
-
-  // another adapter can be another daemon or another principal: ask it at once
-  React.useEffect(() => session?.checkNow(), [session, platform]);
+  }, [workspaceId, controller, platform]);
 
   const subscribe = React.useCallback(
     (l: () => void) => session?.subscribe(l) ?? (() => undefined),
     [session],
   );
-  // a session of the previous workspace says nothing about this one
+  // a session of the previous workspace or adapter says nothing about this one
   const read = (): PrivacyCoverState | undefined =>
-    session?.workspaceId === workspaceId ? session.cover() : 'checking';
+    session?.workspaceId === workspaceId && session.platform === platform
+      ? session.cover()
+      : 'checking';
   const state = React.useSyncExternalStore(subscribe, read, read);
 
   return (

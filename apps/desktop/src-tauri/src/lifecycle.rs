@@ -3,14 +3,18 @@
 //! WebView2 does not: a page in a minimised window still counts as visible, so its content would be the first thing
 //! on the screen when the window comes back. The page removes its content when it gets `hidden`.
 
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use tauri::WebviewWindow;
 
-/// Constant scripts without any data. The page's own code can send the same events; all they do is hide content or
-/// ask for a new check.
-const HIDDEN: &str = "window.dispatchEvent(new CustomEvent('kaiwen:window', { detail: 'hidden' }))";
-const SHOWN: &str = "window.dispatchEvent(new CustomEvent('kaiwen:window', { detail: 'shown' }))";
+/// Constant scripts without any data. The page's own code can do the same; all it causes is hidden content or a new
+/// check. The attribute stays for code that is loaded after the event.
+const HIDDEN: &str = "document.documentElement.dataset.window = 'hidden'; window.dispatchEvent(new CustomEvent('kaiwen:window', { detail: 'hidden' }))";
+const SHOWN: &str = "document.documentElement.dataset.window = 'shown'; window.dispatchEvent(new CustomEvent('kaiwen:window', { detail: 'shown' }))";
 
-/// What to tell the page, if anything changed. `told_hidden` is what it was told last.
+/// What the page was told last. Only the thread of the window events writes it.
+static TOLD_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// What to tell the page, if anything changed.
 fn message(told_hidden: bool, minimized: bool) -> Option<&'static str> {
     match (told_hidden, minimized) {
         (false, true) => Some(HIDDEN),
@@ -19,20 +23,26 @@ fn message(told_hidden: bool, minimized: bool) -> Option<&'static str> {
     }
 }
 
+fn tell(window: &WebviewWindow) {
+    // unknown counts as minimised: hiding is the safe side
+    let minimized = window.is_minimized().unwrap_or(true);
+    if let Some(script) = message(TOLD_HIDDEN.load(Relaxed), minimized)
+        && window.eval(script).is_ok()
+    {
+        TOLD_HIDDEN.store(minimized, Relaxed);
+    }
+}
+
+/// A new page knows nothing yet, for example when the program was started minimised.
+pub fn page_loaded(window: &WebviewWindow) {
+    TOLD_HIDDEN.store(false, Relaxed);
+    tell(window);
+}
+
 /// Looks after every window event: which one reports minimising differs between the systems.
 pub fn watch(window: &WebviewWindow) {
     let target = window.clone();
-    let told_hidden = std::sync::atomic::AtomicBool::new(false);
-    window.on_window_event(move |_| {
-        use std::sync::atomic::Ordering::Relaxed;
-        // unknown counts as minimised: hiding is the safe side
-        let minimized = target.is_minimized().unwrap_or(true);
-        if let Some(script) = message(told_hidden.load(Relaxed), minimized)
-            && target.eval(script).is_ok()
-        {
-            told_hidden.store(minimized, Relaxed);
-        }
-    });
+    window.on_window_event(move |_| tell(&target));
 }
 
 #[cfg(test)]

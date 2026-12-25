@@ -80,6 +80,10 @@ interface EditorInput {
   readonly draft: Draft;
   readonly reason: string;
   readonly projectId: string | null;
+  /** What the draft started from: a newer record leads to the conflict screen, as without hiding. */
+  readonly base: Memory | null;
+  /** Of a save whose answer never reached this form: the same request again must not write twice. */
+  readonly key: string | undefined;
 }
 
 interface SaveVars {
@@ -113,13 +117,13 @@ export interface MemoryFormProps {
 export function MemoryForm({ memory, reload }: MemoryFormProps) {
   const { t } = useTranslation();
   const demo = useDemo();
-  const idem = useIdempotencyKey();
+  const { kept } = useKeptInput<EditorInput>(memory?.id ?? NEW_RECORD);
+  const idem = useIdempotencyKey(kept?.key);
   const enumLabel = useEnumLabel();
 
   // what the draft started from (the server's memory at that revision); it moves only when a save or a resolution says so
-  const [base, setBase] = React.useState<Memory | null>(memory);
+  const [base, setBase] = React.useState<Memory | null>(kept ? kept.base : memory);
   const baseDraft = React.useMemo(() => draftOf(base), [base]);
-  const { kept } = useKeptInput<EditorInput>(memory?.id ?? NEW_RECORD, memory?.revision ?? 0);
   const [draft, setDraft] = React.useState<Draft>(kept?.draft ?? baseDraft);
   const [reason, setReason] = React.useState(kept?.reason ?? '');
   const [projectId, setProjectId] = React.useState<string | null>(
@@ -148,10 +152,8 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
     ? changed.length > 0 || draft.title !== '' || draft.content !== ''
     : changed.length > 0;
   useUnsavedChangesGuard(dirty);
-  useKeepInput<EditorInput>(
-    base?.id ?? NEW_RECORD,
-    base?.revision ?? 0,
-    dirty ? { draft, reason, projectId } : null,
+  useKeepInput<EditorInput>(base?.id ?? NEW_RECORD, () =>
+    dirty ? { draft, reason, projectId, base, key: idem.peek() } : null,
   );
 
   const semantic = !creating && isSemantic(changed);

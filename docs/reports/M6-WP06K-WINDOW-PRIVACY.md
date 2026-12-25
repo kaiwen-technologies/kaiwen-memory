@@ -11,7 +11,7 @@ The desktop build shows content only while the window can be seen **and** a rece
 | Tells the page that the window was minimised or came back | `apps/desktop/src-tauri/src/lifecycle.rs` |
 | Collects all signs that the window is hidden, focused or was asleep | `packages/app/src/state/window-lifecycle.ts` |
 | Checks, removes the content, covers | `packages/app/src/state/privacy-boundary.tsx`, rules in `packages/ui/src/styles/index.css` |
-| Unsaved input survives hiding, not a redaction | `packages/app/src/prototype/shell/kept-input.ts` |
+| Unsaved input of the memory editor and the settings survives hiding, not a redaction | `packages/app/src/prototype/shell/kept-input.ts` |
 | Simulated signal and its menu | `packages/app/src/prototype/data/`, `shell/DemoControls.tsx` |
 
 ## What happens when
@@ -47,7 +47,8 @@ Windows 11 Home, WebView2 159.0.4402.78, release build, a plain backdrop behind 
 |---|---|
 | Before this change: minimised and restored | the old text is visible during the whole opening animation |
 | Minimised for 1, 3 and 6 s, restored | the first pictures show the cover; the text returns after the check |
-| Minimised for longer than 6 minutes, when the browser slows timers down | being measured |
+| Minimised for 5 min 13 s, restored | covered the whole time by the page's own record; the text returned after a new check. **No pictures of this return**, and a run of more than six minutes is not done: a person used the computer meanwhile |
+| Page loaded again while minimised | covered from the start; the text returns after restoring |
 | Text redacted while minimised (10.5 s) | in none of the pictures drawn after that |
 | No answer, refused, waiting: light/English and dark/Turkish, 1280 and 480 wide | right message, no text of the workspace, no sideways scrolling |
 | The boundary tests of the shell report (commands, network, scripts, navigation) | repeated, all refused |
@@ -62,6 +63,7 @@ Automated: `packages/app/test/window-lifecycle.test.ts`, `packages/app/test/prot
 - The preview in the task bar and the task switcher belongs to Windows. What it keeps of a minimised window is not tested.
 - A window that is covered by another one, or on another virtual desktop, counts as visible. The checks go on.
 - ADR-0057 wants the check in the Rust process, because browsers slow the timers of hidden pages. Here it runs in the page, on synthetic data; the native part belongs to K4.
+- Other input, such as a search text or a filter, is lost when the window is minimised.
 - Two effects of a simulation: the demo loses its state at a restart, and `privacy_state` answers from the page itself.
 
 ## Needs a person
@@ -70,4 +72,10 @@ Sleep for 1 and 10 minutes, screen lock, the preview in the task switcher, macOS
 
 ## Review
 
-Not reviewed yet.
+One separate AI agent that did not write the code read the first version. No P0 or P1. Three P2, fixed with tests:
+
+1. Unsaved text was lost when the window was hidden after a save conflict. The input now keeps the version it started from.
+2. A save whose answer came while the window was hidden could be made twice. The input now keeps the key of the request, so the service answers with the first result.
+3. "Unsaved input survives" was true for the memory editor only. The settings do it too now, and other input is named under limits.
+
+Also fixed: the cover says after 2 s that no answer came instead of showing "checking" for ever; a message of the shell that comes before the interface is ready is not lost; another data source starts a new session; two tests could pass for the wrong reason. The fixes were tested, not reviewed again. This is advisory and **not** the human review K2.

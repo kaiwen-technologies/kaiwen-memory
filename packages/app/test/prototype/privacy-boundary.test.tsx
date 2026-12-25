@@ -1,5 +1,7 @@
 import { toast } from '@kaiwen-technologies/ui';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DemoStore } from '../../src/prototype/data';
 import { COVER_ATTRIBUTE } from '../../src/state/privacy-boundary';
@@ -38,6 +40,7 @@ describe('privacy boundary of the desktop build', () => {
     await import('../../src/prototype/PrototypeApp');
     await import('../../src/prototype/features/memories/Page');
     await import('../../src/prototype/features/editor/Page');
+    await import('../../src/prototype/features/settings/Page');
     const original = DemoStore.prototype.privacyState;
     vi.spyOn(DemoStore.prototype, 'privacyState').mockImplementation(function (this: DemoStore) {
       // eslint-disable-next-line @typescript-eslint/no-this-alias
@@ -56,19 +59,33 @@ describe('privacy boundary of the desktop build', () => {
     expect(covered(), 'nothing stays covered after the application is gone').toBeNull();
   });
 
-  it('asks before the first read of content, and then shows it', async () => {
-    const asked: string[] = [];
-    const original = DemoStore.prototype.getMemory;
-    vi.spyOn(DemoStore.prototype, 'getMemory').mockImplementation(function (this: DemoStore, ...a) {
-      asked.push(store === undefined ? 'before' : 'after');
-      return original.apply(this, a);
-    });
-    store = undefined as never;
+  it('reads no content before the first answer', async () => {
+    const read = vi.spyOn(DemoStore.prototype, 'getMemory');
+    vi.mocked(DemoStore.prototype.privacyState).mockImplementationOnce(
+      () => ({ ok: false, status: 500, error: { code: 'INTERNAL', message: 'x' } }) as never,
+    );
     await open();
-    expect(asked).not.toContain('before');
-    expect(asked.length).toBeGreaterThan(0);
+    expect(state()).toBe('unavailable');
+    expect(read).not.toHaveBeenCalled();
+    await pass(6_000);
+    for (let i = 0; i < 40 && !page().includes(secret); i++) await pass(50);
+    expect(read).toHaveBeenCalled();
     expect(page()).toContain(secret);
     expect(covered()).toBeNull();
+  });
+
+  it('starts covered when the window was minimised before the interface was ready', async () => {
+    document.documentElement.dataset.window = 'hidden';
+    try {
+      await open();
+      expect(state()).toBe('hidden');
+      expect(page()).not.toContain(secret);
+      send('shown');
+      await pass(1_000);
+      expect(page()).toContain(secret);
+    } finally {
+      delete document.documentElement.dataset.window;
+    }
   });
 
   it('a hidden window holds no content, at once, and gets it back only after a new answer', async () => {
@@ -88,6 +105,8 @@ describe('privacy boundary of the desktop build', () => {
     send('shown');
     await pass(1_000);
     expect(state()).toBe('checking');
+    await pass(1_500);
+    expect(state(), 'says that no answer came').toBe('unavailable');
     expect(page()).not.toContain(secret);
     store.privacySignal = 'normal';
     await pass(8_000);
@@ -96,7 +115,9 @@ describe('privacy boundary of the desktop build', () => {
 
   it('covers what lives outside the content: a menu and a notification', async () => {
     await open();
-    const rule = 'body *:not([data-privacy-cover], [data-privacy-cover] *)';
+    const css = readFileSync(join(process.cwd(), '../ui/src/styles/index.css'), 'utf8');
+    const rule =
+      /(html\[data-privacy-covered='now'\][^{]*)\{\s*visibility: hidden !important;/.exec(css)![1]!;
     act(() => void toast.add({ title: 'Saved: crash reports' }));
     act(() => void fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true }));
     await pass(500);
@@ -106,6 +127,9 @@ describe('privacy boundary of the desktop build', () => {
     expect(covered()).toBe('now');
     expect(notice.matches(rule), 'the stylesheet hides it').toBe(true);
     await act(async () => {});
+    await act(async () => {});
+    expect(covered()).toBe('settled');
+    expect(notice.matches(rule), 'and still while it fades out').toBe(true);
     await pass(1_000); // fading out, hidden by the stylesheet meanwhile
     expect(document.querySelector('[role=dialog] input')).toBeNull();
     expect(page()).not.toContain('Saved: crash reports');
@@ -214,6 +238,23 @@ describe('privacy boundary of the desktop build', () => {
       expect(box()!.value).toBe(typed);
     };
 
+    /** Review, then save; `during` runs before the answer can arrive. */
+    const save = async (during?: () => void) => {
+      const fields = document.querySelectorAll('main form input, main form textarea');
+      act(
+        () => void fireEvent.change(fields[fields.length - 1]!, { target: { value: 'because' } }),
+      );
+      act(() => void fireEvent.submit(document.querySelector('main form')!));
+      await pass(100);
+      const button = [...document.querySelectorAll('[role=dialog] button')].find(
+        (b) => b.textContent === 'Save (simulated)',
+      );
+      expect(button, 'the review is open').toBeDefined();
+      act(() => void fireEvent.click(button!));
+      during?.();
+      await pass(500);
+    };
+
     it('survives hiding', async () => {
       await open(`/app/memories/${newest().id}/edit`);
       type();
@@ -223,6 +264,58 @@ describe('privacy boundary of the desktop build', () => {
       send('shown');
       await pass(1_000);
       expect(box()?.value).toBe(typed);
+    });
+
+    it('survives when the record changed meanwhile, and saving meets the conflict', async () => {
+      await open(`/app/memories/${newest().id}/edit`);
+      type();
+      send('hidden');
+      const { id, revision } = newest();
+      expect(store.updateMemory('ws_acme', id, revision, { importance: 0.9 }).ok).toBe(true);
+      send('shown');
+      await pass(1_000);
+      expect(box()?.value).toBe(typed);
+      const update = vi.spyOn(DemoStore.prototype, 'updateMemory');
+      await save();
+      expect(update.mock.calls[0]?.[2]).toBe(revision);
+      expect(update.mock.results[0]?.value).toMatchObject({ error: { code: 'CONFLICT' } });
+      send('hidden');
+      send('shown');
+      await pass(1_000);
+      expect(box()?.value, 'also after the conflict').toBe(typed);
+    });
+
+    it('a save whose answer came while the window was hidden is not made twice', async () => {
+      await open('/app/memories/new');
+      act(
+        () =>
+          void fireEvent.change(document.querySelector('main form input')!, {
+            target: { value: 'One' },
+          }),
+      );
+      type();
+      const create = vi.spyOn(DemoStore.prototype, 'createMemory');
+      const count = store.data.memories.length;
+      await save(() => send('hidden'));
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(store.data.memories.length).toBe(count + 1);
+      send('shown');
+      await pass(1_000);
+      expect(box()?.value).toBe(typed);
+      await save();
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(store.data.memories.length).toBe(count + 1);
+    });
+
+    it('settings too', async () => {
+      await open('/app/settings');
+      const days = () => document.querySelector<HTMLInputElement>('#settings-retention');
+      act(() => void fireEvent.change(days()!, { target: { value: '77' } }));
+      send('hidden');
+      expect(days()).toBeNull();
+      send('shown');
+      await pass(1_000);
+      expect(days()?.value).toBe('77');
     });
 
     it('is dropped with a redaction, because it can quote the text', async () => {

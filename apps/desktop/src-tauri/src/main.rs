@@ -25,6 +25,7 @@ fn main() {
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_download(|_, _| false)
                 .on_permission_request(|_, _| PermissionResponse::Deny)
+                .on_page_load(|window, _| lifecycle::page_loaded(&window))
                 .build()?;
             lifecycle::watch(&window);
             Ok(())
