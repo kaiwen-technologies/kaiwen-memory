@@ -84,6 +84,13 @@ export const shellTr: DeepString<typeof shellEn> = {
     changeNow: 'En yeni bellek kaydını şimdi karart',
     changeLater: '10 saniye sonra karart',
     answers: 'Hizmetin yanıtları',
+    moments: 'Son olaylar (sentetik)',
+    moment: {
+      hidden: 'Zamanında gizlendi',
+      late: 'Geç fark edildi',
+      shown: 'Pencere göründü',
+      content: 'İçerik geri geldi',
+    },
     mode: {
       normal: 'Normal',
       slow: 'Yavaş (1,5 sn, geçerli)',

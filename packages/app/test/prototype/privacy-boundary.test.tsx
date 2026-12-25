@@ -219,6 +219,75 @@ describe('privacy boundary of the desktop build', () => {
     expect(page()).toContain(secret);
   });
 
+  describe('the keyboard focus', () => {
+    const away = async () => {
+      send('hidden');
+      await pass(500);
+      send('shown');
+      await pass(3_500);
+    };
+    const link = () => screen.getAllByRole('link').find((l) => l.closest('nav, [data-sidebar]'))!;
+
+    it('returns to the same element', async () => {
+      await open();
+      const before = link();
+      const href = before.getAttribute('href');
+      act(() => before.focus());
+      await away();
+      expect(document.activeElement).not.toBe(before);
+      expect(document.activeElement?.getAttribute('href')).toBe(href);
+    });
+
+    it('returns to the place in the text that was typed', async () => {
+      await open(`/app/memories/${newest().id}/edit`);
+      const box = () => document.querySelector<HTMLTextAreaElement>('main form textarea')!;
+      act(() => void fireEvent.change(box(), { target: { value: 'typed text' } }));
+      act(() => {
+        box().focus();
+        box().setSelectionRange(3, 5);
+      });
+      await away();
+      expect(document.activeElement).toBe(box());
+      expect(box().value).toBe('typed text');
+      expect([box().selectionStart, box().selectionEnd]).toEqual([3, 5]);
+    });
+
+    it('goes to the start of the content after a redaction', async () => {
+      await open(`/app/memories/${newest().id}/edit`);
+      act(() => document.querySelector<HTMLTextAreaElement>('main form textarea')!.focus());
+      send('hidden');
+      act(() => void store.simulateRedaction('ws_acme'));
+      send('shown');
+      await pass(3_500);
+      expect(document.activeElement?.id).toBe('main');
+    });
+
+    it('never moves to a neighbour of an element that is gone', async () => {
+      await open();
+      const gone = document.createElement('button');
+      gone.textContent = 'Delete';
+      document.querySelector('main')!.append(gone, gone.cloneNode(true));
+      act(() => gone.focus());
+      await away();
+      expect(document.activeElement?.id).toBe('main');
+    });
+
+    it('stays where the person put it meanwhile, and nowhere when there was none', async () => {
+      await open();
+      await away();
+      expect(document.activeElement).toBe(document.body);
+      act(() => link().focus());
+      send('hidden');
+      await pass(500);
+      send('shown');
+      act(() => void fireEvent.keyDown(document.body, { key: 'Tab' }));
+      await pass(20);
+      act(() => void fireEvent.keyDown(document.body, { key: 'Tab' }));
+      await pass(3_500);
+      expect(document.activeElement).toBe(document.body);
+    });
+  });
+
   it('getting the focus back asks at once and does not flicker', async () => {
     await open();
     await pass(1_000);

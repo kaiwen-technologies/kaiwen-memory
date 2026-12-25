@@ -27,7 +27,7 @@ import * as React from 'react';
 import { useLocale, useTheme } from '../../state/appearance';
 import { isThemePreference } from '../../state/preferences';
 import { useDaemonConnection } from '../../state/platform';
-import { useHasPrivacyBoundary } from '../../state/privacy-boundary';
+import { useHasPrivacyBoundary, usePrivacyMoments } from '../../state/privacy-boundary';
 import {
   DELAYED_CHANGE_MS,
   PRIVACY_SIGNAL_MODES,
@@ -141,8 +141,38 @@ export function PrivacySignalMenu() {
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <PrivacyMoments />
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** What a person compares with the clock after a real sleep or lock. */
+function PrivacyMoments() {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
+  const moments = usePrivacyMoments();
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuLabel>{t('product.shell.privacy.moments')}</DropdownMenuLabel>
+      <ul className="flex flex-col gap-1 px-2 pb-1.5 text-sm" data-slot="privacy-moments">
+        {moments.map((m, i) => (
+          <li key={i} className="flex justify-between gap-4">
+            <span>{t(`product.shell.privacy.moment.${m.kind}`)}</span>
+            <span className="tabular-nums text-muted-foreground">
+              {new Date(m.at).toLocaleTimeString(locale, {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                fractionalSecondDigits: 3,
+                hour12: false,
+              })}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </DropdownMenuGroup>
   );
 }
 

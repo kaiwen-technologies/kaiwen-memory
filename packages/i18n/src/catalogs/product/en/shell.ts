@@ -81,6 +81,13 @@ export const shellEn = {
     changeNow: 'Redact the newest memory now',
     changeLater: 'Redact it in 10 seconds',
     answers: 'Answers of the service',
+    moments: 'Last events (synthetic)',
+    moment: {
+      hidden: 'Hidden in time',
+      late: 'Noticed too late',
+      shown: 'Window shown',
+      content: 'Content back',
+    },
     mode: {
       normal: 'Normal',
       slow: 'Slow (1.5 s, still counts)',

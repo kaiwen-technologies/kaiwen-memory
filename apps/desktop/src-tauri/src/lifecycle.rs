@@ -13,13 +13,20 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::SeqCst};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
-use tauri::WebviewWindow;
+use tauri::window::Color;
+use tauri::{Theme, WebviewWindow};
 
 /// Constant scripts without any data. The page's own code can do the same; all it causes is hidden content or a new
 /// check. The attribute stays for code that is loaded after the event. `covered` follows two pictures later.
 const COVER: &str = "(() => { const root = document.documentElement; const turn = {}; window.kaiwenCover = turn; root.dataset.window = 'hidden'; window.dispatchEvent(new CustomEvent('kaiwen:window', { detail: 'hidden' })); requestAnimationFrame(() => requestAnimationFrame(() => { if (window.kaiwenCover === turn) root.dataset.window = 'covered'; })); })()";
 const DRAWN: &str = "document.documentElement.dataset.window === 'covered'";
 const SHOWN: &str = "window.kaiwenCover = undefined; document.documentElement.dataset.window = 'shown'; window.dispatchEvent(new CustomEvent('kaiwen:window', { detail: 'shown' }))";
+
+/// The page knows its theme, also when it differs from the system's. Its background, `--background` in
+/// packages/ui/src/styles/tokens.css, fills the window while the page is off it.
+const DARK: &str = "document.documentElement.classList.contains('dark')";
+const LIGHT_BACKGROUND: Color = Color(255, 255, 255, 255);
+const DARK_BACKGROUND: Color = Color(10, 10, 10, 255);
 
 /// Pause between two questions whether the cover has been drawn, and after a second without a picture.
 const ASK_AGAIN: Duration = Duration::from_millis(25);
@@ -49,6 +56,8 @@ trait Page: Send + 'static {
     fn run(&self, script: &'static str);
     /// The answer arrives on the thread of the window, like every change of the reasons.
     fn ask(&self, script: &'static str, answer: impl Fn(String) + Send + 'static);
+    /// Gives the empty window the background of the page.
+    fn paint(&self);
 }
 
 impl Page for WebviewWindow {
@@ -58,6 +67,23 @@ impl Page for WebviewWindow {
     fn ask(&self, script: &'static str, answer: impl Fn(String) + Send + 'static) {
         let _ = self.eval_with_callback(script, answer);
     }
+    fn paint(&self) {
+        let window = self.clone();
+        self.ask(DARK, move |answer| match answer.as_str() {
+            "true" => background(&window, true),
+            "false" => background(&window, false),
+            _ => {}
+        });
+    }
+}
+
+fn background(window: &WebviewWindow, dark: bool) {
+    let color = if dark {
+        DARK_BACKGROUND
+    } else {
+        LIGHT_BACKGROUND
+    };
+    let _ = window.set_background_color(Some(color));
 }
 
 struct Keeper {
@@ -99,6 +125,15 @@ impl Keeper {
         }
     }
 
+    /// The system says that something is over. If it never said that it began, for example before a sudden sleep, the
+    /// content is hidden now and waits for a new check.
+    fn over(&self, reason: Reason) {
+        if self.reasons.load(SeqCst) & reason as u8 == 0 {
+            self.set(reason, true);
+        }
+        self.set(reason, false);
+    }
+
     fn wake(&self) {
         let _ = self.worker.send(());
     }
@@ -121,6 +156,7 @@ impl Keeper {
             while self.closed.load(SeqCst) {
                 let closing = self.closings.load(SeqCst);
                 page.run(COVER);
+                page.paint();
                 told_hidden = true;
                 if self.reasons.load(SeqCst) != 0 {
                     break; // the end of the last reason wakes this thread
@@ -131,6 +167,7 @@ impl Keeper {
                 page.run(SHOWN);
                 told_hidden = false;
             }
+            page.paint();
         }
     }
 
@@ -157,6 +194,14 @@ pub fn set(reason: Reason, holds: bool) {
     }
 }
 
+/// The same for the end of something, which may be the first that is heard of it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn over(reason: Reason) {
+    if let Some(keeper) = KEEPER.get() {
+        keeper.over(reason);
+    }
+}
+
 /// A new page knows nothing yet, for example when the program was started minimised.
 pub fn page_loaded() {
     if let Some(keeper) = KEEPER.get() {
@@ -165,6 +210,8 @@ pub fn page_loaded() {
 }
 
 pub fn watch(window: &WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
+    // until the page has loaded and can say it
+    background(window, matches!(window.theme(), Ok(Theme::Dark)));
     let (keeper, changes) = Keeper::new(crate::curtain::close, crate::curtain::open);
     KEEPER
         .set(Arc::clone(&keeper))
@@ -227,6 +274,7 @@ mod tests {
             assert_eq!(script, DRAWN);
             answer(DRAWS.load(SeqCst).to_string());
         }
+        fn paint(&self) {}
     }
 
     #[test]
@@ -249,7 +297,11 @@ mod tests {
         DRAWS.store(true, SeqCst);
         assert_eq!(until("shown"), ["open", "shown"]);
 
-        // a system message without its counterpart, and a page that was loaded again
+        // awake again without a word before: hidden now, and shown only like after every sleep
+        keeper.over(Reason::Asleep);
+        assert_eq!(until("shown"), ["close", "cover", "open", "shown"]);
+
+        // a reason that did not hold, and a page that was loaded again
         keeper.set(Reason::Asleep, false);
         keeper.wake();
         std::thread::sleep(Duration::from_millis(80));
@@ -283,6 +335,7 @@ mod tests {
                 answer("true".into());
                 self.0.wake();
             }
+            fn paint(&self) {}
         }
         let (keeper, changes) = Keeper::new(|| (), || ());
         let told = Arc::new(Mutex::new(Vec::new()));

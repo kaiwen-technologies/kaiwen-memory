@@ -141,7 +141,7 @@ describe('desktop shell boundary', () => {
     );
   });
 
-  it('runs three constant scripts in the page, which hide it, ask for a check or read one word', () => {
+  it('runs four constant scripts in the page, which hide it, ask for a check or read one word', () => {
     const files = sources(join(shell, 'src'), /\.rs$/);
     const calls = files.flatMap((file) =>
       [...readFileSync(file, 'utf8').matchAll(/\beval\w*\(\s*(\w+)/g)].map(([, script]) => script),
@@ -156,7 +156,8 @@ describe('desktop shell boundary', () => {
     const event = (detail: string) =>
       `window.dispatchEvent(new CustomEvent('${NATIVE_WINDOW_EVENT}', { detail: '${detail}' }))`;
     const scripts = [...lifecycle.matchAll(/&str =\s*"([^"]*)";/g)].map(([, script]) => script);
-    expect(scripts).toHaveLength(3);
+    expect(scripts).toHaveLength(4);
+    expect(scripts[3]).toBe("document.documentElement.classList.contains('dark')");
     expect(scripts[0]).toContain(`root.dataset.window = 'hidden'; ${event('hidden')}`);
     expect(scripts[1]).toBe("document.documentElement.dataset.window === 'covered'");
     expect(scripts[2]).toContain(`dataset.window = 'shown'; ${event('shown')}`);
@@ -164,11 +165,24 @@ describe('desktop shell boundary', () => {
     expect(desktopEnv).toEqual({ prototype: '1', boundary: '1' });
   });
 
+  it('fills the empty window with the background of the theme', () => {
+    const tokens = readFileSync(join(repo, 'packages/ui/src/styles/tokens.css'), 'utf8');
+    // 0.145 is #0a0a0a
+    expect([...tokens.matchAll(/--background: ([^;]+);/g)].map(([, color]) => color)).toEqual([
+      'oklch(1 0 0)',
+      'oklch(0.145 0 0)',
+    ]);
+    const lifecycle = text('src/lifecycle.rs');
+    expect(lifecycle).toContain('LIGHT_BACKGROUND: Color = Color(255, 255, 255, 255)');
+    expect(lifecycle).toContain('DARK_BACKGROUND: Color = Color(10, 10, 10, 255)');
+  });
+
   it('calls few system functions, in one file, to hide the page and to hear about sleep and the lock', () => {
     const curtain = text('src/curtain.rs');
     expect([...curtain.matchAll(/\bfn (\w+)\([^)]*\)[^{;]*;/g)].map(([, name]) => name)).toEqual([
       'FindWindowExW',
       'ShowWindow',
+      'RedrawWindow',
       'RegisterSuspendResumeNotification',
       'SetWindowSubclass',
       'RemoveWindowSubclass',

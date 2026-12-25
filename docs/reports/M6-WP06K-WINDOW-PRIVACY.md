@@ -35,10 +35,11 @@ The desktop build shows content only while the window can be seen **and** a rece
 | Decision | Reason |
 |---|---|
 | **The shell reports minimising** | WebView2 does not: `document.visibilityState` stays `visible` and there is no `visibilitychange`. A page that relies on it never hides anything on Windows |
-| Three constant scripts instead of a command or Tauri's events | the page gets no permission; the scripts carry no data, and the one answer is whether the cover was drawn. A forged event can only hide content or cause a check |
+| Four constant scripts instead of a command or Tauri's events | the page gets no permission; the scripts carry no data, and the answers are whether the cover was drawn and whether the theme is dark. A forged event can only hide content or cause a check |
 | **The shell hides the page itself** | after sleep the last picture is on the screen before any program runs, so the page is always too late |
 | Hiding the child window, not the webview | a hidden webview stops drawing. This way the page draws its cover while nobody sees it (212 pictures in 1.5 s, measured) |
-| Nine functions of Windows declared by hand | no new dependency. `unsafe` stays forbidden in every other file; a test lists the functions |
+| The window takes the background of the page's theme | the page is asked for one word, light or dark, whenever it is covered or shown; it was white before |
+| Ten functions of Windows declared by hand | no new dependency. `unsafe` stays forbidden in every other file; a test lists the functions |
 | No answer, no picture | when the page does not report its cover, the window stays empty |
 | A cover by stylesheet first, then removal | dialogs, menus and notifications live outside the content; the attribute works for the next picture, whatever React still has to do |
 | Notifications and the command palette are closed too | they live outside the content; a notification can name a record, the palette holds what was typed. A confirmation that arrives while the window is hidden is lost |
@@ -76,20 +77,19 @@ The messages were sent to the window by a test, and only the window was photogra
 
 ## Limits
 
-- **macOS and Linux have no such protection**: there the old picture is seen after sleep, as described above. This must be solved before K4 on these systems.
-- Windows gives a program about two seconds before it sleeps. When the power fails or the battery is empty there may be no message; then the timer is the only protection.
-- While the page is off the window, the window is white, also in the dark theme.
+- **macOS and Linux have no such protection**: there the old picture is seen after sleep, as described above. These systems may not open real data before that is solved ([ADR-0058](../adr/0058-real-data-needs-platform-protection.md), proposed).
+- Windows gives a program about two seconds before it sleeps. When the power fails or the battery is empty there may be no message; then the message after waking hides the content and asks for a new check, and the timer does the same.
 - The text stays in the memory of the page while the window is hidden, so that it can return at once after a check. It is discarded after a redaction, a refusal or a change of the vault.
-- The preview in the task bar and the task switcher belongs to Windows. What it keeps of a minimised window is not tested.
+- The preview in the task bar and the task switcher belongs to Windows. The page is off the window 16 ms before Windows begins to minimise it (order of the system's own events, both ways to minimise), so the picture it keeps should be empty. The preview itself was not photographed: that needs a picture of the screen.
 - A window that is covered by another one, or on another virtual desktop, counts as visible. The checks go on.
 - ADR-0057 wants the check in the Rust process, because browsers slow the timers of hidden pages. Here it runs in the page, on synthetic data; the native part belongs to K4.
-- After the return the keyboard focus is at the start of the page, not in the field that had it.
+- The keyboard focus returns to the element that had it, with the selection in a text, only when that element is there unchanged. Otherwise, and after a redaction, it goes to the start of the content. Open dialogs and menus do not return.
 - Other input, such as a search text or a filter, is lost when the window is minimised.
 - Two effects of a simulation: the demo loses its state at a restart, and `privacy_state` answers from the page itself.
 
 ## Needs a person
 
-Sleep for 1 and 10 minutes, screen lock, the preview in the task switcher, macOS and Linux devices, a screen reader. For the first two: choose "Privacy signal (simulated)", "Redact it in 10 seconds", then lock the screen or let the computer sleep, and watch the first second after the return.
+Sleep for 1 and 10 minutes, screen lock, the preview in the task switcher, macOS and Linux devices, a screen reader. For the first two: choose "Privacy signal (simulated)", "Redact it in 10 seconds", then lock the screen or let the computer sleep, and watch the first second after the return. The same menu lists the last events with their time: "Hidden in time" must be **before** the lock or sleep; "Noticed too late" means that the message did not come. Nothing is recorded outside the window.
 
 ## Review
 

@@ -2,12 +2,14 @@ import {
   createPrivacyGate,
   startPrivacyPolling,
   type PrivacyGate,
+  type InMemoryDraftStore,
   type PrivacyGateState,
 } from '@kaiwen-technologies/api-client';
 import type { PlatformAdapter } from '@kaiwen-technologies/platform';
 import { toast } from '@kaiwen-technologies/ui';
 import * as React from 'react';
 import { useBlockCommandPalette } from './command-provider';
+import { rememberFocus, returnFocus, type FocusPlace } from './focus-return';
 import { useInvalidation } from './invalidation-provider';
 import { usePlatform } from './platform';
 import { watchWindow } from './window-lifecycle';
@@ -22,10 +24,21 @@ export const COVER_ATTRIBUTE = 'data-privacy-covered';
 /** `hidden`: the window cannot be seen, whatever the gate says. */
 export type PrivacyCoverState = Exclude<PrivacyGateState, 'open'> | 'hidden';
 
+/**
+ * For the demo menu, so that a person can check a real sleep or lock without recording the screen. `hidden`: told before
+ * it began. `late`: the page noticed afterwards that it had not run. `content`: the content is back.
+ */
+export interface PrivacyMoment {
+  readonly kind: 'hidden' | 'late' | 'shown' | 'content';
+  readonly at: number;
+}
+const MOMENTS_KEPT = 8;
+
 interface Session {
   readonly workspaceId: string;
   readonly platform: PlatformAdapter;
   readonly gate: PrivacyGate;
+  readonly moments: readonly PrivacyMoment[];
   subscribe(listener: () => void): () => void;
   /** Undefined while content may be shown. */
   cover(): PrivacyCoverState | undefined;
@@ -40,6 +53,7 @@ function startSession(
   options: {
     readonly invalidation: Parameters<typeof createPrivacyGate>[0]['invalidation'];
     readonly check: Parameters<typeof startPrivacyPolling>[0]['check'];
+    readonly drafts: InMemoryDraftStore;
   },
 ): Session {
   const gate = createPrivacyGate({ invalidation: options.invalidation, workspaceId });
@@ -47,6 +61,23 @@ function startSession(
   let hidden = false;
   let settled = false;
   let stopped = false;
+  let covered = true;
+  let hadFocus = false;
+  let stopFocus: (() => void) | undefined;
+  const moments: PrivacyMoment[] = [];
+  const note = (kind: PrivacyMoment['kind']) => {
+    moments.push({ kind, at: Date.now() });
+    if (moments.length > MOMENTS_KEPT) moments.shift();
+  };
+  // kept with the unsaved input, so a redaction or an ended access drops it too: it can contain the name of a record
+  const focus = {
+    vaultId: '',
+    lineageId: '',
+    principalId: '',
+    workspaceId,
+    recordId: '\u0000focus',
+    baseRevision: 0,
+  };
   const cover = (): PrivacyCoverState | undefined => {
     if (hidden) return 'hidden';
     const state = gate.getState();
@@ -59,6 +90,19 @@ function startSession(
     else root.setAttribute(COVER_ATTRIBUTE, settled ? 'settled' : 'now');
   };
   const changed = () => {
+    const now = cover() !== undefined;
+    if (now && !covered) {
+      stopFocus?.();
+      const place = rememberFocus(); // before the cover takes the focus away
+      hadFocus = place !== undefined;
+      if (place && !gate.discardDue()) options.drafts.save(focus, place);
+    } else if (!now && covered) {
+      note('content');
+      if (hadFocus) stopFocus = returnFocus(options.drafts.get<FocusPlace>(focus)?.value);
+      options.drafts.delete(workspaceId, focus.recordId);
+      hadFocus = false;
+    }
+    covered = now;
     mark();
     // notifications can name a record and live outside the content; also those that arrived while it was covered
     toast.close();
@@ -68,22 +112,28 @@ function startSession(
   const poller = startPrivacyPolling({ gate, check: options.check });
   const offWindow = watchWindow({
     hidden() {
+      note('hidden');
       hidden = true;
       changed();
     },
     shown() {
+      note('shown');
       poller.recheck(); // closes the gate first: the content waits for an answer to a question asked from here on
       hidden = false;
       changed();
     },
     focused: () => poller.checkNow(),
-    suspended: () => poller.recheck(),
+    suspended() {
+      note('late');
+      poller.recheck();
+    },
   });
   mark();
   return {
     workspaceId,
     platform,
     gate,
+    moments,
     cover,
     subscribe(listener) {
       listeners.add(listener);
@@ -95,6 +145,8 @@ function startSession(
     },
     stop() {
       stopped = true;
+      stopFocus?.();
+      options.drafts.delete(workspaceId, focus.recordId);
       offWindow();
       offGate();
       poller.stop();
@@ -120,13 +172,14 @@ export interface PrivacyBoundaryProps {
  */
 export function PrivacyBoundary({ workspaceId, cover, children }: PrivacyBoundaryProps) {
   const platform = usePlatform();
-  const { controller } = useInvalidation();
+  const { controller, drafts } = useInvalidation();
   const [session, setSession] = React.useState<Session | null>(null);
 
   // another adapter can be another daemon or another principal: start from nothing
   React.useLayoutEffect(() => {
     const started = startSession(workspaceId, platform, {
       invalidation: controller,
+      drafts,
       check: (signal) =>
         platform.call({
           operationId: 'privacy_state',
@@ -141,7 +194,7 @@ export function PrivacyBoundary({ workspaceId, cover, children }: PrivacyBoundar
       started.stop();
       setSession(null);
     };
-  }, [workspaceId, controller, platform]);
+  }, [workspaceId, controller, drafts, platform]);
 
   const subscribe = React.useCallback(
     (l: () => void) => session?.subscribe(l) ?? (() => undefined),
@@ -170,6 +223,11 @@ function Cover({ session, children }: { session: Session | null; children: React
     return () => session?.settled(false);
   }, [session]);
   return <div data-privacy-cover="">{children}</div>;
+}
+
+/** The last moments, oldest first; read them when they are shown. */
+export function usePrivacyMoments(): readonly PrivacyMoment[] {
+  return React.useContext(PrivacyContext)?.moments ?? [];
 }
 
 /** Whether this build has the boundary (the desktop build), to offer its demo controls. */
