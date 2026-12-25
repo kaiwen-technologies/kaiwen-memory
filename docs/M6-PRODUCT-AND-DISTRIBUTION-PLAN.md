@@ -364,7 +364,7 @@ Observed 2026-12-14 (GitHub/npm metadata). "Use" = architectural reference (Ref)
 | D-11 | Code-signing identities and update channel | first installer |
 | D-12 | Node and Python minimum versions supported by the SDKs | WP-06D/E |
 | D-13 | Authorization of WP-06N (Antigravity, incl. live checks) and WP-06O (Git evidence hooks) in their proposed slots | before 06N/06O |
-| D-16 | Accept ADR-0055 (UI boundary) and the review required before implementing it. **Desktop part accepted as direction 2026-12-24; the review is still required** | WP-06K/06L |
+| D-16 | Accept ADR-0055 (UI boundary) and the review required before implementing it. **Desktop part accepted as direction 2026-12-24; the review is still required before any real daemon connection (K4), not for the synthetic shell (K3)** | WP-06K/06L |
 | D-17 | Approve generator acquisition (openapi-python-client, openapi-typescript/openapi-fetch) | WP-06D/06E |
 | D-18 | Package names and npm scope creation (`kaiwen-memory` on PyPI, `@kaiwen-technologies/memory` or `kaiwen-memory` on npm) | first SDK distribution |
 | D-19 | Pagination for the seven unbounded list endpoints (G6) | WP-06I |

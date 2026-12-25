@@ -1,6 +1,6 @@
 # WP-06K step K3: dependency research for the desktop shell
 
-> **Status:** research (2026-12-24). Nothing was installed, no lockfile changed, no Tauri project exists. It authorizes nothing: K3 needs the maintainer's approval of the set below and the result of the [human review (K2)](WP-06K-SECURITY-REVIEW.md). Plan: [WP-06K](WP-06K-DESKTOP-PLAN.md).
+> **Status:** research (2026-12-24), kept as written. The maintainer approved the two crates and K3 before the [human review (K2)](WP-06K-SECURITY-REVIEW.md) on 2026-12-25. What was built, the real lockfile and the measurements that replace the estimates below: [report](reports/M6-WP06K-K3-SHELL.md). Three points turned out differently: no second frontend entry, `freezePrototype` off, and Base UI also writes a `<style>` element. Plan: [WP-06K](WP-06K-DESKTOP-PLAN.md).
 
 ## Answer
 

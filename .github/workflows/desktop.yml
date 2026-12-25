@@ -1,0 +1,95 @@
+name: desktop
+
+# The desktop shell (apps/desktop, WP-06K step K3): its own Rust workspace around the build of apps/web. Synthetic data
+# only; nothing is packaged, signed, uploaded or published. This check is not in the ruleset.
+#
+# macOS runs on `main` and by hand only: its runners are scarce, and a job that never starts proves nothing.
+on:
+  pull_request:
+    paths:
+      - apps/**
+      - packages/**
+      - contracts/**
+      - sdks/typescript/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - rust-toolchain.toml
+      - .github/workflows/desktop.yml
+  push:
+    branches: [main]
+    paths:
+      - apps/**
+      - packages/**
+      - contracts/**
+      - sdks/typescript/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - rust-toolchain.toml
+      - .github/workflows/desktop.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+jobs:
+  # One build of the interface per system would need Node on each of them. The tests of the shell do not depend on the
+  # content, so the other systems embed a one-line page and only Linux embeds and opens the real interface.
+  shell:
+    name: desktop shell (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest", "ubuntu-latest"]' || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: System libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev xvfb xauth x11-utils imagemagick
+      - name: Interface (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          NODE_DIR=$(ls -d /opt/hostedtoolcache/node/22.*/x64 2>/dev/null | sort -V | tail -1)
+          if [ -z "$NODE_DIR" ]; then echo "::error::Node 22 is not in the runner tool cache"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/bin"
+          "$NODE_DIR/bin/corepack" enable --install-directory "$RUNNER_TEMP/bin" pnpm
+          export PATH="$NODE_DIR/bin:$RUNNER_TEMP/bin:$PATH"
+          pnpm install --frozen-lockfile
+          pnpm run desktop:interface
+      - name: Placeholder page (Windows, macOS)
+        if: runner.os != 'Linux'
+        run: mkdir -p apps/desktop/dist && echo '<!doctype html><title>placeholder</title>' > apps/desktop/dist/index.html
+      - name: Format
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt -- --check
+      - name: Clippy
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Tests
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
+      - name: Release build
+        working-directory: apps/desktop/src-tauri
+        run: cargo build --release --locked
+      - name: Open the window on a virtual screen (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" bash scripts/desktop-smoke-linux.sh

@@ -1,10 +1,10 @@
 # WP-06K step K2: brief for the independent security review
 
-> **Status:** prepared (2026-12-24), **no review has taken place**. For one human reviewer who did not write this code. Reviews by AI models were advisory and do not count. The result is recorded in the last section; [K3 and K4](WP-06K-DESKTOP-PLAN.md#steps) stay blocked until then.
+> **Status:** prepared (2026-12-24), **no review has taken place**. For one human reviewer who did not write this code. Reviews by AI models were advisory and do not count. The result is recorded in the last section; [K4](WP-06K-DESKTOP-PLAN.md#steps) and every later step stay blocked until then. K3, an empty shell on synthetic data, was allowed before the review (Founder decision, 2026-12-25).
 
 ## What is asked
 
-May a desktop window show a real local vault, built as described here? The Desktop application does not exist yet, so this is a review of a **design** and of the **daemon and client code it will rest on**. A second look at the finished shell belongs to K4 and K6.
+May a desktop window show a real local vault, built as described here? So far only an empty shell on synthetic data exists ([report](reports/M6-WP06K-K3-SHELL.md)): no command, no daemon connection. So this is a review of a **design**, of that shell, and of the **daemon and client code it will rest on**. A second look belongs to K4 and K6.
 
 About one day should do for the questions below. Whoever has less time takes them in order.
 
@@ -62,7 +62,7 @@ More: [threat model](SECURITY-AND-PRIVACY.md), [known limitations](../SECURITY.m
 1. Use a fresh clone and a disposable vault. `KAIWEN_MEMORY_DIR` and `KAIWEN_ANCHOR_DIR` must point to empty folders. **Synthetic data only.**
 2. Build and test: `cargo test -p memory-daemon --locked`, then `pnpm install --frozen-lockfile` and `pnpm --filter @kaiwen-technologies/api-client run test`.
 3. Report findings privately as described in [SECURITY](../SECURITY.md#reporting-a-vulnerability), never in a public issue or pull request.
-4. Give each finding: severity (blocks K3, blocks K4, or later), place, what an attacker does, what happens, and a suggestion.
+4. Give each finding: severity (blocks K4, or later), place, what an attacker does, what happens, and a suggestion.
 
 ## Result (filled in after the review)
 
@@ -73,4 +73,4 @@ More: [threat model](SECURITY-AND-PRIVACY.md), [known limitations](../SECURITY.m
 | Questions not covered | |
 | Findings, by severity, without exploit details | |
 | Fixed, or accepted in writing by the maintainer | |
-| Conclusion: K3 may start / K4 may start | |
+| Conclusion: K4 may start | |

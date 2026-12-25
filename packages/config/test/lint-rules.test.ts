@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { ESLint } from 'eslint';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 const root = join(__dirname, '..', '..', '..');
 
@@ -24,6 +24,9 @@ const BROWSER_PACKAGES = [
 ];
 
 describe('SDK runtime must not enter browser code (lint)', () => {
+  // the first run loads ESLint and TypeScript, which on a busy computer takes longer than one test may
+  beforeAll(() => lint('packages/ui', ''), 60_000);
+
   it.each(BROWSER_PACKAGES)('%s: a value import of the SDK is an error', async (pkg) => {
     for (const code of [
       "import { KaiwenMemory } from '@kaiwen-technologies/memory';\nexport const x = KaiwenMemory;\n",

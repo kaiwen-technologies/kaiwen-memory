@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -33,8 +33,12 @@ describe('workspace dependency direction', () => {
   it('every frontend package is covered by this test', () => {
     const found = [
       ...readdirSync(join(root, 'packages')).map((d) => `packages/${d}`),
-      ...readdirSync(join(root, 'apps')).map((d) => `apps/${d}`),
+      // apps/desktop is a Rust shell around the build of apps/web: it has no JavaScript package
+      ...readdirSync(join(root, 'apps'))
+        .filter((d) => d !== 'desktop')
+        .map((d) => `apps/${d}`),
     ];
+    expect(existsSync(join(root, 'apps', 'desktop', 'package.json'))).toBe(false);
     expect(found.sort()).toEqual(Object.keys(ALLOWED).sort());
   });
 

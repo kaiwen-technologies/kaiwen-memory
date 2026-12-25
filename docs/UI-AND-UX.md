@@ -22,7 +22,7 @@ Reads are retried only when the error code is in the canonical error catalogue w
 
 ## Real-connectivity acceptance gates (RC-1 to RC-4)
 
-These four gates are **mandatory acceptance gates before the UI connects to a real daemon**. They come in addition to [ADR-0055](adr/0055-ui-transport-and-authentication-boundary.md) (Desktop part accepted as direction, not implemented), the privacy-freshness policy and the G3 change notification described above, which are unchanged. Each gate is shown against the real daemon with synthetic data (never real vault data). Hiding or masking something in the UI does not satisfy a gate: the daemon must not return it to a principal who may not see it.
+These four gates are **mandatory acceptance gates before the UI connects to a real daemon**. They come in addition to [ADR-0055](adr/0055-ui-transport-and-authentication-boundary.md) (Desktop part accepted as direction, connection not implemented), the privacy-freshness policy and the G3 change notification described above, which are unchanged. Each gate is shown against the real daemon with synthetic data (never real vault data). Hiding or masking something in the UI does not satisfy a gate: the daemon must not return it to a principal who may not see it.
 
 | Gate | Requirement |
 |---|---|

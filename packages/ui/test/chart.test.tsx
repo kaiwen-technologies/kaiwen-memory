@@ -5,7 +5,6 @@ import {
   ChartContainer,
   ChartLegend,
   ChartLegendContent,
-  ChartStyle,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
@@ -69,19 +68,28 @@ describe('Chart (official shadcn, recharts)', () => {
     await waitFor(() => expect(container.querySelector('svg.recharts-surface')).not.toBeNull());
   });
 
-  it('ChartStyle emits per-theme CSS variables from color and theme config', () => {
-    const { container } = render(<ChartStyle id="chart-x" config={config} />);
-    const css = container.querySelector('style')?.innerHTML ?? '';
-    expect(css).toContain('[data-chart=chart-x]');
-    expect(css).toContain('--color-events: var(--chart-1);');
-    expect(css).toContain('--color-errors: #111111;');
-    expect(css).toContain('.dark [data-chart=chart-x]');
-    expect(css).toContain('--color-errors: #eeeeee;');
+  it('sets the colours as variables of the container, without a <style> element', () => {
+    const { container } = render(
+      <ChartContainer config={config} style={{ minHeight: 10 }}>
+        <BarChart data={data} />
+      </ChartContainer>,
+    );
+    const { style } = container.querySelector<HTMLElement>('[data-slot="chart"]')!;
+    expect(style.getPropertyValue('--color-events')).toBe('var(--chart-1)');
+    expect(style.getPropertyValue('--color-errors')).toBe('light-dark(#111111, #eeeeee)');
+    expect(style.minHeight).toBe('10px');
+    // a strict Content Security Policy blocks <style> elements: the bars would turn black
+    expect(container.querySelector('style')).toBeNull();
   });
 
-  it('ChartStyle renders nothing without colour config', () => {
-    const { container } = render(<ChartStyle id="chart-y" config={{ a: { label: 'A' } }} />);
-    expect(container.querySelector('style')).toBeNull();
+  it('sets no variable for a series without a colour', () => {
+    const { container } = render(
+      <ChartContainer config={{ a: { label: 'A' } }}>
+        <BarChart data={data} />
+      </ChartContainer>,
+    );
+    const { style } = container.querySelector<HTMLElement>('[data-slot="chart"]')!;
+    expect(style.getPropertyValue('--color-a')).toBe('');
   });
 
   it('ChartTooltipContent renders configured labels, formatted values and the heading', async () => {

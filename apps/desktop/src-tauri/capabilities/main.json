@@ -1,0 +1,7 @@
+{
+  "identifier": "main",
+  "description": "The only window. Bundled pages only, no permission: nothing can be invoked.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": []
+}

@@ -1,6 +1,6 @@
 # WP-06K: Desktop connection plan
 
-> **Status:** plan (2026-12-24). It implements nothing and authorizes no dependency, real data, package or release. Each step from K2 on needs its own authorization. Boundary: [ADR-0055](adr/0055-ui-transport-and-authentication-boundary.md). Gates: [RC-1 to RC-4](UI-AND-UX.md#real-connectivity-acceptance-gates-rc-1-to-rc-4).
+> **Status:** plan (2026-12-24); K3 is built on synthetic data (2026-12-25, [report](reports/M6-WP06K-K3-SHELL.md)). The plan authorizes no further dependency, real data, package or release. Each step from K4 on needs its own authorization. Boundary: [ADR-0055](adr/0055-ui-transport-and-authentication-boundary.md). Gates: [RC-1 to RC-4](UI-AND-UX.md#real-connectivity-acceptance-gates-rc-1-to-rc-4).
 
 ## Goal
 
@@ -13,8 +13,9 @@ The approved prototype shows a real local vault in a desktop window. The window 
 | D-05, D-16 | Desktop first; the Local Web part of ADR-0055 stays Proposed | No new listener, session store or pairing; the agent API does not change |
 | D-08 | Restore, lineage, connect and token reset stay guided CLI steps in the first version | They need the daemon stopped; a native path adds risk and no daily value |
 | Principal | A dedicated `user` principal with read and write, without verify or admin | Smallest rights for daily use. A `user` is **not** restricted by the sharing policy: the window shows the whole workspace, as the CLI does |
+| Order of K2 and K3 (2026-12-25) | K3 may be done before the human review. **K2 stays mandatory for K4 and every later step** | K3 has synthetic data, no command and no daemon connection. ADR-0055 asks for the review before a real connection |
 
-A consequence of the last row: owner actions (redaction, purge, verification, sharing) are refused to this principal. They come in K6, with a separate, explicit grant.
+A consequence of the principal row: owner actions (redaction, purge, verification, sharing) are refused to this principal. They come in K6, with a separate, explicit grant.
 
 ## Steps
 
@@ -22,8 +23,8 @@ A consequence of the last row: owner actions (redaction, purge, verification, sh
 |---|---|---|---|
 | **K0 Evidence** | Show the gates against the real daemon with synthetic data (table below) | every row is shown or its gap is accepted | nothing; started |
 | **K1 Freshness (G3)** | [ADR-0057](adr/0057-privacy-change-signal.md) (accepted; daemon and client part implemented and measured, the native part belongs to K4): one read operation for users only, polled every 5 s, that changes with a redaction, purge, own permission change or replaced vault; content is hidden after 10 s without a successful check | ADR accepted, then daemon code and a measured staleness test | contract change: maintainer decision |
-| **K2 Security review** | An independent human reviews ADR-0055, the command list, K0 and K1 ([brief](WP-06K-SECURITY-REVIEW.md), prepared; no review yet) | findings fixed or accepted in writing | a reviewer |
-| **K3 Empty shell** | Tauri v2 window with the prototype on mock data: capability files, strict CSP, no shell, HTTP or file plugin | a test lists the exposed commands; no daemon call exists | dependency approval, licence and advisory check |
+| **K2 Security review** | An independent human reviews ADR-0055, the command list, K0 and K1 ([brief](WP-06K-SECURITY-REVIEW.md), prepared; no review yet) | findings fixed or accepted in writing | a reviewer; blocks K4, not K3 |
+| **K3 Empty shell** (built, [report](reports/M6-WP06K-K3-SHELL.md)) | Tauri v2 window with the prototype on mock data: capability files, strict CSP, no shell, HTTP or file plugin | a test lists the exposed commands; no daemon call exists | dependency approval, licence and advisory check |
 | **K4 Read only** | Typed read commands in the Rust process, UI principal, compatibility check, "daemon unavailable" state | the webview cannot obtain the token; synthetic vault only | K0 to K3 |
 | **K5 Writes** | Create, edit, archive with revision checks and idempotent retry; a conflict keeps the draft | negative tests for stale revision, lost answer and revoked token | K4 |
 | **K6 Owner actions** | Redaction, purge, revert and grants, each confirmed in a native dialog that shows the exact effect | injected script can request but never complete them | K5, review of the dialogs |
