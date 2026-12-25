@@ -12,6 +12,7 @@ import type {
   Session,
 } from '@kaiwen-technologies/api-client';
 import type { OperationError, OperationResult } from '@kaiwen-technologies/platform';
+import type { PrivacySignalMode } from './scenarios';
 import { buildFixtures, DEMO_NOW, fakeDigest, OWNER_ID, WS } from './fixtures';
 import type { EvidenceRecord, Fixtures, ProtoActivity, ProtoBackup, Revision } from './types';
 
@@ -117,6 +118,11 @@ export class DemoStore {
     checkpoint: 0,
     session: 0,
   };
+  /** What the simulated privacy change signal answers (`privacy_state`, ADR-0057). Only the desktop build asks. */
+  privacySignal: PrivacySignalMode = 'normal';
+  private vaultNumber = 1;
+  private privacyChanges = 0;
+
   /** Incremented by every reset; adapters and providers use it to notice that everything changed. */
   generation = 0;
 
@@ -174,6 +180,37 @@ export class DemoStore {
     this.writes.clear();
     this.initCounters();
     this.generation += 1;
+    this.privacySignal = 'normal';
+    this.vaultNumber += 1;
+  }
+
+  setPrivacySignal(mode: PrivacySignalMode): void {
+    this.privacySignal = mode;
+  }
+
+  /** The two opaque values of `privacy_state`, or its refusal. */
+  privacyState(): OperationResult<{ vault_token: string; privacy_token: string }> {
+    if (this.privacySignal === 'refused')
+      return fail(403, 'FORBIDDEN', 'You are not permitted to do this.');
+    return ok({
+      vault_token: `synthetic-vault-${this.vaultNumber}`,
+      privacy_token: `synthetic-privacy-${this.privacyChanges}`,
+    });
+  }
+
+  /** Simulates that the owner redacts the newest visible memory of a workspace elsewhere. Returns its id. */
+  simulateRedaction(workspaceId: string): string | undefined {
+    this.privacyChanges += 1;
+    const newest = this.state.memories
+      .filter(
+        (m) =>
+          m.workspace_id === workspaceId &&
+          m.status === 'active' &&
+          !this.state.redactedMemoryIds.includes(m.id),
+      )
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id))[0];
+    if (newest) this.state.redactedMemoryIds.push(newest.id);
+    return newest?.id;
   }
 
   get currentDataset(): Dataset {

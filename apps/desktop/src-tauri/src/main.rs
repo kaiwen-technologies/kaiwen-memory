@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod boundary;
+mod lifecycle;
 
 use tauri::webview::{NewWindowResponse, PermissionResponse, WebviewWindowBuilder};
 
@@ -19,12 +20,13 @@ fn main() {
                 .find(|window| window.label == boundary::MAIN_WINDOW)
                 .cloned()
                 .ok_or("the main window is not configured")?;
-            WebviewWindowBuilder::from_config(app, &config)?
+            let window = WebviewWindowBuilder::from_config(app, &config)?
                 .on_navigation(boundary::is_bundled_page)
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_download(|_, _| false)
                 .on_permission_request(|_, _| PermissionResponse::Deny)
                 .build()?;
+            lifecycle::watch(&window);
             Ok(())
         })
         .run(tauri::generate_context!());

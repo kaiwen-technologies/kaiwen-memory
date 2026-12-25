@@ -423,6 +423,46 @@ describe('the poller', () => {
     expect(screen.queryByText('secret title')).toBeNull();
   });
 
+  it('asks at once on request, without closing and without a second question at a time', async () => {
+    const { gate } = gateOnly();
+    const answers: ((r: OperationResult) => void)[] = [];
+    const poller = startPrivacyPolling({
+      gate,
+      check: () => new Promise((resolve) => answers.push(resolve)),
+    });
+    poller.checkNow();
+    expect(answers).toHaveLength(1);
+    answers[0]?.(ok());
+    await pass(0);
+    expect(gate.getState()).toBe('open');
+    await pass(1_000);
+    poller.checkNow();
+    poller.checkNow();
+    expect(answers).toHaveLength(2);
+    expect(gate.getState()).toBe('open');
+    answers[1]?.(ok());
+    await pass(INTERVAL - 1);
+    expect(answers).toHaveLength(2);
+    await pass(1);
+    expect(answers).toHaveLength(3);
+    poller.stop();
+    poller.checkNow();
+    expect(answers).toHaveLength(3);
+  });
+
+  it('says that a discard is due before anyone hears that the gate closed', async () => {
+    const { gate, report } = gateOnly();
+    await report(ok('p1'));
+    expect(gate.discardDue()).toBe(false);
+    const seen: [string, boolean][] = [];
+    gate.subscribe(() => seen.push([gate.getState(), gate.discardDue()]));
+    await report(ok('p2'));
+    expect(seen).toEqual([
+      ['checking', true],
+      ['open', false],
+    ]);
+  });
+
   it('survives a check that throws, and reports a failed discard', async () => {
     const errors: unknown[] = [];
     const { gate } = gateOnly((reason) =>

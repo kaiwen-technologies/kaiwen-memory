@@ -3,7 +3,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { NATIVE_WINDOW_EVENT } from '../../../packages/app/src/state/window-lifecycle';
 import desktopConfig from '../vite.desktop.config';
+
+/** Set by the import above. */
+const desktopEnv = {
+  prototype: process.env.VITE_KAIWEN_PROTOTYPE,
+  boundary: process.env.VITE_KAIWEN_PRIVACY_BOUNDARY,
+};
 
 /**
  * The boundary of the desktop shell (WP-06K step K3), checked on its sources. This runs in the required `frontend`
@@ -133,11 +140,28 @@ describe('desktop shell boundary', () => {
     );
   });
 
+  it('runs two constant scripts in the page, which hide it or ask for a check', () => {
+    const files = sources(join(shell, 'src'), /\.rs$/);
+    const calls = files.flatMap(
+      (file) => readFileSync(file, 'utf8').match(/\beval\w*\([^)]*\)/g) ?? [],
+    );
+    expect(calls).toEqual(['eval(script)']);
+    const lifecycle = text('src/lifecycle.rs');
+    const event = (detail: string) =>
+      `window.dispatchEvent(new CustomEvent('${NATIVE_WINDOW_EVENT}', { detail: '${detail}' }))`;
+    expect([...lifecycle.matchAll(/&str =\s*"([^"]*)";/g)].map(([, script]) => script)).toEqual([
+      event('hidden'),
+      event('shown'),
+    ]);
+    expect(lifecycle).not.toContain('format!');
+    expect(desktopEnv).toEqual({ prototype: '1', boundary: '1' });
+  });
+
   it('registers no command and touches no daemon, token, file, process or network', () => {
     const files = [...sources(join(shell, 'src'), /\.rs$/), join(shell, 'build.rs')];
     expect(files.length).toBeGreaterThanOrEqual(3);
     const forbidden =
-      /tauri::command|#\[command|invoke_handler|generate_handler|\.plugin\(|register_\w*uri_scheme|std::(net|fs|env|process::Command)|std::\{|TcpStream|unsafe |KAIWEN_|\.token|Bearer|Authorization|open_devtools|initialization_script|\beval\(/;
+      /tauri::command|#\[command|invoke_handler|generate_handler|\.plugin\(|register_\w*uri_scheme|std::(net|fs|env|process::Command)|std::\{|TcpStream|unsafe |KAIWEN_|\.token|Bearer|Authorization|open_devtools|initialization_script/;
     for (const file of files) {
       // the unit tests at the end of a file name the refused addresses
       const [code, tests, ...more] = readFileSync(file, 'utf8').split('#[cfg(test)]') as [

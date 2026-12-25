@@ -53,6 +53,10 @@ export interface PrivacyGate {
   /** Stable primitive for useSyncExternalStore. */
   getState(): PrivacyGateState;
   subscribe(listener: () => void): () => void;
+  /**
+   * True while something held here still has to be discarded: a draft that is saved now could quote what was redacted.
+   */
+  discardDue(): boolean;
   /** Report a finished check. Resolves when a discard it caused is done. */
   accept(check: PrivacyCheck): Promise<void>;
   /**
@@ -138,6 +142,7 @@ export function createPrivacyGate(options: {
   return {
     // also correct when the timer is late: a sleeping computer or a throttled window
     getState: () => (state === 'open' && remaining(shownSince) <= 0 ? 'unavailable' : state),
+    discardDue: () => owed !== undefined,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -192,6 +197,8 @@ export function createPrivacyGate(options: {
 export interface PrivacyPoller {
   /** Hide content and ask at once: after sleep, or when the window is shown again. */
   recheck(): void;
+  /** Ask at once and leave the content where it is: the window got the focus back but was never hidden. */
+  checkNow(): void;
   stop(): void;
 }
 
@@ -246,6 +253,11 @@ export function startPrivacyPolling(options: {
     recheck() {
       if (stopped) return;
       options.gate.close(number);
+      cancel();
+      run();
+    },
+    checkNow() {
+      if (stopped || next === undefined) return; // a question is already on its way
       cancel();
       run();
     },

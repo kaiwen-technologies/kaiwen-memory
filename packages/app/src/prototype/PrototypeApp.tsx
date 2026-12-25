@@ -6,7 +6,9 @@ import { Link, Route, Routes, useSearchParams } from 'react-router';
 import { isScenarioId } from './data/scenarios';
 import { PROTOTYPE_BASE_PATH, PROTOTYPE_SCREENS, screenPaths } from './routes';
 import { AppShell } from './shell/AppShell';
-import { DemoProvider } from './shell/DemoContext';
+import { PrivacyBoundary } from '../state/privacy-boundary';
+import { DemoProvider, useDemo } from './shell/DemoContext';
+import { PrivacyCover } from './shell/PrivacyCover';
 import { NavigationGuardProvider } from './shell/guard';
 
 /** Path relative to the `/app/*` route that mounts this component. */
@@ -37,6 +39,22 @@ function PrototypeNotFound() {
 }
 
 /**
+ * The desktop build shows content only behind the privacy boundary. The web prototype stays as it was approved:
+ * switching browser tabs would otherwise reload its screens.
+ */
+const privacyBoundaryEnabled = (): boolean => import.meta.env.VITE_KAIWEN_PRIVACY_BOUNDARY === '1';
+
+function Boundary({ children }: { children: React.ReactNode }) {
+  const { workspaceId } = useDemo();
+  if (!privacyBoundaryEnabled()) return children;
+  return (
+    <PrivacyBoundary workspaceId={workspaceId} cover={(state) => <PrivacyCover state={state} />}>
+      {children}
+    </PrivacyBoundary>
+  );
+}
+
+/**
  * The product prototype (WP-06I): every screen under `/app`, on synthetic data served by a nested platform
  * adapter. Loaded lazily and only in development or with VITE_KAIWEN_PROTOTYPE=1 (see ../routes.tsx).
  */
@@ -50,30 +68,32 @@ export default function PrototypeApp() {
   const requested = params.get('scenario');
   return (
     <DemoProvider {...(isScenarioId(requested) ? { initialScenario: requested } : {})}>
-      <NavigationGuardProvider>
-        <Routes>
-          <Route element={<AppShell />}>
-            {PROTOTYPE_SCREENS.flatMap((screen) =>
-              screenPaths(screen).map((path) => {
-                const Page = screen.Page;
-                const rel = relative(path);
-                return (
-                  <Route
-                    key={path}
-                    {...(rel === '' ? { index: true } : { path: rel })}
-                    element={
-                      <React.Suspense fallback={<PageFallback />}>
-                        <Page />
-                      </React.Suspense>
-                    }
-                  />
-                );
-              }),
-            )}
-            <Route path="*" element={<PrototypeNotFound />} />
-          </Route>
-        </Routes>
-      </NavigationGuardProvider>
+      <Boundary>
+        <NavigationGuardProvider>
+          <Routes>
+            <Route element={<AppShell />}>
+              {PROTOTYPE_SCREENS.flatMap((screen) =>
+                screenPaths(screen).map((path) => {
+                  const Page = screen.Page;
+                  const rel = relative(path);
+                  return (
+                    <Route
+                      key={path}
+                      {...(rel === '' ? { index: true } : { path: rel })}
+                      element={
+                        <React.Suspense fallback={<PageFallback />}>
+                          <Page />
+                        </React.Suspense>
+                      }
+                    />
+                  );
+                }),
+              )}
+              <Route path="*" element={<PrototypeNotFound />} />
+            </Route>
+          </Routes>
+        </NavigationGuardProvider>
+      </Boundary>
     </DemoProvider>
   );
 }

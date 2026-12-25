@@ -38,6 +38,8 @@ import {
   QueryBoundary,
   useDemo,
   useIdempotencyKey,
+  useKeepInput,
+  useKeptInput,
   useProtoMutation,
   useProtoQuery,
   useUnsavedChangesGuard,
@@ -71,6 +73,14 @@ const KINDS = [
   'reference',
 ] as const;
 const NO_PROJECT = '__none';
+/** The record id of the input for a memory that does not exist yet. */
+const NEW_RECORD = '__new';
+
+interface EditorInput {
+  readonly draft: Draft;
+  readonly reason: string;
+  readonly projectId: string | null;
+}
 
 interface SaveVars {
   mode: 'create' | 'update';
@@ -109,9 +119,12 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
   // what the draft started from (the server's memory at that revision); it moves only when a save or a resolution says so
   const [base, setBase] = React.useState<Memory | null>(memory);
   const baseDraft = React.useMemo(() => draftOf(base), [base]);
-  const [draft, setDraft] = React.useState<Draft>(baseDraft);
-  const [reason, setReason] = React.useState('');
-  const [projectId, setProjectId] = React.useState<string | null>(demo.projectId);
+  const { kept } = useKeptInput<EditorInput>(memory?.id ?? NEW_RECORD, memory?.revision ?? 0);
+  const [draft, setDraft] = React.useState<Draft>(kept?.draft ?? baseDraft);
+  const [reason, setReason] = React.useState(kept?.reason ?? '');
+  const [projectId, setProjectId] = React.useState<string | null>(
+    kept ? kept.projectId : demo.projectId,
+  );
   const [errors, setErrors] = React.useState<ReturnType<typeof validate>>({});
   const [reviewOpen, setReviewOpen] = React.useState(false);
   const [failure, setFailure] = React.useState<Failure | null>(null);
@@ -135,6 +148,11 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
     ? changed.length > 0 || draft.title !== '' || draft.content !== ''
     : changed.length > 0;
   useUnsavedChangesGuard(dirty);
+  useKeepInput<EditorInput>(
+    base?.id ?? NEW_RECORD,
+    base?.revision ?? 0,
+    dirty ? { draft, reason, projectId } : null,
+  );
 
   const semantic = !creating && isSemantic(changed);
   const reasonRequired = semantic;

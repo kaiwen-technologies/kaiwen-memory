@@ -5,6 +5,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -21,12 +22,19 @@ import {
   StatusIndicator,
   toast,
 } from '@kaiwen-technologies/ui';
-import { PaletteIcon, RotateCcwIcon } from 'lucide-react';
+import { EyeOffIcon, PaletteIcon, RotateCcwIcon } from 'lucide-react';
 import * as React from 'react';
 import { useLocale, useTheme } from '../../state/appearance';
 import { isThemePreference } from '../../state/preferences';
 import { useDaemonConnection } from '../../state/platform';
-import { SCENARIO_IDS, isScenarioId } from '../data/scenarios';
+import { useHasPrivacyBoundary } from '../../state/privacy-boundary';
+import {
+  DELAYED_CHANGE_MS,
+  PRIVACY_SIGNAL_MODES,
+  SCENARIO_IDS,
+  isPrivacySignalMode,
+  isScenarioId,
+} from '../data/scenarios';
 import { useDemo } from './DemoContext';
 
 /**
@@ -78,6 +86,63 @@ export function ScenarioSelect() {
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/** Desktop build only: simulates what the daemon's privacy change signal can do. */
+export function PrivacySignalMenu() {
+  const { t } = useTranslation();
+  const { store, workspaceId, generation } = useDemo();
+  const [mode, setMode] = React.useState(store.privacySignal);
+  const [seen, setSeen] = React.useState(generation);
+  if (seen !== generation) {
+    setSeen(generation);
+    setMode(store.privacySignal);
+  }
+  if (!useHasPrivacyBoundary()) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button variant="outline" size="sm" />}
+        data-slot="privacy-signal"
+      >
+        <EyeOffIcon aria-hidden="true" />
+        {t('product.shell.privacy.signal')}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-64">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t('product.shell.privacy.change')}</DropdownMenuLabel>
+          <DropdownMenuItem onClick={() => store.simulateRedaction(workspaceId)}>
+            {t('product.shell.privacy.changeNow')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => {
+              setTimeout(() => store.simulateRedaction(workspaceId), DELAYED_CHANGE_MS);
+            }}
+          >
+            {t('product.shell.privacy.changeLater')}
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t('product.shell.privacy.answers')}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={mode}
+            onValueChange={(v) => {
+              if (!isPrivacySignalMode(v)) return;
+              store.setPrivacySignal(v);
+              setMode(v);
+            }}
+          >
+            {PRIVACY_SIGNAL_MODES.map((v) => (
+              <DropdownMenuRadioItem key={v} value={v}>
+                {t(`product.shell.privacy.mode.${v}`)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -247,6 +312,7 @@ export function DemoBar() {
     >
       <DemoIndicator />
       <div className="ms-auto flex flex-wrap items-center gap-2">
+        <PrivacySignalMenu />
         <ScenarioSelect />
         <ResetDemoButton />
       </div>

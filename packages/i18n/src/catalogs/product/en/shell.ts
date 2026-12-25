@@ -67,6 +67,28 @@ export const shellEn = {
       redacted: 'A whole project was redacted by its owner: its content is gone.',
     },
   },
+  privacy: {
+    checking: 'Checking whether the content may be shown',
+    unavailableTitle: 'Content is hidden',
+    unavailableBody:
+      'The simulated service has not confirmed for a while that the content may still be shown. It returns with the next confirmation.',
+    refusedTitle: 'You no longer have access',
+    refusedBody:
+      'The simulated service refused access to this workspace. Its content was discarded.',
+    otherWorkspace: 'Open another workspace',
+    signal: 'Privacy signal (simulated)',
+    change: 'Simulate a change',
+    changeNow: 'Redact the newest memory now',
+    changeLater: 'Redact it in 10 seconds',
+    answers: 'Answers of the service',
+    mode: {
+      normal: 'Normal',
+      slow: 'Slow (1.5 s, still counts)',
+      late: 'Too late (3 s)',
+      silent: 'No answer',
+      refused: 'Access refused',
+    },
+  },
   menu: {
     label: 'Demo controls',
     reset: 'Reset demo',
