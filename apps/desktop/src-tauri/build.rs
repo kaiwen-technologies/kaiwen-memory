@@ -1,6 +1,6 @@
 fn main() {
-    // No application command exists. The empty list keeps it that way in the permission files: a command added
-    // later is refused until it is listed here and allowed in a capability.
+    // No application command exists. `permissions/none.toml` makes Tauri refuse one that is added later, until a
+    // permission and a capability allow it; the empty list alone would not (see the test in boundary.rs).
     let manifest = tauri_build::AppManifest::new().commands(&[]);
     let attributes = tauri_build::Attributes::new().app_manifest(manifest);
     if let Err(error) = tauri_build::try_build(attributes) {

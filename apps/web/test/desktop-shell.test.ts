@@ -52,15 +52,29 @@ describe('desktop shell boundary', () => {
   it('gives the webview no network on Windows, where a cancelled page change still sends its request', () => {
     const [main, ...others] = config.app.windows;
     expect(others).toEqual([]);
-    expect(main.additionalBrowserArgs).toContain('--host-resolver-rules="MAP * ~NOTFOUND"');
-    expect(main.additionalBrowserArgs).toContain(
-      '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+    expect(main.additionalBrowserArgs).toBe(
+      '--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --host-resolver-rules="MAP * ~NOTFOUND" --webrtc-ip-handling-policy=disable_non_proxied_udp',
     );
-    expect(main.additionalBrowserArgs).not.toMatch(/remote-debugging|disable-web-security|EXCLUDE/);
+    expect(main.url).toBe('app');
     expect(main.devtools).toBe(false);
   });
 
   it('embeds the interface, makes no installer and opens no development server', () => {
+    // Tauri also merges `tauri.<system>.conf.json`, and Cargo reads `.cargo/config.toml`
+    expect(
+      readdirSync(shell)
+        .filter((name) => !['target', 'gen'].includes(name))
+        .sort(),
+    ).toEqual([
+      'Cargo.lock',
+      'Cargo.toml',
+      'build.rs',
+      'capabilities',
+      'icons',
+      'permissions',
+      'src',
+      'tauri.conf.json',
+    ]);
     expect(config.build).toEqual({ frontendDist: '../dist' });
     expect(config.bundle.active).toBe(false);
     expect(config).not.toHaveProperty('plugins');
@@ -69,6 +83,7 @@ describe('desktop shell boundary', () => {
 
   it('has the two approved direct dependencies and no others', () => {
     const manifest = text('Cargo.toml');
+    expect(manifest).not.toMatch(/^\[(features|patch|replace)/m);
     const direct = [...manifest.matchAll(/^([\w-]+) = \{ version = "([^"]+)"(.*)\}$/gm)].map(
       ([, name, version, rest]) => `${name} ${version}${rest}`,
     );
@@ -95,14 +110,42 @@ describe('desktop shell boundary', () => {
     expect(text('Cargo.lock')).not.toMatch(/name = "(tauri-plugin|rusqlite)/);
   });
 
+  it('refuses page changes, new windows, downloads and device permissions', () => {
+    const main = text('src/main.rs').replace(/\s+/g, ' ');
+    expect(main).toContain(
+      [
+        'WebviewWindowBuilder::from_config(app, &config)?',
+        '.on_navigation(boundary::is_bundled_page)',
+        '.on_new_window(|_, _| NewWindowResponse::Deny)',
+        '.on_download(|_, _| false)',
+        '.on_permission_request(|_, _| PermissionResponse::Deny)',
+        '.build()?;',
+      ].join(' '),
+    );
+    expect(main.match(/WebviewWindowBuilder::|WindowBuilder::|WebviewBuilder::/g)).toHaveLength(1);
+  });
+
+  it('would refuse a command that is added later, and allows none', () => {
+    expect(readdirSync(join(shell, 'permissions'))).toEqual(['none.toml']);
+    const permission = text('permissions/none.toml').replace(/^#.*\n/gm, '');
+    expect(permission).toBe(
+      '[[permission]]\nidentifier = "no-command"\ndescription = "Allows no command."\n',
+    );
+  });
+
   it('registers no command and touches no daemon, token, file, process or network', () => {
     const files = [...sources(join(shell, 'src'), /\.rs$/), join(shell, 'build.rs')];
     expect(files.length).toBeGreaterThanOrEqual(3);
     const forbidden =
-      /tauri::command|#\[command|invoke_handler|generate_handler|\.plugin\(|register_\w*uri_scheme|std::(net|fs|env|process::Command)|TcpStream|unsafe |KAIWEN_|\.token|Bearer|Authorization|open_devtools|initialization_script|\beval\(/;
+      /tauri::command|#\[command|invoke_handler|generate_handler|\.plugin\(|register_\w*uri_scheme|std::(net|fs|env|process::Command)|std::\{|TcpStream|unsafe |KAIWEN_|\.token|Bearer|Authorization|open_devtools|initialization_script|\beval\(/;
     for (const file of files) {
       // the unit tests at the end of a file name the refused addresses
-      const code = readFileSync(file, 'utf8').split('#[cfg(test)]')[0]!;
+      const [code, tests, ...more] = readFileSync(file, 'utf8').split('#[cfg(test)]') as [
+        string,
+        ...string[],
+      ];
+      expect(more).toEqual([]);
+      expect(tests ?? '\nmod tests {').toMatch(/^\r?\nmod tests \{/);
       expect(code.match(forbidden)?.[0], relative(repo, file)).toBeUndefined();
       expect(code, relative(repo, file)).not.toMatch(/127\.0\.0\.1|\b7077\b/);
     }

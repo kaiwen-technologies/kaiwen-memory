@@ -15,6 +15,7 @@ on:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - rust-toolchain.toml
+      - scripts/desktop-smoke-linux.sh
       - .github/workflows/desktop.yml
   push:
     branches: [main]
@@ -27,6 +28,7 @@ on:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - rust-toolchain.toml
+      - scripts/desktop-smoke-linux.sh
       - .github/workflows/desktop.yml
   workflow_dispatch:
 

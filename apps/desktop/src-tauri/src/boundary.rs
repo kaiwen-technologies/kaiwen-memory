@@ -61,6 +61,19 @@ mod tests {
         }
     }
 
+    /// Without a manifest for the program itself (`__app-acl__`), Tauri skips the permission check for its commands.
+    #[test]
+    fn a_command_added_later_needs_a_permission() {
+        let manifests = include_str!(concat!(env!("OUT_DIR"), "/acl-manifests.json"));
+        assert!(manifests.contains(r#""__app-acl__":"#));
+        assert!(manifests.contains(r#""no-command""#));
+        let capabilities = include_str!(concat!(env!("OUT_DIR"), "/capabilities.json"));
+        assert!(
+            capabilities.contains(r#""permissions":[]"#),
+            "{capabilities}"
+        );
+    }
+
     /// The configuration as Tauri reads it, not as text.
     #[test]
     fn the_configuration_is_the_strict_one() {
@@ -79,6 +92,7 @@ mod tests {
             panic!("exactly one window");
         };
         assert_eq!(window.label, MAIN_WINDOW);
+        assert_eq!(window.url.to_string(), "app");
         assert!(!window.create, "main.rs builds it with the handlers");
         assert_eq!(window.devtools, Some(false));
         assert!(!window.browser_extensions_enabled);

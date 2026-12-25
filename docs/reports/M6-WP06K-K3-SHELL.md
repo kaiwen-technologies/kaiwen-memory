@@ -10,7 +10,7 @@
 |---|---|
 | Window, blocked navigation, new windows, downloads and device permissions | `src/main.rs`, `src/boundary.rs` |
 | Content policy, browser settings | `tauri.conf.json` |
-| Permissions (empty) | `capabilities/main.json` |
+| Permissions: none granted; a command added later is refused until one is | `capabilities/main.json`, `permissions/none.toml` |
 | Build of the interface | `apps/web/vite.desktop.config.ts` |
 | Boundary tests in the required `frontend` check | `apps/web/test/desktop-shell.test.ts` |
 | Builds on three systems, not a required check | `.github/workflows/desktop.yml` |
@@ -36,7 +36,8 @@ cd apps/desktop/src-tauri && cargo run --release --locked
 ## Findings of the tests in the real window
 
 1. **A cancelled navigation still sends its request.** On WebView2 159 `location.href = "http://127.0.0.1:…/?secret"` reached the server although the shell cancels it. Other versions were not compared. The content policy has no rule for this, nor for `preconnect` and WebRTC. The browser process is therefore started with `--host-resolver-rules="MAP * ~NOTFOUND"` and `--webrtc-ip-handling-policy=disable_non_proxied_udp`. After that nothing arrived: no request, no connection, no UDP packet. **These two switches work on Windows only.** On macOS and Linux this way out is untested and must be closed before K4.
-2. The frozen prototype and the style element of Base UI, see above.
+2. **An empty command list protects nothing.** Without a permission manifest of its own, Tauri lets the page call every command that the program registers. `permissions/none.toml` creates that manifest; an unknown command is now refused with "not allowed by ACL". Found by the review below, before any command existed.
+3. The frozen prototype and the style element of Base UI, see above.
 
 ## Tests in the real window
 
@@ -73,6 +74,10 @@ Same computer, power plan "High performance", interface files included in the pr
 
 The files were already in the memory of the system. **A start after a reboot is not measured.** The plain sum of the working sets is 434 MB, but it counts shared pages several times.
 
+## Review
+
+One separate AI agent that did not write the code reviewed the change. No P0; one P1 (finding 2 above) and two P2 (tests that could pass although the boundary was broken) were fixed with tests. This is advisory and **not** the human review K2.
+
 ## Dependencies
 
 Two direct crates: `tauri` 2.13.1 (`default-features = false`; `wry`, `custom-protocol`; Windows `common-controls-v6`; Linux `x11`) and `tauri-build` 2.8.1. No plugin, no npm package; the root `Cargo.lock` and `pnpm-lock.yaml` are unchanged.
@@ -91,5 +96,7 @@ Two direct crates: `tauri` 2.13.1 (`default-features = false`; `wry`, `custom-pr
 ## Not checked
 
 - Sleep, screen lock, start after a reboot, other physical screens, a screen reader: they need a person.
+- The browser's own context menu is on (copy, paste, reload, print). Decide before real data.
+- `light-dark()` in charts needs WebKit of Safari 17.5 or WebKitGTK 2.44. No chart uses colours per theme yet.
 - macOS and Linux: only CI, once the branch is pushed. No real device.
 - Hiding content when the window is hidden, and the privacy signal: the next step, on synthetic events.
