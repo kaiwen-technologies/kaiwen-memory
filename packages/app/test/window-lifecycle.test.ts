@@ -53,11 +53,13 @@ describe('watchWindow', () => {
     expect(events).toEqual([]);
   });
 
-  it('focus without hiding is only a reason to ask; after a lost message it shows the window', () => {
+  it('focus is only a reason to ask, and shows nothing that the shell hides', () => {
     window.dispatchEvent(new Event('focus'));
     expect(events).toEqual(['focused']);
     native('hidden');
     window.dispatchEvent(new Event('focus'));
+    expect(events).toEqual(['focused', 'hidden']);
+    native('shown');
     expect(events).toEqual(['focused', 'hidden', 'shown']);
   });
 

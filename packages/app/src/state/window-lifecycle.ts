@@ -3,19 +3,20 @@
  *
  * - Minimising: WebView2 tells the page nothing (measured, docs/reports/M6-WP06K-WINDOW-PRIVACY.md), so the desktop
  *   shell sends `NATIVE_WINDOW_EVENT`. Other webviews and browsers fire `visibilitychange`.
- * - Sleep and screen lock: no desktop system tells Tauri 2 about them. Timers that did not run show it afterwards.
+ * - Sleep and screen lock: on Windows the shell takes the page off the window before they begin and sends the same
+ *   event. Elsewhere nobody tells the page in time; timers that did not run show it afterwards.
  *
  * All of these signals only hide content or ask for a check. A forged one can show nothing.
  */
 
 /** Sent by apps/desktop/src-tauri/src/lifecycle.rs; `detail` is `hidden` or `shown`. */
 export const NATIVE_WINDOW_EVENT = 'kaiwen:window';
-/** `<html data-window="hidden">`, set with the event: it is still there for code that is loaded later. */
-const nativeState = () => document.documentElement.dataset.window;
+/** `<html data-window>`, set with the event: it is still there for code that is loaded later. */
+const nativeState = () => document.documentElement.dataset.window ?? 'shown';
 
-const TICK_MS = 1_000;
+const TICK_MS = 250;
 /** A tick this late means that the computer slept or the page was suspended. A busy page may be a little late. */
-export const SUSPENDED_AFTER_MS = 4_000;
+export const SUSPENDED_AFTER_MS = 2_000;
 
 export interface WindowLifecycleHandlers {
   /** Nobody can see the window: minimised, on a hidden tab, or suspended. */
@@ -30,7 +31,7 @@ export interface WindowLifecycleHandlers {
 
 /** Returns the function that stops watching. */
 export function watchWindow(on: WindowLifecycleHandlers): () => void {
-  let nativeHidden = nativeState() === 'hidden';
+  let nativeHidden = nativeState() !== 'shown';
   let visible = !nativeHidden && document.visibilityState !== 'hidden';
   const update = () => {
     const now = !nativeHidden && document.visibilityState !== 'hidden';
@@ -46,11 +47,8 @@ export function watchWindow(on: WindowLifecycleHandlers): () => void {
     update();
   };
   const onFocus = () => {
-    // a minimised window cannot have the focus: this also helps when the shell's message got lost
-    const was = visible;
-    nativeHidden = false;
-    update();
-    if (was && visible) on.focused();
+    // no proof that the window may be shown: it gets the focus before the shell says so, for example after a lock
+    if (visible) on.focused();
   };
   /** `freeze` and `pagehide` come before the page stops: the last picture must not hold content. */
   const onStop = () => on.hidden();

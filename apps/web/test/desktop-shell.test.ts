@@ -126,7 +126,7 @@ describe('desktop shell boundary', () => {
         '.on_new_window(|_, _| NewWindowResponse::Deny)',
         '.on_download(|_, _| false)',
         '.on_permission_request(|_, _| PermissionResponse::Deny)',
-        '.on_page_load(|window, _| lifecycle::page_loaded(&window))',
+        '.on_page_load(|_, _| lifecycle::page_loaded())',
         '.build()?;',
       ].join(' '),
     );
@@ -141,28 +141,44 @@ describe('desktop shell boundary', () => {
     );
   });
 
-  it('runs two constant scripts in the page, which hide it or ask for a check', () => {
+  it('runs three constant scripts in the page, which hide it, ask for a check or read one word', () => {
     const files = sources(join(shell, 'src'), /\.rs$/);
-    const calls = files.flatMap(
-      (file) => readFileSync(file, 'utf8').match(/\beval\w*\([^)]*\)/g) ?? [],
+    const calls = files.flatMap((file) =>
+      [...readFileSync(file, 'utf8').matchAll(/\beval\w*\(\s*(\w+)/g)].map(([, script]) => script),
     );
-    expect(calls).toEqual(['eval(script)']);
+    expect(calls).toEqual(['COVER', 'SHOWN', 'DRAWN']);
     const lifecycle = text('src/lifecycle.rs');
     const event = (detail: string) =>
-      `document.documentElement.dataset.window = '${detail}'; window.dispatchEvent(new CustomEvent('${NATIVE_WINDOW_EVENT}', { detail: '${detail}' }))`;
-    expect([...lifecycle.matchAll(/&str =\s*"([^"]*)";/g)].map(([, script]) => script)).toEqual([
-      event('hidden'),
-      event('shown'),
-    ]);
+      `window.dispatchEvent(new CustomEvent('${NATIVE_WINDOW_EVENT}', { detail: '${detail}' }))`;
+    const scripts = [...lifecycle.matchAll(/&str =\s*"([^"]*)";/g)].map(([, script]) => script);
+    expect(scripts).toHaveLength(3);
+    expect(scripts[0]).toContain(`root.dataset.window = 'hidden'; ${event('hidden')}`);
+    expect(scripts[1]).toBe("document.documentElement.dataset.window === 'covered'");
+    expect(scripts[2]).toContain(`dataset.window = 'shown'; ${event('shown')}`);
     expect(lifecycle).not.toContain('format!');
     expect(desktopEnv).toEqual({ prototype: '1', boundary: '1' });
+  });
+
+  it('calls few system functions, in one file, to hide the page and to hear about sleep and the lock', () => {
+    const curtain = text('src/curtain.rs');
+    expect([...curtain.matchAll(/\bfn (\w+)\([^)]*\)[^{;]*;/g)].map(([, name]) => name)).toEqual([
+      'FindWindowExW',
+      'ShowWindow',
+      'RegisterSuspendResumeNotification',
+      'SetWindowSubclass',
+      'RemoveWindowSubclass',
+      'DefSubclassProc',
+      'WTSRegisterSessionNotification',
+      'WTSUnRegisterSessionNotification',
+      'DwmFlush',
+    ]);
   });
 
   it('registers no command and touches no daemon, token, file, process or network', () => {
     const files = [...sources(join(shell, 'src'), /\.rs$/), join(shell, 'build.rs')];
     expect(files.length).toBeGreaterThanOrEqual(3);
     const forbidden =
-      /tauri::command|#\[command|invoke_handler|generate_handler|\.plugin\(|register_\w*uri_scheme|std::(net|fs|env|process::Command)|std::\{|TcpStream|unsafe |KAIWEN_|\.token|Bearer|Authorization|open_devtools|initialization_script/;
+      /tauri::command|#\[command|invoke_handler|generate_handler|\.plugin\(|register_\w*uri_scheme|std::(net|fs|env|process::Command)|std::\{|TcpStream|KAIWEN_|\.token|Bearer|Authorization|open_devtools|initialization_script/;
     for (const file of files) {
       // the unit tests at the end of a file name the refused addresses
       const [code, tests, ...more] = readFileSync(file, 'utf8').split('#[cfg(test)]') as [
@@ -170,7 +186,8 @@ describe('desktop shell boundary', () => {
         ...string[],
       ];
       expect(more).toEqual([]);
-      expect(tests ?? '\nmod tests {').toMatch(/^\r?\nmod tests \{/);
+      expect(tests ?? '\nmod tests {').toMatch(/^\r?\n *mod tests \{/);
+      if (!file.endsWith('curtain.rs')) expect(code).not.toMatch(/\bunsafe\b/);
       expect(code.match(forbidden)?.[0], relative(repo, file)).toBeUndefined();
       expect(code, relative(repo, file)).not.toMatch(/127\.0\.0\.1|\b7077\b/);
     }

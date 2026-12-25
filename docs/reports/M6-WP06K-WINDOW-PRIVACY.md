@@ -8,7 +8,8 @@ The desktop build shows content only while the window can be seen **and** a rece
 
 | Part | Where |
 |---|---|
-| Tells the page that the window was minimised or came back | `apps/desktop/src-tauri/src/lifecycle.rs` |
+| Decides when to hide and when the page may be seen again; talks to the page | `apps/desktop/src-tauri/src/lifecycle.rs` |
+| Takes the page off the window, hears about sleep and the lock (Windows) | `apps/desktop/src-tauri/src/curtain.rs` |
 | Collects all signs that the window is hidden, focused or was asleep | `packages/app/src/state/window-lifecycle.ts` |
 | Checks, removes the content, covers | `packages/app/src/state/privacy-boundary.tsx`, rules in `packages/ui/src/styles/index.css` |
 | Unsaved input of the memory editor and the settings survives hiding, not a redaction | `packages/app/src/prototype/shell/kept-input.ts` |
@@ -18,12 +19,13 @@ The desktop build shows content only while the window can be seen **and** a rece
 
 | Event | How it is noticed | What the window does |
 |---|---|---|
-| Minimised | message of the shell; `visibilitychange` where it exists | covers in the same step, removes the content |
-| Shown again | the same, or the focus | stays covered until a check that started **afterwards** succeeds |
+| Minimised | window event of the shell | the shell takes the page off the window; the page covers and removes its content |
+| Shown again | the same | the page draws its cover first, then the shell puts it back; the content waits for a check that started **afterwards** |
 | Focus lost, window still visible | `blur` | nothing: another person can see the window as before, and checks go on every 5 s |
 | Focus back | `focus` | asks at once, does not hide |
-| Sleep, or the page was suspended | a one-second timer that is more than 4 s late, or a clock that was set back | covers until a new check succeeds |
-| Screen lock | not reported by any system to Tauri 2 | checks go on; if the computer sleeps, as above |
+| Sleep (Windows) | message of the system **before** it sleeps | as minimised, and as shown again after waking |
+| Screen lock, other user, end of a remote session (Windows) | message of the system | the same. A computer that wakes up locked stays covered until it is unlocked |
+| Sleep without a message: macOS, Linux | a timer that is more than 2 s late, or a clock that was set back | covers until a new check succeeds; **the old picture is seen first** |
 | Text redacted elsewhere | the signal changes | removes and discards within 5 s |
 | No answer, late answer, daemon gone | 2 s limit, content at most 10 s old | hides the content; it returns with the next answer |
 | Access refused | 403 | discards; only another workspace can be opened |
@@ -33,7 +35,11 @@ The desktop build shows content only while the window can be seen **and** a rece
 | Decision | Reason |
 |---|---|
 | **The shell reports minimising** | WebView2 does not: `document.visibilityState` stays `visible` and there is no `visibilitychange`. A page that relies on it never hides anything on Windows |
-| Two constant scripts instead of a command or Tauri's events | the page gets no permission; the scripts carry no data. A forged event can only hide content or cause a check |
+| Three constant scripts instead of a command or Tauri's events | the page gets no permission; the scripts carry no data, and the one answer is whether the cover was drawn. A forged event can only hide content or cause a check |
+| **The shell hides the page itself** | after sleep the last picture is on the screen before any program runs, so the page is always too late |
+| Hiding the child window, not the webview | a hidden webview stops drawing. This way the page draws its cover while nobody sees it (212 pictures in 1.5 s, measured) |
+| Nine functions of Windows declared by hand | no new dependency. `unsafe` stays forbidden in every other file; a test lists the functions |
+| No answer, no picture | when the page does not report its cover, the window stays empty |
 | A cover by stylesheet first, then removal | dialogs, menus and notifications live outside the content; the attribute works for the next picture, whatever React still has to do |
 | Notifications and the command palette are closed too | they live outside the content; a notification can name a record, the palette holds what was typed. A confirmation that arrives while the window is hidden is lost |
 | Losing the focus hides nothing | two windows side by side are normal work, and the age limit still holds |
@@ -56,9 +62,23 @@ Windows 11 Home, WebView2 159.0.4402.78, release build, a plain backdrop behind 
 
 Automated: `packages/app/test/window-lifecycle.test.ts`, `packages/app/test/prototype/privacy-boundary.test.tsx`, `packages/api-client/test/freshness.test.tsx`, `apps/web/test/desktop-shell.test.ts` and a Rust test in `lifecycle.rs`.
 
+### The old picture after sleep
+
+The first version relied on the page's timer, and this report called the gap "up to about one second". That was an estimate. Measured by freezing all processes of the program for 4.6 s and letting them run again, seven times: **the old text was drawn once more every time and stood there for 16 to 53 ms** after the processes ran, plus the time before that, when the picture is on the screen and no program runs. A sleep of less than 4 s was not noticed at all. This is a fault, not a tolerance.
+
+| After the change, answer of the check delayed by 1.5 s | Pictures with old text |
+|---|---|
+| Sleep message, frozen for 0.9 s and for 5 s, wake message | 0 of 144, 0 of 280 |
+| The same without the messages (what macOS and Linux have) | 1 of 150 |
+| Messages for sleep, lock and user switch; minimising | none in the pictures of the window; hidden after 15 to 64 ms |
+
+The messages were sent to the window by a test, and only the window was photographed. **A real sleep and a real lock are not tested yet.**
+
 ## Limits
 
-- **After sleep the old text can be on the screen for up to about one second**, until the timer runs. The same holds after a screen lock without sleep: the text was never removed. K4 can ask Windows for its session and power messages in the native part.
+- **macOS and Linux have no such protection**: there the old picture is seen after sleep, as described above. This must be solved before K4 on these systems.
+- Windows gives a program about two seconds before it sleeps. When the power fails or the battery is empty there may be no message; then the timer is the only protection.
+- While the page is off the window, the window is white, also in the dark theme.
 - The text stays in the memory of the page while the window is hidden, so that it can return at once after a check. It is discarded after a redaction, a refusal or a change of the vault.
 - The preview in the task bar and the task switcher belongs to Windows. What it keeps of a minimised window is not tested.
 - A window that is covered by another one, or on another virtual desktop, counts as visible. The checks go on.
