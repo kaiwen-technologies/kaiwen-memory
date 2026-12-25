@@ -146,8 +146,13 @@ describe('desktop shell boundary', () => {
     const calls = files.flatMap((file) =>
       [...readFileSync(file, 'utf8').matchAll(/\beval\w*\(\s*(\w+)/g)].map(([, script]) => script),
     );
-    expect(calls).toEqual(['COVER', 'SHOWN', 'DRAWN']);
-    const lifecycle = text('src/lifecycle.rs');
+    expect(calls).toEqual(['script', 'script']);
+    const [lifecycle] = text('src/lifecycle.rs').split('#[cfg(test)]') as [string];
+    expect([...lifecycle.matchAll(/page\.(run|ask)\((\w+)/g)].map((m) => m[2])).toEqual([
+      'COVER',
+      'SHOWN',
+      'DRAWN',
+    ]);
     const event = (detail: string) =>
       `window.dispatchEvent(new CustomEvent('${NATIVE_WINDOW_EVENT}', { detail: '${detail}' }))`;
     const scripts = [...lifecycle.matchAll(/&str =\s*"([^"]*)";/g)].map(([, script]) => script);

@@ -60,7 +60,7 @@ Windows 11 Home, WebView2 159.0.4402.78, release build, a plain backdrop behind 
 | The boundary tests of the shell report (commands, network, scripts, navigation) | repeated, all refused |
 | 116 views of 29 addresses | no error, no sideways scrolling, no policy violation |
 
-Automated: `packages/app/test/window-lifecycle.test.ts`, `packages/app/test/prototype/privacy-boundary.test.tsx`, `packages/api-client/test/freshness.test.tsx`, `apps/web/test/desktop-shell.test.ts` and a Rust test in `lifecycle.rs`.
+Automated: `packages/app/test/window-lifecycle.test.ts`, `packages/app/test/prototype/privacy-boundary.test.tsx`, `packages/api-client/test/freshness.test.tsx`, `apps/web/test/desktop-shell.test.ts` and Rust tests in `lifecycle.rs` and `curtain.rs` (the order of closing, covering, opening and telling, with a fake window).
 
 ### The old picture after sleep
 
@@ -68,9 +68,9 @@ The first version relied on the page's timer, and this report called the gap "up
 
 | After the change, answer of the check delayed by 1.5 s | Pictures with old text |
 |---|---|
-| Sleep message, frozen for 0.9 s and for 5 s, wake message | 0 of 144, 0 of 280 |
-| The same without the messages (what macOS and Linux have) | 1 of 150 |
-| Messages for sleep, lock and user switch; minimising | none in the pictures of the window; hidden after 15 to 64 ms |
+| Sleep message, frozen for 0.9 s and for 5 s, wake message | 0 of 144, 0 of 280; final build, 5 s: 0 of 143 |
+| The same without the messages (what macOS and Linux have) | 1 of 150; final build: 2 of 290 |
+| Messages for sleep, lock and user switch; minimising | none in the pictures of the window; hidden after 10 to 64 ms |
 
 The messages were sent to the window by a test, and only the window was photographed. **A real sleep and a real lock are not tested yet.**
 
@@ -83,6 +83,7 @@ The messages were sent to the window by a test, and only the window was photogra
 - The preview in the task bar and the task switcher belongs to Windows. What it keeps of a minimised window is not tested.
 - A window that is covered by another one, or on another virtual desktop, counts as visible. The checks go on.
 - ADR-0057 wants the check in the Rust process, because browsers slow the timers of hidden pages. Here it runs in the page, on synthetic data; the native part belongs to K4.
+- After the return the keyboard focus is at the start of the page, not in the field that had it.
 - Other input, such as a search text or a filter, is lost when the window is minimised.
 - Two effects of a simulation: the demo loses its state at a restart, and `privacy_state` answers from the page itself.
 
@@ -98,4 +99,6 @@ One separate AI agent that did not write the code read the first version. No P0 
 2. A save whose answer came while the window was hidden could be made twice. The input now keeps the key of the request, so the service answers with the first result.
 3. "Unsaved input survives" was true for the memory editor only. The settings do it too now, and other input is named under limits.
 
-Also fixed: the cover says after 2 s that no answer came instead of showing "checking" for ever; a message of the shell that comes before the interface is ready is not lost; another data source starts a new session; two tests could pass for the wrong reason. The fixes were tested, not reviewed again. This is advisory and **not** the human review K2.
+Also fixed: the cover says after 2 s that no answer came instead of showing "checking" for ever; a message of the shell that comes before the interface is ready is not lost; another data source starts a new session; two tests could pass for the wrong reason.
+
+A second focused review looked at these fixes and at the native part. No P0 or P1. Two P2, fixed with tests: a new memory could still be made twice when the draft was edited after the return (the unanswered request is now finished first, with its own key), and no test covered the order of the native steps. Two P3, fixed: the message that the window is shown could get lost, and edits after saving a new memory were lost. These last fixes were tested, not reviewed again. This is advisory and **not** the human review K2.

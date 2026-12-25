@@ -301,10 +301,21 @@ describe('privacy boundary of the desktop build', () => {
       expect(store.data.memories.length).toBe(count + 1);
       send('shown');
       await pass(1_000);
+      expect(create, 'asked again with the same key').toHaveBeenCalledTimes(2);
+      expect(create.mock.calls[1]?.[2]).toBe(create.mock.calls[0]?.[2]);
+      expect(store.data.memories.length).toBe(count + 1);
       expect(box()?.value).toBe(typed);
+
+      // an edit now changes the record that exists
+      act(() => void fireEvent.change(box()!, { target: { value: 'typed later' } }));
+      send('hidden');
+      send('shown');
+      await pass(1_000);
+      expect(box()?.value, 'also edits after the save survive').toBe('typed later');
       await save();
       expect(create).toHaveBeenCalledTimes(2);
       expect(store.data.memories.length).toBe(count + 1);
+      expect(store.data.memories.some((m) => m.content === 'typed later')).toBe(true);
     });
 
     it('settings too', async () => {

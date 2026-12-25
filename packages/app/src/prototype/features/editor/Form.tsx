@@ -84,6 +84,8 @@ interface EditorInput {
   readonly base: Memory | null;
   /** Of a save whose answer never reached this form: the same request again must not write twice. */
   readonly key: string | undefined;
+  /** A save that had not been answered yet: it is finished before anything can be edited. */
+  readonly unanswered: SaveVars | undefined;
 }
 
 interface SaveVars {
@@ -130,7 +132,7 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
     kept ? kept.projectId : demo.projectId,
   );
   const [errors, setErrors] = React.useState<ReturnType<typeof validate>>({});
-  const [reviewOpen, setReviewOpen] = React.useState(false);
+  const [reviewOpen, setReviewOpen] = React.useState(kept?.unanswered !== undefined);
   const [failure, setFailure] = React.useState<Failure | null>(null);
   const [saved, setSaved] = React.useState<Saved | null>(null);
   // After a save the review dialog closes and its opener is replaced; focus the confirmation so keyboard and screen
@@ -152,9 +154,6 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
     ? changed.length > 0 || draft.title !== '' || draft.content !== ''
     : changed.length > 0;
   useUnsavedChangesGuard(dirty);
-  useKeepInput<EditorInput>(base?.id ?? NEW_RECORD, () =>
-    dirty ? { draft, reason, projectId, base, key: idem.peek() } : null,
-  );
 
   const semantic = !creating && isSemantic(changed);
   const reasonRequired = semantic;
@@ -252,52 +251,76 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
     setReviewOpen(true);
   };
 
-  const confirmSave = () => {
-    save.mutate(
-      {
-        mode: creating ? 'create' : 'update',
-        ...(base ? { memoryId: base.id, expectedRevision: base.revision } : {}),
-        draft,
-        projectId,
-        patchFields: changed,
-        reason,
-        key: idem.current(),
+  const confirmSave = () =>
+    send({
+      mode: creating ? 'create' : 'update',
+      ...(base ? { memoryId: base.id, expectedRevision: base.revision } : {}),
+      draft,
+      projectId,
+      patchFields: changed,
+      reason,
+      key: idem.current(),
+    });
+
+  // not `save.isPending`: that is known only after the next render
+  const unanswered = React.useRef<SaveVars | undefined>(undefined);
+  const send = (request: SaveVars) => {
+    unanswered.current = request;
+    save.mutate(request, {
+      onSuccess: (data) => {
+        unanswered.current = undefined;
+        setReviewOpen(false);
+        setFailure(null);
+        setConflict(null);
+        setSaved({
+          commitId: data.commit?.commit_id ?? null,
+          memoryId: data.memory.id,
+          replayed: data.replayed,
+          created: creating,
+        });
+        commitToast(data.commit?.commit_id ?? null, data.replayed);
+        rebase(data.memory);
+        idem.renew();
       },
-      {
-        onSuccess: (data) => {
-          setReviewOpen(false);
-          setFailure(null);
-          setConflict(null);
-          setSaved({
-            commitId: data.commit?.commit_id ?? null,
-            memoryId: data.memory.id,
-            replayed: data.replayed,
-            created: creating,
-          });
-          commitToast(data.commit?.commit_id ?? null, data.replayed);
-          rebase(data.memory);
-          idem.renew();
-        },
-        onError: (error) => {
-          setReviewOpen(false);
-          const api = asApiError(error);
-          const code = api?.code ?? 'INTERNAL';
-          if (code === 'CONFLICT' && base) {
-            setConflict({ base, current: null });
-            void (reload?.() ?? Promise.resolve(undefined)).then((current) =>
-              setConflict((c) => (c ? { ...c, current: current ?? null } : c)),
-            );
-            return;
-          }
-          setFailure({
-            code,
-            ...(api?.field ? { field: api.field } : {}),
-            ...(api?.currentRevision !== undefined ? { currentRevision: api.currentRevision } : {}),
-          });
-        },
+      onError: (error) => {
+        unanswered.current = undefined;
+        setReviewOpen(false);
+        const api = asApiError(error);
+        const code = api?.code ?? 'INTERNAL';
+        if (code === 'CONFLICT' && base) {
+          setConflict({ base, current: null });
+          void (reload?.() ?? Promise.resolve(undefined)).then((current) =>
+            setConflict((c) => (c ? { ...c, current: current ?? null } : c)),
+          );
+          return;
+        }
+        setFailure({
+          code,
+          ...(api?.field ? { field: api.field } : {}),
+          ...(api?.currentRevision !== undefined ? { currentRevision: api.currentRevision } : {}),
+        });
       },
-    );
+    });
   };
+
+  // under the address of the screen: that is what looks for it, also after a new memory got its id
+  useKeepInput<EditorInput>(memory?.id ?? NEW_RECORD, () =>
+    dirty
+      ? {
+          draft,
+          reason,
+          projectId,
+          base,
+          key: idem.peek(),
+          unanswered: unanswered.current,
+        }
+      : null,
+  );
+  // the same request with the same key: the service answers with the first result, or does it now
+  const finishSave = React.useEffectEvent(() => {
+    if (kept?.unanswered) send(kept.unanswered);
+  });
+  React.useEffect(() => finishSave(), []);
 
   const confirmArchive = () => {
     if (!base) return;
