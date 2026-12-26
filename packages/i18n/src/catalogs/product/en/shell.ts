@@ -81,12 +81,17 @@ export const shellEn = {
     changeNow: 'Redact the newest memory now',
     changeLater: 'Redact it in 10 seconds',
     answers: 'Answers of the service',
-    moments: 'Last events (synthetic)',
-    moment: {
-      hidden: 'Hidden in time',
-      late: 'Noticed too late',
-      shown: 'Window shown',
-      content: 'Content back',
+    results: 'Hiding results (synthetic)',
+    result: {
+      none: 'The window has not been hidden since the start.',
+      hidden: 'Hidden: compare the time with your lock',
+      inTime: 'Hidden before the pause',
+      late: 'Too late: hidden after the pause',
+      hiddenAt: 'Hidden: {{time}}',
+      paused: 'The page stopped for {{seconds}} s',
+      contentAt: 'Content back: {{time}}',
+      stillHidden: 'Content still hidden',
+      note: 'This is only what the page knows. If you saw old text on the screen, the test failed.',
     },
     mode: {
       normal: 'Normal',

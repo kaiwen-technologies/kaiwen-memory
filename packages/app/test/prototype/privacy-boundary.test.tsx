@@ -219,6 +219,81 @@ describe('privacy boundary of the desktop build', () => {
     expect(page()).toContain(secret);
   });
 
+  describe('the results a person reads after a real sleep or lock', () => {
+    const results = async () => {
+      const button = screen.getByRole('button', {
+        name: 'Privacy signal (simulated)',
+      });
+      act(() => void fireEvent.click(button));
+      await pass(300);
+      return [...document.querySelectorAll('[data-slot=privacy-results] > li')].map(
+        (li) => li.textContent,
+      );
+    };
+    const sleep = () => vi.setSystemTime(Date.now() + 60_000);
+
+    it('are empty at first, and claim nothing about a lock', async () => {
+      await open();
+      expect(await results()).toEqual([]);
+      send('hidden');
+      await pass(5_000);
+      send('shown');
+      await pass(1_000);
+      const [only, ...others] = await results();
+      expect(only).toMatch(/^Hidden: compare the time.*Content back/);
+      expect(only).not.toContain('stopped');
+      expect(others).toEqual([]);
+    });
+
+    it('are in time when the sleep was announced, although the timers stopped', async () => {
+      await open();
+      send('hidden');
+      sleep();
+      await pass(500);
+      send('shown');
+      await pass(1_000);
+      expect(await results()).toEqual([
+        expect.stringMatching(/^Hidden before the pause.*stopped for 60 s/),
+      ]);
+    });
+
+    it('are in time when the content is back before the timers run', async () => {
+      await open();
+      await pass(250 - (Date.now() % 250) + 5);
+      send('hidden');
+      sleep();
+      send('shown');
+      await pass(20);
+      expect(covered()).toBeNull();
+      await pass(500);
+      expect(await results()).toEqual([
+        expect.stringMatching(/^Hidden before the pause.*stopped for 60 s/),
+      ]);
+    });
+
+    it.each([true, false])('are late without an announcement, told on waking: %s', async (told) => {
+      await open();
+      sleep();
+      if (told) {
+        send('hidden');
+        send('shown');
+      }
+      await pass(1_000);
+      expect(await results()).toEqual([expect.stringMatching(/^Too late.*for 60 s/)]);
+    });
+
+    it('are late for a sleep right after the content came back', async () => {
+      await open();
+      send('hidden');
+      send('shown');
+      await pass(20);
+      sleep();
+      await pass(1_000);
+      const [last] = await results();
+      expect(last).toMatch(/^Too late/);
+    });
+  });
+
   describe('the keyboard focus', () => {
     const away = async () => {
       send('hidden');
@@ -437,6 +512,65 @@ describe('privacy boundary of the desktop build', () => {
         expect(store.data.memories.some((m) => m.content === 'edited after it')).toBe(true);
       },
     );
+
+    it.each([
+      ['the connection is lost', 503, 'DAEMON_UNAVAILABLE'],
+      ['the request is cancelled', 0, 'ABORTED'],
+      ['access is refused for a moment', 403, 'FORBIDDEN'],
+    ])('nor when %s while it is asked again', async (_, status, code) => {
+      await open('/app/memories/new');
+      const title = document.querySelector('main form input')!;
+      act(() => void fireEvent.change(title, { target: { value: 'One' } }));
+      type();
+      const count = store.data.memories.length;
+      const original = DemoStore.prototype.createMemory;
+      const create = vi.spyOn(DemoStore.prototype, 'createMemory');
+      create
+        .mockImplementationOnce(function (this: DemoStore, ...args) {
+          original.apply(this, args);
+          return {
+            ok: false,
+            status: 504,
+            error: { code: 'TIMEOUT', message: 'x' },
+          } as never;
+        })
+        .mockImplementationOnce(
+          () => ({ ok: false, status, error: { code, message: 'x' } }) as never,
+        );
+      await save();
+      await save();
+      act(
+        () =>
+          void fireEvent.change(box()!, {
+            target: { value: 'edited after both' },
+          }),
+      );
+      await save();
+      expect(create).toHaveBeenCalledTimes(3);
+      expect(store.data.memories.length).toBe(count + 1);
+      expect(box()?.value).toBe('edited after both');
+    });
+
+    it('a creation that was refused is sent with the corrected text', async () => {
+      await open('/app/memories/new');
+      const title = document.querySelector('main form input')!;
+      act(() => void fireEvent.change(title, { target: { value: 'One' } }));
+      type();
+      const create = vi.spyOn(DemoStore.prototype, 'createMemory');
+      create.mockImplementationOnce(
+        () =>
+          ({
+            ok: false,
+            status: 400,
+            error: { code: 'INVALID_ARGUMENT', message: 'x' },
+          }) as never,
+      );
+      await save();
+      act(() => void fireEvent.change(box()!, { target: { value: 'corrected' } }));
+      await save();
+      expect(create.mock.calls[1]?.[1]).toMatchObject({ content: 'corrected' });
+      expect(create.mock.calls[1]?.[2]).not.toBe(create.mock.calls[0]?.[2]);
+    });
 
     it('settings too', async () => {
       await open('/app/settings');

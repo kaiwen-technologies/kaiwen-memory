@@ -25,8 +25,8 @@ export interface WindowLifecycleHandlers {
   shown(): void;
   /** It got the focus back and was visible all the time. */
   focused(): void;
-  /** The page did not run for a while, or the clock was set back. */
-  suspended(): void;
+  /** The page did not run for a while, or the clock was set back. `since`: when it last ran for certain. */
+  suspended(since: number): void;
 }
 
 /** Returns the function that stops watching. */
@@ -58,9 +58,10 @@ export function watchWindow(on: WindowLifecycleHandlers): () => void {
   let last = Date.now();
   const tick = setInterval(() => {
     const now = Date.now();
-    const gap = now - last;
+    const since = last;
+    const gap = now - since;
     last = now;
-    if (gap > SUSPENDED_AFTER_MS || gap < 0) on.suspended();
+    if (gap > SUSPENDED_AFTER_MS || gap < 0) on.suspended(since);
   }, TICK_MS);
 
   window.addEventListener(NATIVE_WINDOW_EVENT, onNative);

@@ -12,7 +12,7 @@ import { useBlockCommandPalette } from './command-provider';
 import { rememberFocus, returnFocus, type FocusPlace } from './focus-return';
 import { useInvalidation } from './invalidation-provider';
 import { usePlatform } from './platform';
-import { watchWindow } from './window-lifecycle';
+import { SUSPENDED_AFTER_MS, watchWindow } from './window-lifecycle';
 
 /**
  * On the root element while content is covered: `now` until React has removed the content, then `settled`. The rules
@@ -25,20 +25,25 @@ export const COVER_ATTRIBUTE = 'data-privacy-covered';
 export type PrivacyCoverState = Exclude<PrivacyGateState, 'open'> | 'hidden';
 
 /**
- * For the demo menu, so that a person can check a real sleep or lock without recording the screen. `hidden`: told before
- * it began. `late`: the page noticed afterwards that it had not run. `content`: the content is back.
+ * One time the window was hidden, for the demo menu: a person can check a real sleep or lock without recording the
+ * screen. It says what the page knows. What was on the screen only the person can see.
  */
-export interface PrivacyMoment {
-  readonly kind: 'hidden' | 'late' | 'shown' | 'content';
-  readonly at: number;
+export interface PrivacyEpisode {
+  readonly hiddenAt: number;
+  /** The page did not run for this long, as in a sleep. */
+  readonly pausedMs: number;
+  /** It stopped running before it was told to hide. */
+  readonly late: boolean;
+  /** Undefined while the content is still covered. */
+  readonly contentAt?: number;
 }
-const MOMENTS_KEPT = 8;
+const EPISODES_KEPT = 4;
 
 interface Session {
   readonly workspaceId: string;
   readonly platform: PlatformAdapter;
   readonly gate: PrivacyGate;
-  readonly moments: readonly PrivacyMoment[];
+  readonly episodes: readonly PrivacyEpisode[];
   subscribe(listener: () => void): () => void;
   /** Undefined while content may be shown. */
   cover(): PrivacyCoverState | undefined;
@@ -64,10 +69,20 @@ function startSession(
   let covered = true;
   let hadFocus = false;
   let stopFocus: (() => void) | undefined;
-  const moments: PrivacyMoment[] = [];
-  const note = (kind: PrivacyMoment['kind']) => {
-    moments.push({ kind, at: Date.now() });
-    if (moments.length > MOMENTS_KEPT) moments.shift();
+  const episodes: PrivacyEpisode[] = [];
+  /** Changes the last episode, or begins one when the content came back since. */
+  const note = (change: Partial<PrivacyEpisode>) => {
+    const last = episodes.at(-1);
+    if (last && last.contentAt === undefined)
+      episodes[episodes.length - 1] = { ...last, ...change };
+    else
+      episodes.push({
+        hiddenAt: Date.now(),
+        pausedMs: 0,
+        late: false,
+        ...change,
+      });
+    if (episodes.length > EPISODES_KEPT) episodes.shift();
   };
   // kept with the unsaved input, so a redaction or an ended access drops it too: it can contain the name of a record
   const focus = {
@@ -97,7 +112,8 @@ function startSession(
       hadFocus = place !== undefined;
       if (place && !gate.discardDue()) options.drafts.save(focus, place);
     } else if (!now && covered) {
-      note('content');
+      if (episodes.at(-1)?.contentAt === undefined && episodes.length > 0)
+        note({ contentAt: Date.now() });
       if (hadFocus) stopFocus = returnFocus(options.drafts.get<FocusPlace>(focus)?.value);
       options.drafts.delete(workspaceId, focus.recordId);
       hadFocus = false;
@@ -112,19 +128,29 @@ function startSession(
   const poller = startPrivacyPolling({ gate, check: options.check });
   const offWindow = watchWindow({
     hidden() {
-      note('hidden');
+      note({});
       hidden = true;
       changed();
     },
     shown() {
-      note('shown');
       poller.recheck(); // closes the gate first: the content waits for an answer to a question asked from here on
       hidden = false;
       changed();
     },
     focused: () => poller.checkNow(),
-    suspended() {
-      note('late');
+    suspended(since) {
+      // Told in time, the page hid while its timer still ran; told on waking, only after the whole pause. The content
+      // may already be back when the timer runs again.
+      const afterPause = (at: number) => at - since > SUSPENDED_AFTER_MS;
+      const last = episodes.at(-1);
+      const pausedMs = Math.max(0, Date.now() - since);
+      if (last && (last.contentAt === undefined || afterPause(last.contentAt)))
+        episodes[episodes.length - 1] = {
+          ...last,
+          pausedMs: last.pausedMs + pausedMs,
+          late: last.late || afterPause(last.hiddenAt),
+        };
+      else note({ pausedMs, late: true });
       poller.recheck();
     },
   });
@@ -133,7 +159,7 @@ function startSession(
     workspaceId,
     platform,
     gate,
-    moments,
+    episodes,
     cover,
     subscribe(listener) {
       listeners.add(listener);
@@ -225,9 +251,9 @@ function Cover({ session, children }: { session: Session | null; children: React
   return <div data-privacy-cover="">{children}</div>;
 }
 
-/** The last moments, oldest first; read them when they are shown. */
-export function usePrivacyMoments(): readonly PrivacyMoment[] {
-  return React.useContext(PrivacyContext)?.moments ?? [];
+/** The last times the window was hidden, oldest first; read them when they are shown. */
+export function usePrivacyEpisodes(): readonly PrivacyEpisode[] {
+  return React.useContext(PrivacyContext)?.episodes ?? [];
 }
 
 /** Whether this build has the boundary (the desktop build), to offer its demo controls. */

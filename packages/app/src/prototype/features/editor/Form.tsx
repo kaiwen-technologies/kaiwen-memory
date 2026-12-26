@@ -106,6 +106,15 @@ interface Saved {
   created: boolean;
 }
 
+/**
+ * Whether an error says that the creation was not done. A lost answer, a lost connection or a failure of the service
+ * says nothing. Neither does a refusal of a repeated request that is about the caller or the moment.
+ */
+function wasNotDone(error: ReturnType<typeof asApiError>, repeated: boolean): boolean {
+  if (!error || error.code === 'TIMEOUT' || error.status < 400 || error.status >= 500) return false;
+  return !(repeated && [401, 403, 408, 429].includes(error.status));
+}
+
 type Failure = { code: string; field?: string; currentRevision?: number };
 
 export interface MemoryFormProps {
@@ -252,8 +261,8 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
     setReviewOpen(true);
   };
 
-  // A creation that timed out may have been done. Its request goes first, unchanged, even when the text was edited
-  // since: a new request would make a second memory. (A repeated update cannot: its revision is then an old one.)
+  // A creation without a clear answer may have been done. Its request goes first, unchanged, even when the text was
+  // edited since: a new request would make a second memory. (A repeated update cannot: its revision is then an old one.)
   const confirmSave = () =>
     send(
       unanswered.current?.request ?? {
@@ -269,7 +278,11 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
 
   // not `save.isPending`: that is known only after the next render
   const unanswered = React.useRef<EditorInput['unanswered']>(kept?.unanswered);
+  // its request is sent again as it was, so another project would be ignored
+  const [projectFixed, setProjectFixed] = React.useState(kept?.unanswered !== undefined);
   const send = (request: SaveVars) => {
+    const repeated = unanswered.current !== undefined;
+    setProjectFixed(true);
     unanswered.current = { request, underWay: true };
     save.mutate(request, {
       onSuccess: (data) => {
@@ -291,10 +304,9 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
         setReviewOpen(false);
         const api = asApiError(error);
         const code = api?.code ?? 'INTERNAL';
-        unanswered.current =
-          code === 'TIMEOUT' && request.mode === 'create'
-            ? { request, underWay: false }
-            : undefined;
+        const open = request.mode === 'create' && !wasNotDone(api, repeated);
+        unanswered.current = open ? { request, underWay: false } : undefined;
+        setProjectFixed(open);
         if (code === 'CONFLICT' && base) {
           setConflict({ base, current: null });
           void (reload?.() ?? Promise.resolve(undefined)).then((current) =>
@@ -638,6 +650,7 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
                         <Select
                           items={items}
                           value={projectId ?? NO_PROJECT}
+                          disabled={projectFixed}
                           onValueChange={(v) => {
                             if (typeof v !== 'string') return;
                             setProjectId(v === NO_PROJECT ? null : v);

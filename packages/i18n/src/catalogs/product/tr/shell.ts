@@ -84,12 +84,17 @@ export const shellTr: DeepString<typeof shellEn> = {
     changeNow: 'En yeni bellek kaydını şimdi karart',
     changeLater: '10 saniye sonra karart',
     answers: 'Hizmetin yanıtları',
-    moments: 'Son olaylar (sentetik)',
-    moment: {
-      hidden: 'Zamanında gizlendi',
-      late: 'Geç fark edildi',
-      shown: 'Pencere göründü',
-      content: 'İçerik geri geldi',
+    results: 'Gizleme denemeleri (sentetik)',
+    result: {
+      none: 'Bu açılışta pencere henüz gizlenmedi.',
+      hidden: 'Gizlendi: saati kilit saatiyle karşılaştırın',
+      inTime: 'Zamanında: duraklamadan önce gizlendi',
+      late: 'Geç: duraklamadan sonra gizlendi',
+      hiddenAt: 'Gizlendi: {{time}}',
+      paused: 'Sayfa {{seconds}} sn durdu',
+      contentAt: 'İçerik geri geldi: {{time}}',
+      stillHidden: 'İçerik hâlâ gizli',
+      note: 'Yalnızca sayfanın bildiğini gösterir. Eski metni ekranda gördüyseniz test başarısızdır.',
     },
     mode: {
       normal: 'Normal',

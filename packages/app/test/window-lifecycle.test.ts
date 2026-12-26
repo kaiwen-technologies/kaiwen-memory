@@ -12,6 +12,7 @@ const setVisibility = (state: DocumentVisibilityState) => {
 describe('watchWindow', () => {
   let events: string[];
   let stop: () => void;
+  let since: number;
   beforeEach(() => {
     vi.useFakeTimers();
     visibility = 'visible';
@@ -22,7 +23,10 @@ describe('watchWindow', () => {
       hidden: log('hidden'),
       shown: log('shown'),
       focused: log('focused'),
-      suspended: log('suspended'),
+      suspended(at) {
+        since = at;
+        events.push('suspended');
+      },
     });
   });
   afterEach(() => {
@@ -82,6 +86,7 @@ describe('watchWindow', () => {
     vi.setSystemTime(Date.now() + 60_000); // the computer slept: time passed, timers did not
     vi.advanceTimersByTime(1_000);
     expect(events).toEqual(['suspended']);
+    expect(Date.now() - since).toBeGreaterThan(60_000);
     vi.setSystemTime(Date.now() - 60_000);
     vi.advanceTimersByTime(1_000);
     expect(events).toEqual(['suspended', 'suspended']);

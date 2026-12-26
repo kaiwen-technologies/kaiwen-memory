@@ -27,7 +27,11 @@ import * as React from 'react';
 import { useLocale, useTheme } from '../../state/appearance';
 import { isThemePreference } from '../../state/preferences';
 import { useDaemonConnection } from '../../state/platform';
-import { useHasPrivacyBoundary, usePrivacyMoments } from '../../state/privacy-boundary';
+import {
+  useHasPrivacyBoundary,
+  usePrivacyEpisodes,
+  type PrivacyEpisode,
+} from '../../state/privacy-boundary';
 import {
   DELAYED_CHANGE_MS,
   PRIVACY_SIGNAL_MODES,
@@ -142,36 +146,68 @@ export function PrivacySignalMenu() {
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <PrivacyMoments />
+        <PrivacyEpisodes />
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-/** What a person compares with the clock after a real sleep or lock. */
-function PrivacyMoments() {
+/** One result for each real sleep, lock or minimising that a person tried. */
+function PrivacyEpisodes() {
   const { t } = useTranslation();
   const { locale } = useLocale();
-  const moments = usePrivacyMoments();
+  const episodes = usePrivacyEpisodes();
+  const time = (at: number) =>
+    new Date(at).toLocaleTimeString(locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      fractionalSecondDigits: 3,
+      hour12: false,
+    });
+  const verdict = (e: PrivacyEpisode) => {
+    if (e.late) return { status: 'danger', label: t('product.shell.privacy.result.late') } as const;
+    // without a pause, as with a lock, the page cannot know what came first
+    if (e.pausedMs === 0)
+      return { status: 'info', label: t('product.shell.privacy.result.hidden') } as const;
+    return { status: 'success', label: t('product.shell.privacy.result.inTime') } as const;
+  };
   return (
     <DropdownMenuGroup>
-      <DropdownMenuLabel>{t('product.shell.privacy.moments')}</DropdownMenuLabel>
-      <ul className="flex flex-col gap-1 px-2 pb-1.5 text-sm" data-slot="privacy-moments">
-        {moments.map((m, i) => (
-          <li key={i} className="flex justify-between gap-4">
-            <span>{t(`product.shell.privacy.moment.${m.kind}`)}</span>
-            <span className="tabular-nums text-muted-foreground">
-              {new Date(m.at).toLocaleTimeString(locale, {
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-                fractionalSecondDigits: 3,
-                hour12: false,
-              })}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <DropdownMenuLabel>{t('product.shell.privacy.results')}</DropdownMenuLabel>
+      <div className="flex max-w-80 flex-col gap-2 px-2 pb-1.5 text-sm">
+        {episodes.length === 0 ? (
+          <p className="text-muted-foreground">{t('product.shell.privacy.result.none')}</p>
+        ) : (
+          <ol className="flex flex-col gap-2" data-slot="privacy-results">
+            {[...episodes].reverse().map((e) => (
+              <li key={e.hiddenAt} className="flex flex-col gap-0.5">
+                <StatusIndicator {...verdict(e)} />
+                <span className="tabular-nums text-muted-foreground">
+                  {t('product.shell.privacy.result.hiddenAt', {
+                    time: time(e.hiddenAt),
+                  })}
+                </span>
+                {e.pausedMs > 0 ? (
+                  <span className="tabular-nums text-muted-foreground">
+                    {t('product.shell.privacy.result.paused', {
+                      seconds: Math.round(e.pausedMs / 1000),
+                    })}
+                  </span>
+                ) : null}
+                <span className="tabular-nums text-muted-foreground">
+                  {e.contentAt === undefined
+                    ? t('product.shell.privacy.result.stillHidden')
+                    : t('product.shell.privacy.result.contentAt', {
+                        time: time(e.contentAt),
+                      })}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="text-xs text-muted-foreground">{t('product.shell.privacy.result.note')}</p>
+      </div>
     </DropdownMenuGroup>
   );
 }
