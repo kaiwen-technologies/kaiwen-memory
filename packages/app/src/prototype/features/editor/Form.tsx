@@ -278,15 +278,21 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
 
   // not `save.isPending`: that is known only after the next render
   const unanswered = React.useRef<EditorInput['unanswered']>(kept?.unanswered);
-  // its request is sent again as it was, so another project would be ignored
-  const [projectFixed, setProjectFixed] = React.useState(kept?.unanswered !== undefined);
+  // the same for the screen: this request is sent again as it was, so the project is fixed and a later text waits
+  const [openCreation, setOpenCreation] = React.useState<SaveVars | undefined>(
+    kept?.unanswered?.request.mode === 'create' ? kept.unanswered.request : undefined,
+  );
+  const editedSince =
+    openCreation !== undefined &&
+    (changedFields(openCreation.draft, draft).length > 0 || openCreation.reason !== reason);
   const send = (request: SaveVars) => {
     const repeated = unanswered.current !== undefined;
-    setProjectFixed(true);
+    setOpenCreation(request.mode === 'create' ? request : undefined);
     unanswered.current = { request, underWay: true };
     save.mutate(request, {
       onSuccess: (data) => {
         unanswered.current = undefined;
+        setOpenCreation(undefined);
         setReviewOpen(false);
         setFailure(null);
         setConflict(null);
@@ -306,7 +312,7 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
         const code = api?.code ?? 'INTERNAL';
         const open = request.mode === 'create' && !wasNotDone(api, repeated);
         unanswered.current = open ? { request, underWay: false } : undefined;
-        setProjectFixed(open);
+        if (!open) setOpenCreation(undefined);
         if (code === 'CONFLICT' && base) {
           setConflict({ base, current: null });
           void (reload?.() ?? Promise.resolve(undefined)).then((current) =>
@@ -325,7 +331,8 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
 
   // under the address of the screen: that is what looks for it, also after a new memory got its id
   useKeepInput<EditorInput>(memory?.id ?? NEW_RECORD, () =>
-    dirty
+    // also when the text is back at its start: the request may have changed the record
+    dirty || unanswered.current
       ? {
           draft,
           reason,
@@ -650,7 +657,7 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
                         <Select
                           items={items}
                           value={projectId ?? NO_PROJECT}
-                          disabled={projectFixed}
+                          disabled={openCreation !== undefined}
                           onValueChange={(v) => {
                             if (typeof v !== 'string') return;
                             setProjectId(v === NO_PROJECT ? null : v);
@@ -797,6 +804,15 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
                 <span className="text-muted-foreground">{t('product.editor.fields.reason')}: </span>
                 {reason.trim()}
               </p>
+            ) : null}
+            {editedSince ? (
+              <Alert data-testid="editor-earlier-request">
+                <TriangleAlertIcon aria-hidden="true" />
+                <AlertTitle>{t('product.editor.review.earlierTitle')}</AlertTitle>
+                <AlertDescription>
+                  {t('product.editor.review.earlierBody', { title: openCreation.draft.title })}
+                </AlertDescription>
+              </Alert>
             ) : null}
             <p className="text-xs text-muted-foreground">
               {creating

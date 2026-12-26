@@ -383,6 +383,7 @@ describe('privacy boundary of the desktop build', () => {
     };
 
     /** Review, then save; `during` runs before the answer can arrive. */
+    let earlier: string | null | undefined;
     const save = async (during?: () => void) => {
       const fields = document.querySelectorAll('main form input, main form textarea');
       act(
@@ -394,6 +395,7 @@ describe('privacy boundary of the desktop build', () => {
         (b) => b.textContent === 'Save (simulated)',
       );
       expect(button, 'the review is open').toBeDefined();
+      earlier = document.querySelector('[data-testid=editor-earlier-request]')?.textContent;
       act(() => void fireEvent.click(button!));
       during?.();
       await pass(500);
@@ -481,6 +483,21 @@ describe('privacy boundary of the desktop build', () => {
       expect(store.data.memories.some((m) => m.content === 'typed meanwhile')).toBe(true);
     });
 
+    it('going back to the first text during a save survives hiding too', async () => {
+      const { id, content } = newest();
+      await open(`/app/memories/${id}/edit`);
+      type();
+      await save(() => {
+        act(() => void fireEvent.change(box()!, { target: { value: content } }));
+        send('hidden');
+      });
+      send('shown');
+      await pass(1_000);
+      expect(store.data.memories.find((m) => m.id === id)?.content).toBe(typed);
+      expect(box()?.value).toBe(content);
+      expect(screen.getByTestId('editor-dirty').textContent).toBe('Unsaved changes');
+    });
+
     it.each([false, true])(
       'a creation that timed out after it was done is not made twice, hidden meanwhile: %s',
       async (hide) => {
@@ -506,8 +523,10 @@ describe('privacy boundary of the desktop build', () => {
         act(() => void fireEvent.change(box()!, { target: { value: 'edited after it' } }));
         await save();
         expect(store.data.memories.length, 'the same request again').toBe(count + 1);
+        expect(earlier, 'the review says what is sent').toContain('“One”');
         expect(box()?.value).toBe('edited after it');
         await save();
+        expect(earlier).toBeUndefined();
         expect(store.data.memories.length).toBe(count + 1);
         expect(store.data.memories.some((m) => m.content === 'edited after it')).toBe(true);
       },

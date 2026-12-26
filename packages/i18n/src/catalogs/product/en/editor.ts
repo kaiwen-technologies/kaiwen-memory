@@ -85,6 +85,9 @@ export const editorEn = {
     contentDiff: 'Changes to the content',
     note: 'The save is checked against revision {{revision}}. If the memory changed meanwhile, nothing is overwritten.',
     noteNew: 'A new memory starts at revision 1.',
+    earlierTitle: 'The earlier version is saved first',
+    earlierBody:
+      'It is not known whether “{{title}}” was created, so that request is sent again unchanged. Your later edits stay here, unsaved. Save once more to add them.',
     back: 'Back to editing',
     saving: 'Saving',
     save: 'Save (simulated)',
