@@ -38,6 +38,8 @@ import {
   QueryBoundary,
   useDemo,
   useIdempotencyKey,
+  useKeepInput,
+  useKeptInput,
   useProtoMutation,
   useProtoQuery,
   useUnsavedChangesGuard,
@@ -71,6 +73,20 @@ const KINDS = [
   'reference',
 ] as const;
 const NO_PROJECT = '__none';
+/** The record id of the input for a memory that does not exist yet. */
+const NEW_RECORD = '__new';
+
+interface EditorInput {
+  readonly draft: Draft;
+  readonly reason: string;
+  readonly projectId: string | null;
+  /** What the draft started from: a newer record leads to the conflict screen, as without hiding. */
+  readonly base: Memory | null;
+  /** Of a save whose answer never reached this form: the same request again must not write twice. */
+  readonly key: string | undefined;
+  /** A save without a known result: sent again as it was, at once when it was still under way. */
+  readonly unanswered: { readonly request: SaveVars; readonly underWay: boolean } | undefined;
+}
 
 interface SaveVars {
   mode: 'create' | 'update';
@@ -90,6 +106,15 @@ interface Saved {
   created: boolean;
 }
 
+/**
+ * Whether an error says that the creation was not done. A lost answer, a lost connection or a failure of the service
+ * says nothing. Neither does a refusal of a repeated request that is about the caller or the moment.
+ */
+function wasNotDone(error: ReturnType<typeof asApiError>, repeated: boolean): boolean {
+  if (!error || error.code === 'TIMEOUT' || error.status < 400 || error.status >= 500) return false;
+  return !(repeated && [401, 403, 408, 429].includes(error.status));
+}
+
 type Failure = { code: string; field?: string; currentRevision?: number };
 
 export interface MemoryFormProps {
@@ -103,17 +128,20 @@ export interface MemoryFormProps {
 export function MemoryForm({ memory, reload }: MemoryFormProps) {
   const { t } = useTranslation();
   const demo = useDemo();
-  const idem = useIdempotencyKey();
+  const { kept } = useKeptInput<EditorInput>(memory?.id ?? NEW_RECORD);
+  const idem = useIdempotencyKey(kept?.key);
   const enumLabel = useEnumLabel();
 
   // what the draft started from (the server's memory at that revision); it moves only when a save or a resolution says so
-  const [base, setBase] = React.useState<Memory | null>(memory);
+  const [base, setBase] = React.useState<Memory | null>(kept ? kept.base : memory);
   const baseDraft = React.useMemo(() => draftOf(base), [base]);
-  const [draft, setDraft] = React.useState<Draft>(baseDraft);
-  const [reason, setReason] = React.useState('');
-  const [projectId, setProjectId] = React.useState<string | null>(demo.projectId);
+  const [draft, setDraft] = React.useState<Draft>(kept?.draft ?? baseDraft);
+  const [reason, setReason] = React.useState(kept?.reason ?? '');
+  const [projectId, setProjectId] = React.useState<string | null>(
+    kept ? kept.projectId : demo.projectId,
+  );
   const [errors, setErrors] = React.useState<ReturnType<typeof validate>>({});
-  const [reviewOpen, setReviewOpen] = React.useState(false);
+  const [reviewOpen, setReviewOpen] = React.useState(kept?.unanswered?.underWay === true);
   const [failure, setFailure] = React.useState<Failure | null>(null);
   const [saved, setSaved] = React.useState<Saved | null>(null);
   // After a save the review dialog closes and its opener is replaced; focus the confirmation so keyboard and screen
@@ -201,10 +229,11 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
     }),
   });
 
-  const rebase = (next: Memory) => {
+  /** What was typed after the request was made stays, as an unsaved change of the new version. */
+  const rebase = (next: Memory, request?: SaveVars) => {
     setBase(next);
-    setDraft(draftOf(next));
-    setReason('');
+    setDraft((d) => (request && changedFields(request.draft, d).length > 0 ? d : draftOf(next)));
+    setReason((r) => (request && r !== request.reason ? r : ''));
   };
 
   const commitToast = (commitId: string | null, replayed: boolean) =>
@@ -232,9 +261,11 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
     setReviewOpen(true);
   };
 
-  const confirmSave = () => {
-    save.mutate(
-      {
+  // A creation without a clear answer may have been done. Its request goes first, unchanged, even when the text was
+  // edited since: a new request would make a second memory. (A repeated update cannot: its revision is then an old one.)
+  const confirmSave = () =>
+    send(
+      unanswered.current?.request ?? {
         mode: creating ? 'create' : 'update',
         ...(base ? { memoryId: base.id, expectedRevision: base.revision } : {}),
         draft,
@@ -243,41 +274,80 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
         reason,
         key: idem.current(),
       },
-      {
-        onSuccess: (data) => {
-          setReviewOpen(false);
-          setFailure(null);
-          setConflict(null);
-          setSaved({
-            commitId: data.commit?.commit_id ?? null,
-            memoryId: data.memory.id,
-            replayed: data.replayed,
-            created: creating,
-          });
-          commitToast(data.commit?.commit_id ?? null, data.replayed);
-          rebase(data.memory);
-          idem.renew();
-        },
-        onError: (error) => {
-          setReviewOpen(false);
-          const api = asApiError(error);
-          const code = api?.code ?? 'INTERNAL';
-          if (code === 'CONFLICT' && base) {
-            setConflict({ base, current: null });
-            void (reload?.() ?? Promise.resolve(undefined)).then((current) =>
-              setConflict((c) => (c ? { ...c, current: current ?? null } : c)),
-            );
-            return;
-          }
-          setFailure({
-            code,
-            ...(api?.field ? { field: api.field } : {}),
-            ...(api?.currentRevision !== undefined ? { currentRevision: api.currentRevision } : {}),
-          });
-        },
-      },
     );
+
+  // not `save.isPending`: that is known only after the next render
+  const unanswered = React.useRef<EditorInput['unanswered']>(kept?.unanswered);
+  // the same for the screen: this request is sent again as it was, so the project is fixed and a later text waits
+  const [openCreation, setOpenCreation] = React.useState<SaveVars | undefined>(
+    kept?.unanswered?.request.mode === 'create' ? kept.unanswered.request : undefined,
+  );
+  const editedSince =
+    openCreation !== undefined &&
+    (changedFields(openCreation.draft, draft).length > 0 || openCreation.reason !== reason);
+  const send = (request: SaveVars) => {
+    const repeated = unanswered.current !== undefined;
+    setOpenCreation(request.mode === 'create' ? request : undefined);
+    unanswered.current = { request, underWay: true };
+    save.mutate(request, {
+      onSuccess: (data) => {
+        unanswered.current = undefined;
+        setOpenCreation(undefined);
+        setReviewOpen(false);
+        setFailure(null);
+        setConflict(null);
+        setSaved({
+          commitId: data.commit?.commit_id ?? null,
+          memoryId: data.memory.id,
+          replayed: data.replayed,
+          created: creating,
+        });
+        commitToast(data.commit?.commit_id ?? null, data.replayed);
+        rebase(data.memory, request);
+        idem.renew();
+      },
+      onError: (error) => {
+        setReviewOpen(false);
+        const api = asApiError(error);
+        const code = api?.code ?? 'INTERNAL';
+        const open = request.mode === 'create' && !wasNotDone(api, repeated);
+        unanswered.current = open ? { request, underWay: false } : undefined;
+        if (!open) setOpenCreation(undefined);
+        if (code === 'CONFLICT' && base) {
+          setConflict({ base, current: null });
+          void (reload?.() ?? Promise.resolve(undefined)).then((current) =>
+            setConflict((c) => (c ? { ...c, current: current ?? null } : c)),
+          );
+          return;
+        }
+        setFailure({
+          code,
+          ...(api?.field ? { field: api.field } : {}),
+          ...(api?.currentRevision !== undefined ? { currentRevision: api.currentRevision } : {}),
+        });
+      },
+    });
   };
+
+  // under the address of the screen: that is what looks for it, also after a new memory got its id
+  useKeepInput<EditorInput>(memory?.id ?? NEW_RECORD, () =>
+    // also when the text is back at its start: the request may have changed the record
+    dirty || unanswered.current
+      ? {
+          draft,
+          reason,
+          projectId,
+          base,
+          key: idem.peek(),
+          unanswered: unanswered.current,
+        }
+      : null,
+  );
+  // the same request with the same key: the service answers with the first result, or does it now
+  const finishSave = React.useEffectEvent(() => {
+    if (kept?.unanswered?.underWay) send(kept.unanswered.request);
+  });
+  React.useEffect(() => finishSave(), []);
 
   const confirmArchive = () => {
     if (!base) return;
@@ -587,6 +657,7 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
                         <Select
                           items={items}
                           value={projectId ?? NO_PROJECT}
+                          disabled={openCreation !== undefined}
                           onValueChange={(v) => {
                             if (typeof v !== 'string') return;
                             setProjectId(v === NO_PROJECT ? null : v);
@@ -733,6 +804,15 @@ export function MemoryForm({ memory, reload }: MemoryFormProps) {
                 <span className="text-muted-foreground">{t('product.editor.fields.reason')}: </span>
                 {reason.trim()}
               </p>
+            ) : null}
+            {editedSince ? (
+              <Alert data-testid="editor-earlier-request">
+                <TriangleAlertIcon aria-hidden="true" />
+                <AlertTitle>{t('product.editor.review.earlierTitle')}</AlertTitle>
+                <AlertDescription>
+                  {t('product.editor.review.earlierBody', { title: openCreation.draft.title })}
+                </AlertDescription>
+              </Alert>
             ) : null}
             <p className="text-xs text-muted-foreground">
               {creating

@@ -94,6 +94,15 @@
   }
 }
 
+/* The privacy boundary (packages/app/src/state/privacy-boundary.tsx). `now`: content is still in the page and must not
+   be in the next picture, wherever it is mounted. `settled`: only notifications and the command palette can be left, while
+   they fade out. Both have the role `dialog`; the cover itself opens none. */
+html[data-privacy-covered='now'] body *:not([data-privacy-cover], [data-privacy-cover] *),
+html[data-privacy-covered] [role='dialog'],
+html[data-privacy-covered] [role='dialog'] * {
+  visibility: hidden !important;
+}
+
 /* Base UI would inject this rule as a <style> element, which a strict content security policy blocks
    (see components/ui/csp.tsx). The class name is the library's. */
 @layer base {

@@ -5,6 +5,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -21,12 +22,23 @@ import {
   StatusIndicator,
   toast,
 } from '@kaiwen-technologies/ui';
-import { PaletteIcon, RotateCcwIcon } from 'lucide-react';
+import { EyeOffIcon, PaletteIcon, RotateCcwIcon } from 'lucide-react';
 import * as React from 'react';
 import { useLocale, useTheme } from '../../state/appearance';
 import { isThemePreference } from '../../state/preferences';
 import { useDaemonConnection } from '../../state/platform';
-import { SCENARIO_IDS, isScenarioId } from '../data/scenarios';
+import {
+  useHasPrivacyBoundary,
+  usePrivacyEpisodes,
+  type PrivacyEpisode,
+} from '../../state/privacy-boundary';
+import {
+  DELAYED_CHANGE_MS,
+  PRIVACY_SIGNAL_MODES,
+  SCENARIO_IDS,
+  isPrivacySignalMode,
+  isScenarioId,
+} from '../data/scenarios';
 import { useDemo } from './DemoContext';
 
 /**
@@ -78,6 +90,125 @@ export function ScenarioSelect() {
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/** Desktop build only: simulates what the daemon's privacy change signal can do. */
+export function PrivacySignalMenu() {
+  const { t } = useTranslation();
+  const { store, workspaceId, generation } = useDemo();
+  const [mode, setMode] = React.useState(store.privacySignal);
+  const [seen, setSeen] = React.useState(generation);
+  if (seen !== generation) {
+    setSeen(generation);
+    setMode(store.privacySignal);
+  }
+  if (!useHasPrivacyBoundary()) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button variant="outline" size="sm" />}
+        data-slot="privacy-signal"
+      >
+        <EyeOffIcon aria-hidden="true" />
+        {t('product.shell.privacy.signal')}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-64">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t('product.shell.privacy.change')}</DropdownMenuLabel>
+          <DropdownMenuItem onClick={() => store.simulateRedaction(workspaceId)}>
+            {t('product.shell.privacy.changeNow')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => {
+              setTimeout(() => store.simulateRedaction(workspaceId), DELAYED_CHANGE_MS);
+            }}
+          >
+            {t('product.shell.privacy.changeLater')}
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t('product.shell.privacy.answers')}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={mode}
+            onValueChange={(v) => {
+              if (!isPrivacySignalMode(v)) return;
+              store.setPrivacySignal(v);
+              setMode(v);
+            }}
+          >
+            {PRIVACY_SIGNAL_MODES.map((v) => (
+              <DropdownMenuRadioItem key={v} value={v}>
+                {t(`product.shell.privacy.mode.${v}`)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <PrivacyEpisodes />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** One result for each real sleep, lock or minimising that a person tried. */
+function PrivacyEpisodes() {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
+  const episodes = usePrivacyEpisodes();
+  const time = (at: number) =>
+    new Date(at).toLocaleTimeString(locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      fractionalSecondDigits: 3,
+      hour12: false,
+    });
+  const verdict = (e: PrivacyEpisode) => {
+    if (e.late) return { status: 'danger', label: t('product.shell.privacy.result.late') } as const;
+    // without a pause, as with a lock, the page cannot know what came first
+    if (e.pausedMs === 0)
+      return { status: 'info', label: t('product.shell.privacy.result.hidden') } as const;
+    return { status: 'success', label: t('product.shell.privacy.result.inTime') } as const;
+  };
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuLabel>{t('product.shell.privacy.results')}</DropdownMenuLabel>
+      <div className="flex max-w-80 flex-col gap-2 px-2 pb-1.5 text-sm">
+        {episodes.length === 0 ? (
+          <p className="text-muted-foreground">{t('product.shell.privacy.result.none')}</p>
+        ) : (
+          <ol className="flex flex-col gap-2" data-slot="privacy-results">
+            {[...episodes].reverse().map((e) => (
+              <li key={e.hiddenAt} className="flex flex-col gap-0.5">
+                <StatusIndicator {...verdict(e)} />
+                <span className="tabular-nums text-muted-foreground">
+                  {t('product.shell.privacy.result.hiddenAt', {
+                    time: time(e.hiddenAt),
+                  })}
+                </span>
+                {e.pausedMs > 0 ? (
+                  <span className="tabular-nums text-muted-foreground">
+                    {t('product.shell.privacy.result.paused', {
+                      seconds: Math.round(e.pausedMs / 1000),
+                    })}
+                  </span>
+                ) : null}
+                <span className="tabular-nums text-muted-foreground">
+                  {e.contentAt === undefined
+                    ? t('product.shell.privacy.result.stillHidden')
+                    : t('product.shell.privacy.result.contentAt', {
+                        time: time(e.contentAt),
+                      })}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="text-xs text-muted-foreground">{t('product.shell.privacy.result.note')}</p>
+      </div>
+    </DropdownMenuGroup>
   );
 }
 
@@ -247,6 +378,7 @@ export function DemoBar() {
     >
       <DemoIndicator />
       <div className="ms-auto flex flex-wrap items-center gap-2">
+        <PrivacySignalMenu />
         <ScenarioSelect />
         <ResetDemoButton />
       </div>

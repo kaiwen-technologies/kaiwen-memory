@@ -368,8 +368,9 @@ describe('the gate', () => {
     ['no answer', undefined],
   ])('%s is no check: it opens nothing and extends nothing', async (_, result) => {
     const { gate, discards, report } = gateOnly();
-    await report(result);
     expect(gate.getState()).toBe('checking');
+    await report(result);
+    expect(gate.getState(), 'the window can say why it waits').toBe('unavailable');
     await report(ok());
     await pass(MAX_AGE - 1);
     await report(result);
@@ -421,6 +422,46 @@ describe('the poller', () => {
     await pass(10 * INTERVAL);
     expect(signals).toHaveLength(2);
     expect(screen.queryByText('secret title')).toBeNull();
+  });
+
+  it('asks at once on request, without closing and without a second question at a time', async () => {
+    const { gate } = gateOnly();
+    const answers: ((r: OperationResult) => void)[] = [];
+    const poller = startPrivacyPolling({
+      gate,
+      check: () => new Promise((resolve) => answers.push(resolve)),
+    });
+    poller.checkNow();
+    expect(answers).toHaveLength(1);
+    answers[0]?.(ok());
+    await pass(0);
+    expect(gate.getState()).toBe('open');
+    await pass(1_000);
+    poller.checkNow();
+    poller.checkNow();
+    expect(answers).toHaveLength(2);
+    expect(gate.getState()).toBe('open');
+    answers[1]?.(ok());
+    await pass(INTERVAL - 1);
+    expect(answers).toHaveLength(2);
+    await pass(1);
+    expect(answers).toHaveLength(3);
+    poller.stop();
+    poller.checkNow();
+    expect(answers).toHaveLength(3);
+  });
+
+  it('says that a discard is due before anyone hears that the gate closed', async () => {
+    const { gate, report } = gateOnly();
+    await report(ok('p1'));
+    expect(gate.discardDue()).toBe(false);
+    const seen: [string, boolean][] = [];
+    gate.subscribe(() => seen.push([gate.getState(), gate.discardDue()]));
+    await report(ok('p2'));
+    expect(seen).toEqual([
+      ['checking', true],
+      ['open', false],
+    ]);
   });
 
   it('survives a check that throws, and reports a failed discard', async () => {

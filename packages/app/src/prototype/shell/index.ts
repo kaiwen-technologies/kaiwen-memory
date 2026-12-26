@@ -11,6 +11,7 @@ export {
   asApiError,
   type ProtoCall,
 } from './hooks';
+export { useKeepInput, useKeptInput } from './kept-input';
 export { useUnsavedChangesGuard, NavigationGuardProvider } from './guard';
 export { useCurrentScreen, matchScreen, type CurrentScreen } from './current';
 export {

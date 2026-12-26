@@ -8,6 +8,7 @@ interface CommandContextValue {
   registry: CommandRegistry;
   open: boolean;
   setOpen: (open: boolean) => void;
+  setBlocked: (blocked: boolean) => void;
 }
 
 const CommandContext = React.createContext<CommandContextValue | null>(null);
@@ -15,15 +16,26 @@ const CommandContext = React.createContext<CommandContextValue | null>(null);
 /** Owns the command registry and the palette; Ctrl/Cmd+K opens it from anywhere. */
 export function CommandProvider({ children }: { children: React.ReactNode }) {
   const [registry] = React.useState(() => new CommandRegistry());
-  const [open, setOpen] = React.useState(false);
-  const value = React.useMemo(() => ({ registry, open, setOpen }), [registry, open]);
+  const [wanted, setWanted] = React.useState(false);
+  const [blocked, setBlocked] = React.useState(false);
+  const open = wanted && !blocked;
+  const setOpen = React.useCallback(
+    (next: boolean) => {
+      if (!blocked) setWanted(next);
+    },
+    [blocked],
+  );
+  const value = React.useMemo(
+    () => ({ registry, open, setOpen, setBlocked }),
+    [registry, open, setOpen],
+  );
 
   useShortcut({
     id: 'palette.open',
     combo: 'Mod+K',
     descriptionKey: 'shortcuts.openPalette',
     allowInEditable: true,
-    handler: () => setOpen((o) => !o),
+    handler: () => setOpen(!open),
   });
 
   return (
@@ -43,6 +55,17 @@ function useCommandContext(): CommandContextValue {
 export function useCommandPalette() {
   const { open, setOpen } = useCommandContext();
   return { open, setOpen };
+}
+
+/** Closes the palette and keeps it closed for the lifetime of the component. */
+export function useBlockCommandPalette(): void {
+  const { setOpen, setBlocked } = useCommandContext();
+  const close = React.useRef(setOpen);
+  React.useLayoutEffect(() => {
+    close.current(false);
+    setBlocked(true);
+    return () => setBlocked(false);
+  }, [setBlocked]);
 }
 
 /** Registers commands for the lifetime of the component. Pass a stable (memoized) array. */
