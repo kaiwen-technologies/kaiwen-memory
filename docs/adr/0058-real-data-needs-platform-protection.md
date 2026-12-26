@@ -1,6 +1,6 @@
 # ADR-0058: Real data only where the system lets the shell hide it and cut the network
 
-> **Status:** **Proposed** (2026-12-25). The Windows part exists on synthetic data. Nothing here is built for macOS or Linux, and no build can open real data. Needs a maintainer decision before step K4 of the [WP-06K plan](../WP-06K-DESKTOP-PLAN.md) and is an input to the human review (K2). Requirements: RC-1, RC-4.
+> **Status:** **Proposed** (2026-12-25, Windows first since 2026-12-26). The Windows part exists on synthetic data. Nothing here is built for macOS or Linux, and no build can open real data. Needs a maintainer decision before step K4 of the [WP-06K plan](../WP-06K-DESKTOP-PLAN.md) and is an input to the human review (K2). Requirements: RC-1, RC-4.
 
 ## Problem
 
@@ -13,15 +13,30 @@ Tauri offers neither on macOS and Linux: `Resumed` and `Suspended` do not arrive
 
 ## Decision
 
-**The connection to a daemon asks the platform for proof, and there is no other way to open one.**
+### Windows first
 
-- `curtain::install` will return `Option<HidesInTime>`, the network setup `Option<NoNetwork>`. (Today a failed registration stops the program.) Both types have a private field, so only the code that has registered with the system, or tested the block, can make one.
-- The function that opens a daemon connection (K4) takes both **by value**. A platform without them does not compile a path to real data; one where registration fails at run time gets `None` and stays on synthetic data, with a plain message.
-- There is no setting, variable or command-line switch to skip this. An override would be the first thing a guide recommends.
-- `NoNetwork` is made by a check at every start: the page tries to reach a listener of the shell on loopback. A request that arrives means no proof. A setting that is present but does nothing then fails closed.
-- Until then the shell says "synthetic data" on every system, as today.
+| System | Synthetic mode | Real data |
+|---|---|---|
+| Windows | yes | **candidate**: the protection is built. It becomes supported after the tests by a person, the human review (K2) and K4 |
+| macOS, Linux | yes; they keep building and stay in CI | no, until the protection exists and was tried on a device. Windows does not wait for them |
 
-This is written down, not built: the connection does not exist before K4, and a proof that nothing asks for would be dead code.
+### The connection to a daemon asks for proof, and there is no other way to open one
+
+This is a required first part of K4, in the Rust process.
+
+- The function that opens a connection takes `HidesInTime` and `NoNetwork` **by value**. Both have a private field: only the code that did the check can make one. Without them no connection is opened, no token is read, and the window stays on synthetic data with a plain message.
+- **What does not count as proof:** the name of the operating system, a setting that is present, and anything the page says. The page has no command that touches a proof and cannot ask for a connection to be allowed; it only learns the result.
+- There is no setting, variable or command-line switch to skip this, and no exception for a "synthetic" vault: the shell cannot tell one from a real one.
+
+| Proof | Made at every start, by the Rust process, when |
+|---|---|
+| `HidesInTime` | the child window of the page was found, the system accepted the registration for sleep and for the lock, **and** the computer does not use Modern Standby (asked from the system), which nobody has tried yet |
+| `NoNetwork` | it sends the page to a listener of its own on loopback, **sees the attempt itself** in its navigation handler, and nothing arrives at the listener. Without the attempt there is no proof: silence alone could mean that the page never tried. This is the way that passes the content policy and its own cancelling ([finding 1](../reports/M6-WP06K-K3-SHELL.md)) |
+
+- **A proof can be lost.** When the system reports the end of a sleep or lock whose beginning was never announced, the connection is closed, the token is dropped and the window stays covered until the program starts again.
+- **What a proof does not say.** A registration shows that the system accepted it, not that the message comes in time; the network check tries one way out of several. So a system is supported only after the device tests below, again for each new version of Tauri, and the proofs stop what can be noticed at run time.
+
+Not built: the connection does not exist before K4, and a proof that nothing asks for would be dead code. (Today a failed registration stops the program.) The steps are in the [plan](../WP-06K-DESKTOP-PLAN.md#k4-order-of-work).
 
 ## What the systems offer
 
@@ -47,7 +62,7 @@ Read in documentation and in the source of the pinned crates. **None of the macO
 | A power or lock plugin | one or more each | less code | small projects, a command surface for the page |
 | No protection, real data anyway | none | nothing to build | rejected: the text of a locked computer is on the screen |
 
-Recommendation: the first two, when a macOS and a Linux device are there to test on. Until then these systems stay on synthetic data.
+Recommendation: none now. The first two when a macOS and a Linux device are there to test on.
 
 ## Unusual cases on Windows
 
@@ -61,6 +76,17 @@ Recommendation: the first two, when a macOS and a Linux device are there to test
 | Process suspended by a debugger or a tool | the page notices when it runs again: at most two old pictures measured | nobody can tell a stopped process before; a person who can do this can also read its memory |
 | Modern Standby (S0) | the messages are registered for it | sources disagree about delivery; this computer has S3 only. Needs a device, and until then a proof must not be given on S0 |
 
+## Open risks
+
+None of these is solved. The human review and the maintainer have to accept or refuse them.
+
+| Risk | What is left |
+|---|---|
+| Sleep that Windows does not announce | the old picture is on the screen until the message after waking. Losing the proof closes the connection afterwards; it does not undo what was seen |
+| The process is suspended | at most two old pictures measured; cannot be noticed before |
+| Pictures kept by the system (task bar, task switcher) | should be empty by the order of events; **nobody has looked at them yet** |
+| Modern Standby | no device; therefore no proof there |
+
 ## Consequences
 
 - macOS and Linux can be built and shown, never connected, until they earn both proofs.
@@ -68,4 +94,4 @@ Recommendation: the first two, when a macOS and a Linux device are there to test
 
 ## Verification plan
 
-A test that a missing proof opens no connection and that the types cannot be made elsewhere (compile-fail). On each system, on a device: sleep, lock, another user, minimise, pictures of the window only; 17 network attempts of the shell report. Repeat after each change of Tauri or the webview.
+Tests: a missing proof opens no connection and reads no token file; the types cannot be made elsewhere (compile-fail); a page that never tries gets no `NoNetwork`; a request that arrives gives none; an unannounced wake closes the connection. On each system, on a device: sleep, lock, another user, minimise, pictures of the window only; 17 network attempts of the shell report. Repeat after each change of Tauri or the webview.

@@ -89,7 +89,15 @@ The messages were sent to the window by a test, and only the window was photogra
 
 ## Needs a person
 
-Sleep for 1 and 10 minutes, screen lock, the preview in the task switcher, macOS and Linux devices, a screen reader. For the first two: choose "Privacy signal (simulated)", "Redact it in 10 seconds", then lock the screen or let the computer sleep, and watch the first second after the return. The same menu lists the last events with their time: "Hidden in time" must be **before** the lock or sleep; "Noticed too late" means that the message did not come. Nothing is recorded outside the window.
+Sleep for 1 and 10 minutes, screen lock, the preview in the task switcher, macOS and Linux devices, a screen reader. For the first two: choose "Privacy signal (simulated)", "Redact it in 10 seconds", then lock the screen or let the computer sleep, and watch the first second after the return. Then open the same menu. It gives one result for each time the window was hidden; nothing is recorded outside the window:
+
+| Result | Meaning |
+|---|---|
+| Hidden before the pause | sleep: the content was off the page before the computer stopped |
+| Too late: hidden after the pause | **failed**: Windows did not say it before |
+| Hidden: compare the time with your lock | lock or minimising: the page did not stop, so it cannot know what came first. The time must not be later than the lock |
+
+The page knows nothing about the screen. Old text seen for a moment is a failed test, whatever the menu says. (Until 2026-12-26 the menu listed raw events and showed "noticed too late" also after a sleep that was announced in time.)
 
 ## Review
 
@@ -101,4 +109,6 @@ One separate AI agent that did not write the code read the first version. No P0 
 
 Also fixed: the cover says after 2 s that no answer came instead of showing "checking" for ever; a message of the shell that comes before the interface is ready is not lost; another data source starts a new session; two tests could pass for the wrong reason.
 
-A second focused review looked at these fixes and at the native part. No P0 or P1. Two P2, fixed with tests: a new memory could still be made twice when the draft was edited after the return (the unanswered request is now finished first, with its own key), and no test covered the order of the native steps. Two P3, fixed: the message that the window is shown could get lost, and edits after saving a new memory were lost. A third one looked at saving, the order of the messages and the focus. No P0 or P1. One P2, fixed with a test: text typed while a save was under way was replaced by its result. One P3, fixed: a creation that timed out after it was done could be made twice when the text was edited before the next try; its request is now sent again first. One P3, open: after a change of the theme the empty window can have the old colour for a moment. These last fixes were tested, not reviewed again. This is advisory and **not** the human review K2.
+A second focused review looked at these fixes and at the native part. No P0 or P1. Two P2, fixed with tests: a new memory could still be made twice when the draft was edited after the return (the unanswered request is now finished first, with its own key), and no test covered the order of the native steps. Two P3, fixed: the message that the window is shown could get lost, and edits after saving a new memory were lost. A third one looked at saving, the order of the messages and the focus. No P0 or P1. One P2, fixed with a test: text typed while a save was under way was replaced by its result. One P3, fixed: a creation that timed out after it was done could be made twice when the text was edited before the next try; its request is now sent again first. One P3, open: after a change of the theme the empty window can have the old colour for a moment.
+
+A fourth and last one (2026-12-26) looked only at the final state of saving, drafts and the results in the menu. No P0 or P1, no way found to lose typed text or to bring back redacted content. Before it, the author had found that a creation was forgotten when asking again failed too, and that the menu called an announced sleep late. One P2, fixed with a test: after an unclear answer the review showed the edited text while the earlier request was sent; it now says so. One P3, fixed with a test: a text put back to its start during a save did not survive hiding. One P3, left: a page that stops twice within two seconds, with the message to hide in between, can be called "before the pause"; the menu is a help for a test, not a protection. This is advisory and **not** the human review K2.

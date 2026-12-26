@@ -32,6 +32,31 @@ A consequence of the principal row: owner actions (redaction, purge, verificatio
 
 Installers, signing, updates and publication (D-10, D-11) are not part of this plan.
 
+## K4: order of work
+
+> Prepared 2026-12-26, **not started**. Windows first ([ADR-0058](adr/0058-real-data-needs-platform-protection.md), proposed). Synthetic vault in a disposable folder only.
+
+**Before the first line of code:** the human review (K2) with its conclusion, the tests by a person listed in the [window report](reports/M6-WP06K-WINDOW-PRIVACY.md#needs-a-person), and three decisions of the maintainer: ADR-0058, the contract version in `health` (step 2) and how the window learns of a privacy change (step 4).
+
+No new dependency is expected. The shell gets path dependencies on `memory-protocol` (the types of the answers) and `serde_json`, both already in the repository; its own lockfile grows by what they bring.
+
+| Step | Work | What exists already | Done when |
+|---|---|---|---|
+| **1 Platform proof** | `HidesInTime` and `NoNetwork`, and `Connection::open(proofs, …)` as the only way in | registration in `curtain.rs`, unannounced wake in `lifecycle.rs` | without proof no connection and no token read; macOS and Linux build and stay synthetic |
+| **2 Client and compatibility** | Move `client.rs` from `memory-daemon` to `memory-protocol`, so that the shell does not compile SQLite; the daemon re-exports it. Add a limit for the whole request (now 30 s per read) and for the size of an answer (now none). Refuse an address that is not loopback, and a runtime file whose daemon lock is not held, as the CLI does (that check moves out of `memory-storage` too) | `client.rs` (123 lines, standard library only), `health` | another `api_version` or an older contract gives `incompatible`, before the token is sent. **`health` does not report the contract version today**: an additive field (contract 1.7.0) is proposed |
+| **3 User principal and token** | The owner creates it with the existing CLI: `principal create --kind user --token-out`, then `grant --read`. The shell asks `me` and refuses an agent or an administrator. **`me` does not report grants**, so a right to write is not noticed; that no write command exists is the protection. The token lives in one Rust type without `Debug`, `Clone` or `Serialize`, and in no error text | principals, grants, `me`; `write_new_secret` | the page cannot get the token from any command, error or script. **To fix first:** on Windows `--token-out` does not restrict the rights of the file, unlike the owner's token |
+| **4 Privacy state** | The Rust process asks every 5 s (2 s limit). **It also refuses content itself** when no check younger than 10 s allows it, while a reason to hide holds, and for an answer whose request began before a change. The page keeps its own gate | `privacy_state`, `freshness.ts` with its tests, rule 5 of [ADR-0057](adr/0057-privacy-change-signal.md) | a redaction by the CLI leaves the real window within 11 s, also when the daemon stops |
+| **5 First five commands** | `connection`, `privacy_state`, `list_workspaces`, `list_memories`, `get_memory`: typed arguments and answers, one permission each. A `desktop` implementation of `PlatformAdapter` and an entry of its own without demo data | `PlatformAdapter`, the refused-by-default permission test | the synthetic vault can be read in the window; a command without permission is refused |
+| **6 Loss and transitions** | Daemon stopped, restarted, replaced; token replaced or revoked; sleep, lock and minimising during a request | `DaemonConnection`, `PrivacyBoundary` | "unavailable" is never shown as an empty vault; nothing old returns |
+| **7 The other read commands** | In groups, from the closed list in the [review brief](WP-06K-SECURITY-REVIEW.md#commands-proposed-for-the-read-only-step-k4) | the screens of the prototype | every command has a test with hidden and redacted records |
+| **8 Negative tests and report** | The list below, in the real window on Windows | the attack test of the shell | results recorded; second look of the reviewer |
+
+Steps 1 to 4 have no visible part and are tested in Rust against a real daemon with a disposable vault. The page gets its first command only in step 5, when everything that can refuse it exists. One pull request for each step; 1 and 2 do not depend on each other.
+
+**Negative tests** (each belongs to the step that makes it possible): no proof; a page that claims one; a token in any answer, error, log or script; an agent's or administrator's token; a listener that is not the daemon; an incompatible, slow, endless or broken answer; an address that is not loopback; an unknown command, extra or wrong arguments, an identifier with `/` or `..`; a write by any path; a redaction during a request; an answer that arrives after hiding; an unannounced wake; vault text with script and links.
+
+**No way for real data in K4:** the shell offers no onboarding and creates no principal. It opens only a folder given by the test, and the proof is asked for every vault.
+
 ## K0: evidence so far
 
 All tests run against a real daemon over HTTP with synthetic data, in [`disclosure_http.rs`](../crates/memory-daemon/tests/disclosure_http.rs) unless named.
