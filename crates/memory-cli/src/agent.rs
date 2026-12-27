@@ -334,7 +334,7 @@ pub fn cmd_connect(ctx: &Ctx, a: &[String]) -> R {
         Some(existing) => existing.principal_id.clone(),
         None => {
             // the file exists, empty and private, before there is a token to lose
-            let file = reserve_token(&layout)?;
+            let file = reserve_first_token(ctx, &layout)?;
             let (created, earlier) = first_principal(ctx, client)?;
             if let Some(todo) = report["manual"].as_array_mut().filter(|_| earlier) {
                 todo.push(json!(format!(
@@ -556,7 +556,7 @@ pub fn cmd_integration(ctx: &Ctx, a: &[String]) -> R {
             )?;
             file.store(crate::s(&r["token"])).map_err(|e| {
                 err1(format!(
-                    "the credential was rotated, but the new one could not be saved: {e}. The old one no longer works; run this command again"
+                    "the credential was rotated, but the new one could not be saved: {e}. The old one no longer works; run this command again, and delete the copy if one is named here"
                 ))
             })?;
             ctx.api(
@@ -576,13 +576,38 @@ pub fn cmd_integration(ctx: &Ctx, a: &[String]) -> R {
     Ok(())
 }
 
-/// The place of the client's token, replaced only when a new token is complete.
-fn reserve_token(layout: &Layout) -> Result<SecretFile, crate::CliError> {
+/// The place of the token of a client that is connected for the first time. Only one command gets
+/// it, and nothing is made for the others: two at the same time would mix profile and token.
+fn reserve_first_token(ctx: &Ctx, layout: &Layout) -> Result<SecretFile, crate::CliError> {
+    let path = token_place(layout)?;
+    SecretFile::create(&path).map_err(|e| {
+        if std::fs::symlink_metadata(&path).is_err() {
+            return err1(format!("the credential file cannot be used: {e}"));
+        }
+        // an interrupted command: say whose credential it is, there is no other way to find out
+        let owner = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| ctx.principal_of(t.trim()))
+            .map(|id| format!("run `kaiwen-memory principal revoke {id}` and "))
+            .unwrap_or_default();
+        err1(format!(
+            "{} already exists, but the client is not connected: another `connect` is running or was interrupted. If none is running, {owner}delete the file and try again",
+            path.display()
+        ))
+    })
+}
+
+fn token_place(layout: &Layout) -> R<PathBuf> {
     let path = layout.token();
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(err1)?;
     }
-    SecretFile::replacing(&path)
+    Ok(path)
+}
+
+/// The place of the client's token, replaced only when a new token is complete.
+fn reserve_token(layout: &Layout) -> Result<SecretFile, crate::CliError> {
+    SecretFile::replacing(&token_place(layout)?)
         .map_err(|e| err1(format!("the credential file cannot be used: {e}")))
 }
 

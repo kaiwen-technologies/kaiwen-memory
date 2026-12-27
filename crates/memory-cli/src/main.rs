@@ -106,6 +106,15 @@ impl Ctx {
         }
     }
 
+    /// Whose token this is, if the daemon still accepts it.
+    fn principal_of(&self, token: &str) -> Option<String> {
+        let (addr, _) = self.runtime()?;
+        let r = Client::new(addr, Some(token.into()))
+            .send("GET", "/v1/me", None, &[])
+            .ok()?;
+        (r.status == 200).then(|| s(&r.json()["id"]).to_string())
+    }
+
     fn runtime(&self) -> Option<(SocketAddr, u32)> {
         let v: Value =
             serde_json::from_str(&std::fs::read_to_string(self.paths().runtime()).ok()?).ok()?;

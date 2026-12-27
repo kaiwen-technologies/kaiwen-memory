@@ -1,6 +1,6 @@
 # ADR-0059: Credential files that are private from their first moment
 
-> **Status:** **Proposed** (2026-12-27), implemented on a local branch. Amends points 5, 6, 8 and 10 of [ADR-0022](0022-migration-protection-credential-files-and-token-lifecycle.md). Needs a maintainer decision because it adds a second `unsafe` module. Requirements: the credential rules of [SECURITY-AND-PRIVACY](../SECURITY-AND-PRIVACY.md).
+> **Status:** **Proposed** (2026-12-27), implemented on a local branch. Amends points 5, 6, 8 and 10 of [ADR-0022](0022-migration-protection-credential-files-and-token-lifecycle.md). Needs a maintainer decision because it adds a third `unsafe` module (after `detach.rs` and `segment_map.rs`). Requirements: the credential rules of [SECURITY-AND-PRIVACY](../SECURITY-AND-PRIVACY.md).
 
 ## Problem
 
@@ -21,10 +21,10 @@ One type, `memory_storage::secret::SecretFile`, writes every credential.
 1. **Private at birth.** Windows: `CreateFileW(CREATE_NEW)` with an access list for the user of the process only and without sharing. Unix: `O_CREAT | O_EXCL`, mode 0600.
 2. **Checked while empty, on the handle.** A file system that ignores rights is refused.
 3. **The file comes first, the credential second.** The commands reserve the file, then ask the daemon, then write through the same handle. A destination that cannot be used stops everything while nothing has happened.
-4. **No link is followed, nothing is overwritten.** A replacement is a sibling with a name of its own that takes the place of the old file in one step.
+4. **No link at the destination is followed, nothing is overwritten.** Links in the directories above it are followed, as in every command. A replacement is a sibling with a name of its own that takes the place of the old file in one step.
 5. **Failure after the credential exists.** A new principal is revoked; if that fails too, the message gives the command. A rotated token cannot be taken back: if only the last step failed, the private copy is kept and named; otherwise the message says how to get another. **A token is never printed** by these paths. `principal create` without `--token-out` still shows it once, as documented.
 6. **`reset-owner`** writes the new token to the disk before the database takes it.
-7. A client that is connected again gets a principal with a name of its own: a revoked one keeps its name, which made every second `connect` fail.
+7. The first `connect` of a client takes the place of its token exclusively, before a principal is made: of two at the same time one stops. A client that is connected again gets a principal with a name of its own: a revoked one keeps its name, which made every second `connect` fail.
 
 ## Alternatives
 

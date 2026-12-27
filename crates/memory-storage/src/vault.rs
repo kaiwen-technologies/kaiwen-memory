@@ -2253,6 +2253,31 @@ pub fn reset_owner_token(paths: &VaultPaths) -> Result<PathBuf, StoreError> {
 mod reservation_tests {
     use super::*;
 
+    #[test]
+    fn a_reset_that_cannot_save_the_new_token_keeps_the_old_one() {
+        use crate::secret::fault::{Fault, set};
+        let d = tempfile::TempDir::new().unwrap();
+        let dir = d.path().join("v");
+        let made = init_vault(&dir, &InitOptions::default()).unwrap();
+        for fault in [Fault::Rights, Fault::PartialWrite] {
+            set(fault);
+            assert!(reset_owner_token(&made.paths).is_err());
+            let c = Connection::open(made.paths.db()).unwrap();
+            let hash: String = c
+                .query_row(
+                    "SELECT token_sha256 FROM principals WHERE name = 'owner'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(hash, token_hash(&made.owner_token));
+            assert_eq!(
+                std::fs::read_to_string(&made.token_path).unwrap(),
+                made.owner_token
+            );
+        }
+    }
+
     /// A failed restore whose cleanup cannot remove everything must keep the marker: a directory
     /// that still holds a database must never look like a vault.
     #[test]

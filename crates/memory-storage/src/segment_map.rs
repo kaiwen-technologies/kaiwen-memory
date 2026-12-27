@@ -1,4 +1,5 @@
-//! The only `unsafe` of this crate (the workspace default is `unsafe_code = "deny"`): a read-only
+//! One of two modules of this crate with `unsafe` (the other is `secret.rs`; the workspace default
+//! is `unsafe_code = "deny"`): a read-only
 //! memory map of an IMMUTABLE derived vector segment (ADR-0045).
 //!
 //! Soundness argument. `memmap2::Mmap::map` is unsafe because another process or thread could

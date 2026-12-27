@@ -205,8 +205,8 @@ mod sys {
 }
 
 /// The Win32 calls that `std` does not offer: create a file with a security descriptor, read the
-/// descriptor back, delete through the handle. The second and last module of the production
-/// workspace with `unsafe` (the other is `memory-cli/src/detach.rs`).
+/// descriptor back, delete through the handle. One of three modules of the workspace with `unsafe`
+/// (with `segment_map.rs` here and `memory-cli/src/detach.rs`).
 ///
 /// Review notes:
 /// * Every string passed in is a NUL-terminated `Vec<u16>` that lives across the call; a path with
@@ -537,7 +537,7 @@ mod sys {
 }
 
 #[cfg(test)]
-mod fault {
+pub(crate) mod fault {
     use std::cell::Cell;
 
     #[derive(Clone, Copy, PartialEq)]
@@ -631,6 +631,30 @@ mod tests {
         SecretFile::replacing(&p).unwrap().store(SECRET).unwrap();
         assert!(acl::check(&p).restricted, "{}", acl::check(&p).detail);
         assert_eq!(names(d.path()), ["t.token"]);
+    }
+
+    /// The check itself, on files that this module did not make.
+    #[test]
+    fn a_file_that_others_can_open_does_not_pass_the_check() {
+        let d = open_dir();
+        let p = d.path().join("plain");
+        std::fs::write(&p, "x").unwrap();
+        let f = std::fs::File::open(&p).unwrap();
+        #[cfg(windows)]
+        assert!(sys::check_private(&f).is_err());
+        // a mode can be repaired on the handle, and is
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            f.set_permissions(std::fs::Permissions::from_mode(0o644))
+                .unwrap();
+            sys::check_private(&f).unwrap();
+            assert!(acl::check(&p).restricted);
+        }
+        drop(f);
+        let q = d.path().join("private");
+        SecretFile::create(&q).unwrap().store(SECRET).unwrap();
+        sys::check_private(&std::fs::File::open(&q).unwrap()).unwrap();
     }
 
     #[test]

@@ -189,7 +189,7 @@ fn a_destination_that_cannot_be_used_changes_nothing() {
 }
 
 #[test]
-fn a_client_credential_that_cannot_be_put_in_place_leaves_no_live_principal() {
+fn a_client_credential_is_never_put_over_another_one_and_can_be_renewed() {
     let v = Vault::new();
     let ws = v.run(&["workspace", "create", "w"]).json["id"]
         .as_str()
@@ -210,13 +210,24 @@ fn a_client_credential_that_cannot_be_put_in_place_leaves_no_live_principal() {
             "--plugin",
         ])
     };
-    // the principal is created, then the last step fails: a directory is in the way
+    // something is in the way: nothing is made, and it stays
     std::fs::create_dir(&place).unwrap();
-    std::fs::write(place.join("x"), "x").unwrap();
+    assert_eq!(connect().code, 1);
+    std::fs::remove_dir(&place).unwrap();
+    // an interrupted `connect` left a live credential without a profile: it is named, not replaced
+    assert_eq!(v.create("left-over", &place).code, 0);
     let o = connect();
     assert_eq!(o.code, 1);
-    v.names_a_revoked_principal(&o);
-    std::fs::remove_dir_all(&place).unwrap();
+    let id = o
+        .text
+        .split_whitespace()
+        .find(|w| w.starts_with("pr_"))
+        .unwrap_or_else(|| panic!("{}", o.text))
+        .trim_end_matches('`')
+        .to_string();
+    assert!(v.works(&place));
+    assert_eq!(v.run(&["principal", "revoke", &id]).code, 0);
+    std::fs::remove_file(&place).unwrap();
     let o = connect();
     assert_eq!(o.code, 0, "{}", o.text);
     private(&place);
