@@ -38,6 +38,7 @@ pub mod rank;
 mod read;
 mod redact;
 mod restore_access;
+pub mod secret;
 mod segment;
 mod segment_map;
 pub mod vault;

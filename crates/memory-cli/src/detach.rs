@@ -1,4 +1,5 @@
-//! The only `unsafe` in the production workspace (the default is `unsafe_code = "deny"`), isolated
+//! One of two `unsafe` modules in the production workspace (the default is `unsafe_code = "deny"`;
+//! the other is in `memory-storage/src/secret.rs`), isolated
 //! in this one module behind a safe API: three Win32 calls on this process's own standard handles.
 //!
 //! Why: on Windows `CreateProcess` hands every INHERITABLE handle of the parent to the child. If

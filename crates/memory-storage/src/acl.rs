@@ -8,9 +8,12 @@
 //! read the file regardless of its ACL. The ACL protects against other OS accounts and against
 //! accidental exposure (a shared folder, a permissive parent directory).
 //!
+//! Files that hold a secret are made by `secret` (ADR-0059), private from the start; `protect` here
+//! is for directories.
+//!
 //! Implementation note: the Windows path shells out to the system `icacls.exe` by absolute path
-//! (no PATH lookup) with arguments built from the process environment. That keeps this crate free
-//! of `unsafe` and of a Windows API dependency; the cost is a process spawn on init/doctor.
+//! (no PATH lookup) with arguments built from the process environment. That needs
+//! no `unsafe` and no Windows API dependency; the cost is a process spawn on init/doctor.
 
 use memory_core::StoreError;
 use std::path::Path;

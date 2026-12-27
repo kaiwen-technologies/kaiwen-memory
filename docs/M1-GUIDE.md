@@ -60,7 +60,7 @@ All memory commands call the authenticated local daemon; they never open the dat
 | `archive <id> --workspace W --expected-revision N` | hides from default listing/recall; history kept; **not erasure** |
 | `recall <query...> --workspace W [--project P] [--limit N]` | FTS5/BM25 search |
 | `history <id> --workspace W [--content]` | immutable revisions, oldest first |
-| `principal create <name> --kind user\|agent [--admin] [--token-out FILE]` | new principal; token shown once or written to a new file |
+| `principal create <name> --kind user\|agent [--admin] [--token-out FILE]` | new principal; token shown once or written to a new file that only you can open |
 | `grant --workspace W --principal ID [--read] [--write] [--verify] [--admin]` | per-workspace grants |
 | `backup <file>` | online backup through the daemon, or offline under the exclusive lock |
 | `restore <file> --to <new dir> [--purge-ledger <file>]` | protected restore into a NEW directory with fresh credentials; the vault given by `--dir` is the required freshness reference; never overwrites a vault; applies recorded redactions; refuses a stale, diverged or unverifiable ledger. The new token goes to an administrator of the vault in use, never to a revoked one. The restored vault is closed to every agent: connect each tool again after `lineage adopt`. If a restore was interrupted, run the same command again: it clears what the first one left ([ADR-0067](adr/0067-a-restore-opens-nothing-to-an-agent.md)) |
