@@ -1034,7 +1034,7 @@ mod lexprof {
         .unwrap();
         svc.set_provider(&owner, &ws, "external", "external")
             .unwrap();
-        svc.set_binding(&owner, &ws, &made.principal.id, "external")
+        svc.set_binding(&owner, &ws, &made.principal.id, "external", Some(&["*"]))
             .unwrap();
         let mut rng = Rng(SEED ^ 0x17);
         let started = Instant::now();

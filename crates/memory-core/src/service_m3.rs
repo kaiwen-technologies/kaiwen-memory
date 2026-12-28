@@ -19,6 +19,7 @@ use crate::inbox::{RedactionReport, RedactionRequest};
 use crate::operation::OperationContext;
 use crate::redact::{redact, redact_json};
 use crate::review::{self, DependencyReview};
+use crate::scope::{EVERYTHING, GENERAL, MAX_SCOPE_ENTRIES, ProjectAccess};
 use crate::search::{
     Eligibility, Expansion, ProjectScope, expansion_terms, prefix_clauses, query_clauses,
 };
@@ -336,7 +337,8 @@ fn permitted_labels(d: &Destination) -> Vec<Privacy> {
     .collect()
 }
 
-/// The destination is decided from server-side policy. Agents cannot widen their binding.
+/// The destination is decided from server-side policy. Agents cannot widen their binding. An agent
+/// that was never given a project scope is as unknown as one without a binding (ADR-0066).
 pub(super) fn destination(
     p: &Principal,
     policy: &SharingPolicy,
@@ -347,6 +349,7 @@ pub(super) fn destination(
         PrincipalKind::Agent => policy
             .bindings
             .get(&p.id)
+            .filter(|_| policy.access(p).is_some())
             .and_then(|b| provider(policy, b))
             .ok_or_else(unknown_destination)?,
     };
@@ -392,18 +395,6 @@ impl<S: Store> MemoryService<S> {
             WriteOutcome::M3(o) => Ok(o),
             _ => Err(E::Internal("unexpected outcome".into())),
         }
-    }
-
-    pub(super) fn project_in(&self, ws: &str, project: Option<&str>) -> Result<(), E> {
-        if let Some(pid) = project
-            && (!is_valid_id(pid) || self.store.project(ws, pid).map_err(map)?.is_none())
-        {
-            return Err(E::invalid(
-                "project_id",
-                "unknown project in this workspace",
-            ));
-        }
-        Ok(())
     }
 
     /// Whether the caller may be told the workspace's commit head (a number that moves with every
@@ -473,10 +464,12 @@ impl<S: Store> MemoryService<S> {
         if !is_valid_id(id) {
             return Err(E::NotFound);
         }
+        let access = self.scope(p, ws)?;
         self.store
             .get_session(ws, id)
             .map_err(map)?
-            .filter(|s| s.principal_id == p.id)
+            // a session gives no authority: its project must still be one the owner gave
+            .filter(|s| s.principal_id == p.id && access.own(s.project_id.as_deref()))
             .ok_or(E::NotFound)
     }
 
@@ -523,13 +516,41 @@ impl<S: Store> MemoryService<S> {
         self.set_policy(p, ws, "provider", name, lvl)
     }
 
-    /// Attest where a principal's context goes: `local`, a registered provider, or `none`.
+    /// The scope a list names. One refusal for whatever is not a project of this workspace, so
+    /// that a project of another workspace is like one that does not exist.
+    fn project_scope(&self, ws: &str, entries: &[&str]) -> Result<ProjectAccess, E> {
+        if entries == [EVERYTHING] {
+            return Ok(ProjectAccess::All);
+        }
+        if entries.len() > MAX_SCOPE_ENTRIES {
+            return Err(E::invalid("projects", "at most 200 entries"));
+        }
+        let (mut projects, mut general) = (BTreeSet::new(), false);
+        for e in entries {
+            if *e == GENERAL {
+                general = true;
+            } else if is_valid_id(e) && self.store.project(ws, e).map_err(map)?.is_some() {
+                projects.insert(e.to_string());
+            } else {
+                return Err(E::invalid(
+                    "projects",
+                    "ids of projects of this workspace, `general`, or `*` alone",
+                ));
+            }
+        }
+        Ok(ProjectAccess::Only { projects, general })
+    }
+
+    /// Attest where a principal's context goes (`local`, a registered provider, or `none`) and
+    /// which projects an agent may work in (ADR-0066). `projects`: `None` leaves the scope as it
+    /// is, an empty list takes every project away, a list replaces the scope.
     pub fn set_binding(
         &self,
         p: &Principal,
         ws: &str,
         principal_id: &str,
         target: &str,
+        projects: Option<&[&str]>,
     ) -> Result<u64, E> {
         self.user_admin(p, ws)?;
         if !is_valid_id(principal_id) || !self.store.principal_exists(principal_id).map_err(map)? {
@@ -539,7 +560,18 @@ impl<S: Store> MemoryService<S> {
         if target != "none" && provider(&policy, target).is_none() {
             return Err(E::invalid("destination", "register the provider first"));
         }
-        self.set_policy(p, ws, "binding", principal_id, target)
+        let projects = projects.map(|l| self.project_scope(ws, l)).transpose()?;
+        match self.m3(M3Command::SetBinding {
+            workspace_id: ws.into(),
+            principal_id: principal_id.into(),
+            destination: target.into(),
+            projects,
+            changed_by: p.id.clone(),
+            now_us: now_us(),
+        })? {
+            M3Outcome::Policy(rev) => Ok(rev),
+            _ => Err(E::Internal("unexpected outcome".into())),
+        }
     }
 
     /// Label what may leave the machine for one memory. Only a user with the verify grant.
@@ -619,7 +651,7 @@ impl<S: Store> MemoryService<S> {
         if i.event_ts.as_ref().is_some_and(|t| !is_rfc3339_utc(t)) {
             return Err(E::invalid("event_ts", "RFC 3339 UTC timestamp required"));
         }
-        self.project_in(ws, i.project_id.as_deref())?;
+        self.project_in(p, ws, "project_id", i.project_id.as_deref())?;
         let mut project = i.project_id.clone();
         if let Some(sid) = &i.session_id {
             let s = self
@@ -632,6 +664,13 @@ impl<S: Store> MemoryService<S> {
                 ));
             }
             project = s.project_id;
+        }
+        // refused now rather than quarantined later: the record would belong to no project
+        if project.is_none()
+            && !i.payload["candidates"].is_null()
+            && !self.scope(p, ws)?.writes(None)
+        {
+            return Err(super::disclosure::general_is_read_only());
         }
         if !i.payload.is_object() {
             return Err(E::invalid("payload", "must be an object"));
@@ -744,10 +783,11 @@ impl<S: Store> MemoryService<S> {
     pub fn get_event(&self, p: &Principal, ws: &str, id: &str) -> Result<EventRecord, E> {
         self.access(p, ws, Need::Read)?;
         let all = self.user_admin(p, ws).is_ok();
+        let access = self.scope(p, ws)?;
         self.store
             .get_event(ws, id)
             .map_err(map)?
-            .filter(|e| all || e.principal_id == p.id)
+            .filter(|e| all || (e.principal_id == p.id && access.own(e.project_id.as_deref())))
             .ok_or(E::NotFound)
     }
 
@@ -764,6 +804,7 @@ impl<S: Store> MemoryService<S> {
             .list_events(
                 ws,
                 (!all).then_some(p.id.as_str()),
+                &self.scope(p, ws)?,
                 state,
                 self.limit(limit)?,
             )
@@ -1225,7 +1266,7 @@ impl<S: Store> MemoryService<S> {
         )];
         let summary = self
             .store
-            .list_checkpoints(ws, Some(sid), None, None, 50)
+            .list_checkpoints(ws, Some(sid), None, None, &ProjectAccess::All, 50)
             .map_err(map)?
             .into_iter()
             .find(|c| c.body.task != RECOVERY_CHECKPOINT_TASK);
@@ -1369,6 +1410,8 @@ impl<S: Store> MemoryService<S> {
                     ws,
                     &ListQuery {
                         project_id: Some(project.into()),
+                        // the engine compares; what an agent may learn of it is decided later
+                        access: ProjectAccess::All,
                         status: Some(Status::Active),
                         validity: ValidityFilter::Any,
                         limit: 200,
@@ -1583,12 +1626,13 @@ impl<S: Store> MemoryService<S> {
             items: Vec::new(),
         };
         if new_record {
+            let access = self.scope(p, ws)?;
             for k in self
                 .store
                 .list_candidates(ws, Some("promoted"), 200)
                 .map_err(map)?
             {
-                if k.principal_id != p.id {
+                if k.principal_id != p.id || !access.reads(Some(&k.project_id)) {
                     continue;
                 }
                 let Some(id) = &k.memory_id else { continue };
@@ -1960,7 +2004,7 @@ impl<S: Store> MemoryService<S> {
         }) {
             return Err(E::invalid("conversation", "8-64 hexadecimal characters"));
         }
-        self.project_in(ws, project_id)?;
+        self.project_in(p, ws, "project_id", project_id)?;
         if !printable(client_type, 64) {
             return Err(E::invalid("client_type", "1-64 printable characters"));
         }
@@ -1992,10 +2036,11 @@ impl<S: Store> MemoryService<S> {
     pub fn get_session(&self, p: &Principal, ws: &str, id: &str) -> Result<Session, E> {
         self.access(p, ws, Need::Read)?;
         let all = self.user_admin(p, ws).is_ok();
+        let access = self.scope(p, ws)?;
         self.store
             .get_session(ws, id)
             .map_err(map)?
-            .filter(|s| all || s.principal_id == p.id)
+            .filter(|s| all || (s.principal_id == p.id && access.own(s.project_id.as_deref())))
             .ok_or(E::NotFound)
     }
 
@@ -2008,7 +2053,12 @@ impl<S: Store> MemoryService<S> {
         self.access(p, ws, Need::Read)?;
         let all = self.user_admin(p, ws).is_ok();
         self.store
-            .list_sessions(ws, (!all).then_some(p.id.as_str()), self.limit(limit)?)
+            .list_sessions(
+                ws,
+                (!all).then_some(p.id.as_str()),
+                &self.scope(p, ws)?,
+                self.limit(limit)?,
+            )
             .map_err(map)
     }
 
@@ -2229,7 +2279,7 @@ impl<S: Store> MemoryService<S> {
         }
         let since = self
             .store
-            .list_checkpoints(ws, None, None, None, 100)
+            .list_checkpoints(ws, None, None, None, &ProjectAccess::All, 100)
             .map_err(map)?
             .into_iter()
             .filter(|c| c.principal_id == p.id && !c.body.is_recovery())
@@ -2252,22 +2302,34 @@ impl<S: Store> MemoryService<S> {
         })
     }
 
-    /// The author always sees it; others only if the firewall permits their destination.
-    fn may_see(&self, p: &Principal, policy: &PolicyView, c: &Checkpoint) -> bool {
-        c.principal_id == p.id
-            || destination(p, policy.routes(), None).is_ok_and(|d| d.permits(c.privacy))
+    /// Its project is one the reader was given, or it is the reader's own outside any project.
+    fn reaches(p: &Principal, access: &ProjectAccess, c: &Checkpoint) -> bool {
+        let project = c.project_id.as_deref();
+        access.reads(project) || (c.principal_id == p.id && access.own(project))
     }
 
-    /// A reader other than the author only learns of references the firewall permits.
+    /// Within its projects the author always sees it; others only if the firewall permits their
+    /// destination.
+    fn may_see(&self, p: &Principal, policy: &PolicyView, c: &Checkpoint) -> bool {
+        Self::reaches(p, policy.access(), c)
+            && (c.principal_id == p.id
+                || destination(p, policy.routes(), None).is_ok_and(|d| d.permits(c.privacy)))
+    }
+
+    /// A reader other than the author only learns of references the firewall permits; nobody of
+    /// one in a project it was not given.
     fn filtered(p: &Principal, policy: &PolicyView, mut c: Checkpoint) -> Checkpoint {
         if c.principal_id != p.id {
             let dest = destination(p, policy.routes(), None).ok();
             let permitted = |r: &MemoryRef| {
                 dest.as_ref()
-                    .is_some_and(|d| d.permits(policy.label(&r.memory_id)))
+                    .is_some_and(|d| policy.permits(d, &r.memory_id))
             };
             c.body.decisions.retain(permitted);
             c.body.references.retain(permitted);
+        } else {
+            c.body.decisions.retain(|r| policy.in_scope(&r.memory_id));
+            c.body.references.retain(|r| policy.in_scope(&r.memory_id));
         }
         c
     }
@@ -2326,9 +2388,10 @@ impl<S: Store> MemoryService<S> {
             None => Vec::new(),
         };
         let reader = Some((author.unwrap_or_default(), labels.as_slice()));
+        let access = vis.map(Visibility::access).unwrap_or_default();
         let latest = self
             .store
-            .list_checkpoints(ws, Some(&c.session_id), None, reader, 1)
+            .list_checkpoints(ws, Some(&c.session_id), None, reader, &access, 1)
             .map_err(map)?;
         if latest.first().is_some_and(|l| l.number > c.number) {
             reasons.push("a newer checkpoint exists for this session".to_string());
@@ -2406,7 +2469,7 @@ impl<S: Store> MemoryService<S> {
 
     pub fn get_checkpoint(&self, p: &Principal, ws: &str, id: &str) -> Result<CheckpointStatus, E> {
         self.coherent(p, ws, || {
-            let policy = self.policy_view(ws)?;
+            let policy = self.policy_view(p, ws)?;
             let c = self
                 .store
                 .get_checkpoint(ws, id)
@@ -2418,7 +2481,7 @@ impl<S: Store> MemoryService<S> {
                 .map(|d| Visibility::at(d, policy));
             // judged with every reference, as a handoff is; shown without the withheld ones
             let mut status = self.status_of(ws, c, vis.as_ref(), Some(&p.id))?;
-            status.checkpoint = Self::filtered(p, &self.policy_view(ws)?, status.checkpoint);
+            status.checkpoint = Self::filtered(p, &self.policy_view(p, ws)?, status.checkpoint);
             Ok(status)
         })
     }
@@ -2432,14 +2495,22 @@ impl<S: Store> MemoryService<S> {
         limit: Option<usize>,
     ) -> Result<Vec<Checkpoint>, E> {
         self.access(p, ws, Need::Read)?;
-        let policy = self.policy_view(ws)?;
+        self.project_in(p, ws, "project_id", project_id)?;
+        let policy = self.policy_view(p, ws)?;
         let labels = destination(p, policy.routes(), None)
             .map(|d| permitted_labels(&d))
             .unwrap_or_default();
         let reader = Some((p.id.as_str(), labels.as_slice()));
         let v = self
             .store
-            .list_checkpoints(ws, session_id, project_id, reader, self.limit(limit)?)
+            .list_checkpoints(
+                ws,
+                session_id,
+                project_id,
+                reader,
+                policy.access(),
+                self.limit(limit)?,
+            )
             .map_err(map)?;
         Ok(v.into_iter()
             // the query already left these out; the gate decides
@@ -2458,12 +2529,19 @@ impl<S: Store> MemoryService<S> {
         project_id: Option<&str>,
     ) -> Result<Vec<Checkpoint>, E> {
         self.access(p, ws, Need::Read)?;
-        let policy = self.policy_view(ws)?;
+        self.project_in(p, ws, "project_id", project_id)?;
+        let policy = self.policy_view(p, ws)?;
         let dest = destination(p, policy.routes(), None)?;
         let permitted = permitted_labels(&dest);
         let latest = |without: Option<&str>| {
             self.store
-                .latest_checkpoint(ws, project_id, &permitted, without)
+                .latest_checkpoint(
+                    ws,
+                    project_id,
+                    &permitted,
+                    (&p.id, policy.access()),
+                    without,
+                )
                 .map_err(map)
         };
         let mut v: Vec<Checkpoint> = latest(None)?.into_iter().collect();
@@ -2519,6 +2597,7 @@ impl<S: Store> MemoryService<S> {
             .get_checkpoint(ws, checkpoint_id)
             .map_err(map)?
             .filter(|c| dest.permits(c.privacy))
+            .filter(|c| Self::reaches(p, &policy.access(p).unwrap_or_default(), c))
             .ok_or(E::NotFound)?;
         let session = match delivery {
             None => None,
@@ -2544,7 +2623,7 @@ impl<S: Store> MemoryService<S> {
             // the destination was decided under another policy than the labels
             return Err(stale());
         }
-        let labels = PolicyView::new(snap.policy.clone(), ws, &*self.store);
+        let labels = PolicyView::new(p, snap.policy.clone(), ws, &*self.store);
         let vis = Visibility::at(dest.clone(), labels);
         let permitted = |id: &str| vis.sees(id);
         let status = self.status_of(ws, c.clone(), Some(&vis), None)?;
@@ -2770,7 +2849,7 @@ impl<S: Store> MemoryService<S> {
         let grant = self.access(p, ws, Need::Read)?;
         let redactions = self.store.redaction_count(ws).map_err(map)?;
         let session = self.own_session(p, ws, &input.session_id)?;
-        self.project_in(ws, input.project_id.as_deref())?;
+        self.project_in(p, ws, "project_id", input.project_id.as_deref())?;
         if session.project_id.is_some()
             && input.project_id.is_some()
             && session.project_id != input.project_id
@@ -2800,6 +2879,7 @@ impl<S: Store> MemoryService<S> {
         }
         let policy = self.store.sharing_routes(ws).map_err(map)?;
         let dest = destination(p, &policy, input.destination.as_deref())?;
+        let access = policy.access(p).unwrap_or_default();
         let base = match &input.base_context_id {
             None => None,
             Some(id) => Some(
@@ -2813,14 +2893,15 @@ impl<S: Store> MemoryService<S> {
         let searching = matches!(input.profile, Profile::Task | Profile::Detailed);
         let searched = query.as_deref().filter(|_| searching);
         let historical = input.include_historical && input.profile == Profile::Detailed;
-        let eligibility = |dest: &Destination| Eligibility {
+        let eligibility = |dest: &Destination, access: &ProjectAccess| Eligibility {
             project: ProjectScope::Shared(project.clone()),
+            access: access.clone(),
             min_privacy: dest.min_rank(),
             validity: (!historical).then_some("current"),
             deliverable_supports: true,
         };
         let mut snap_query = SnapshotQuery {
-            eligibility: eligibility(&dest),
+            eligibility: eligibility(&dest, &access),
             fts: searched.map_or_else(Vec::new, |q| match self.search.expansion {
                 Expansion::Prefix5 => prefix_clauses(q, self.search),
                 _ => query_clauses(q, self.search),
@@ -2885,7 +2966,7 @@ impl<S: Store> MemoryService<S> {
         // Dependency warnings must describe the same commit as the records: if a commit lands
         // between the two reads, both are taken again; if that keeps happening they say "unknown".
         let mut attempt = 0;
-        let (mut snap, dest) = loop {
+        let (mut snap, dest, access) = loop {
             attempt += 1;
             // the fused candidates and the compiler's snapshot must describe ONE state (same
             // commit head and policy revision), under the compile eligibility: not the search one
@@ -2952,7 +3033,12 @@ impl<S: Store> MemoryService<S> {
             };
             // the candidates were chosen for the destination read before: if the policy moved
             // it, choose them again, so one snapshot and one eligibility describe the package
-            if snap_query.eligibility != eligibility(&current) {
+            let access = snap.policy.access(p).unwrap_or_default();
+            // the session's project may have been taken away in between
+            if !access.own(project.as_deref()) {
+                return Err(stale());
+            }
+            if snap_query.eligibility != eligibility(&current, &access) {
                 if attempt >= 3 {
                     return Err(E::Blocked {
                         code: "POLICY_CHANGING",
@@ -2960,12 +3046,12 @@ impl<S: Store> MemoryService<S> {
                         items: vec![],
                     });
                 }
-                snap_query.eligibility = eligibility(&current);
+                snap_query.eligibility = eligibility(&current, &access);
                 continue;
             }
             let dest = current;
-            if self.dependency_warnings(ws, &mut snap, &dest, project.as_deref())? {
-                break (snap, dest);
+            if self.dependency_warnings(p, ws, &mut snap, &dest, project.as_deref())? {
+                break (snap, dest, access);
             }
             if attempt >= 3 {
                 let unknown = DependencyReview::unknown();
@@ -2974,7 +3060,7 @@ impl<S: Store> MemoryService<S> {
                     .keys()
                     .map(|id| (id.clone(), unknown.clone()))
                     .collect();
-                break (snap, dest);
+                break (snap, dest, access);
             }
         };
         snap.expand_uncovered_only = self.search.expansion == Expansion::Fallback;
@@ -2982,6 +3068,7 @@ impl<S: Store> MemoryService<S> {
             profile: input.profile,
             project_id: project.clone(),
             destination: dest.clone(),
+            access,
             budget_tokens: budget,
             max_bytes,
             include_historical: input.include_historical,
@@ -3026,18 +3113,18 @@ impl<S: Store> MemoryService<S> {
         let (lines, mut detailed) = render_items(&selection.items, &snap, allowance);
         let mut text = wrap(&lines);
         if let Some(b) = &base {
-            let labels = PolicyView::new(snap.policy.clone(), ws, &*self.store);
+            let labels = PolicyView::new(p, snap.policy.clone(), ws, &*self.store);
             let incompatible = if b.state != DeliveryState::Confirmed {
                 Some("baseline_not_acknowledged")
             } else if b.epoch != session.epoch {
                 Some("context_epoch_changed")
             } else if b.destination != dest
                 || !b.items.iter().all(|i| {
-                    dest.permits(labels.label(&i.memory_id))
+                    labels.permits(&dest, &i.memory_id)
                         && i.review
                             .iter()
                             .flat_map(|r| &r.dependents)
-                            .all(|d| dest.permits(labels.label(&d.memory_id)))
+                            .all(|d| labels.permits(&dest, &d.memory_id))
                 })
             {
                 Some("sharing_policy_changed")
@@ -3122,6 +3209,7 @@ impl<S: Store> MemoryService<S> {
     /// Fill `snap.reviews`. False: the workspace moved since the snapshot was taken.
     fn dependency_warnings(
         &self,
+        p: &Principal,
         ws: &str,
         snap: &mut Snapshot,
         dest: &Destination,
@@ -3136,8 +3224,8 @@ impl<S: Store> MemoryService<S> {
                     return Ok(());
                 }
                 let labels = ViewLabels(view);
-                let policy = PolicyView::new(snap.policy.clone(), ws, &labels);
-                let sees = |m: &str| dest.permits(policy.label(m));
+                let policy = PolicyView::new(p, snap.policy.clone(), ws, &labels);
+                let sees = |m: &str| policy.permits(dest, m);
                 for r in snap.records.values().filter(|r| sees(&r.id)) {
                     // the compiler's own scope: this project and project-less records only
                     let scope = |p: Option<&str>| p.is_none() || p == project;
@@ -3154,10 +3242,11 @@ impl<S: Store> MemoryService<S> {
     fn receipt(&self, p: &Principal, ws: &str, id: &str) -> Result<Receipt, E> {
         self.access(p, ws, Need::Read)?;
         let admin = self.user_admin(p, ws).is_ok();
+        let access = self.scope(p, ws)?;
         self.store
             .get_receipt(ws, id)
             .map_err(map)?
-            .filter(|r| admin || r.principal_id == p.id)
+            .filter(|r| admin || (r.principal_id == p.id && access.own(r.project_id.as_deref())))
             .ok_or(E::NotFound)
     }
 
@@ -3202,9 +3291,9 @@ impl<S: Store> MemoryService<S> {
 
     pub fn inspect_receipt(&self, p: &Principal, ws: &str, id: &str) -> Result<ReceiptView, E> {
         let mut r = self.receipt(p, ws, id)?;
-        let policy = self.policy_view(ws)?;
+        let policy = self.policy_view(p, ws)?;
         let dest = destination(p, policy.routes(), None).ok();
-        let ok = |m: &str| dest.as_ref().is_some_and(|d| d.permits(policy.label(m)));
+        let ok = |m: &str| dest.as_ref().is_some_and(|d| policy.permits(d, m));
         let before = r.items.len() + r.exclusions.len();
         let mut redacted_warnings = false;
         r.items.retain(|i| ok(&i.memory_id));
@@ -3286,7 +3375,7 @@ impl<S: Store> MemoryService<S> {
 
     fn replay_once(&self, p: &Principal, ws: &str, id: &str) -> Result<Replay, E> {
         let r = self.receipt(p, ws, id)?;
-        let policy = self.policy_view(ws)?;
+        let policy = self.policy_view(p, ws)?;
         let mine = destination(p, policy.routes(), None)?;
         if r.profile == Profile::Handoff {
             return Ok(Replay {
@@ -3306,10 +3395,7 @@ impl<S: Store> MemoryService<S> {
                 now_invalid: Vec::new(),
             });
         }
-        let permitted = |m: &str| {
-            let l = policy.label(m);
-            mine.permits(l) && r.destination.permits(l)
-        };
+        let permitted = |m: &str| policy.permits(&mine, m) && policy.permits(&r.destination, m);
         let base = match (&r.delta, &r.base_context_id) {
             (Some(_), Some(b)) => self.store.get_receipt(ws, b).map_err(map)?,
             _ => None,

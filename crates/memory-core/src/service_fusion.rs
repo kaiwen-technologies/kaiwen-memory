@@ -155,6 +155,7 @@ impl<S: Store> MemoryService<S> {
             attempt += 1;
             let eligibility = Eligibility {
                 project: project_id.map_or(ProjectScope::All, |p| ProjectScope::Only(p.into())),
+                access: vis.access(),
                 min_privacy: vis.min_rank(),
                 validity: ValidityFilter::Current.as_sql(),
                 deliverable_supports: false,

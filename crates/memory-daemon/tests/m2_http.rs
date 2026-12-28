@@ -70,7 +70,7 @@ impl Fx {
             self.ok(
                 "PUT",
                 &format!("/v1/workspaces/{ws}/sharing/bindings"),
-                Some(json!({"principal_id": id, "destination": "local"})),
+                Some(json!({"principal_id": id, "destination": "local", "projects": ["*"]})),
                 200,
             );
         }

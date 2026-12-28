@@ -5,6 +5,8 @@
 //! * An AGENT principal sees only what the destination the workspace owner BOUND it to may
 //!   receive. `local` sees everything, a provider sees what its label level permits, no binding or
 //!   an unknown provider sees nothing (`SHARING_POLICY_UNKNOWN`).
+//! * Whatever the label says, an AGENT sees only the projects the workspace owner gave it
+//!   (ADR-0066). Without a scope it sees nothing.
 //!
 //! The decision uses authenticated identity and server-side policy only, never caller input.
 //! Withheld records behave like records that do not exist.
@@ -13,17 +15,23 @@ use super::*;
 use crate::context::Destination;
 use crate::event::SharingPolicy;
 use crate::review::ReadView;
+use crate::scope::ProjectAccess;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// Where a label comes from: the store, or the read view already held.
 pub(crate) trait LabelSource {
     fn label_at(&self, ws: &str, memory_id: &str, revision: u64) -> Result<Privacy, StoreError>;
+    /// `None`: no such record.
+    fn project_at(&self, ws: &str, memory_id: &str) -> Result<Option<Option<String>>, StoreError>;
 }
 
 impl<S: Store> LabelSource for S {
     fn label_at(&self, ws: &str, memory_id: &str, revision: u64) -> Result<Privacy, StoreError> {
         self.sharing_label(ws, memory_id, revision)
+    }
+    fn project_at(&self, ws: &str, memory_id: &str) -> Result<Option<Option<String>>, StoreError> {
+        self.memory_project(ws, memory_id)
     }
 }
 
@@ -33,6 +41,9 @@ pub(crate) struct ViewLabels<'a>(pub(crate) &'a dyn ReadView);
 impl LabelSource for ViewLabels<'_> {
     fn label_at(&self, _ws: &str, memory_id: &str, revision: u64) -> Result<Privacy, StoreError> {
         self.0.sharing_label(memory_id, revision)
+    }
+    fn project_at(&self, _ws: &str, memory_id: &str) -> Result<Option<Option<String>>, StoreError> {
+        self.0.memory_project(memory_id)
     }
 }
 
@@ -45,16 +56,61 @@ pub(crate) struct PolicyView<'a> {
     ws: String,
     source: &'a dyn LabelSource,
     read: RefCell<HashMap<String, Privacy>>,
+    access: ProjectAccess,
+    /// A record's project never changes, so this is no state of the policy.
+    projects: RefCell<HashMap<String, Option<Option<String>>>>,
 }
 
 impl<'a> PolicyView<'a> {
-    pub(crate) fn new(routes: SharingPolicy, ws: &str, source: &'a dyn LabelSource) -> Self {
+    /// `p`: the reader. Its project scope is taken from the same policy revision.
+    pub(crate) fn new(
+        p: &Principal,
+        routes: SharingPolicy,
+        ws: &str,
+        source: &'a dyn LabelSource,
+    ) -> Self {
         PolicyView {
+            access: routes.access(p).unwrap_or_default(),
             routes,
             ws: ws.into(),
             source,
             read: RefCell::default(),
+            projects: RefCell::default(),
         }
+    }
+
+    pub(crate) fn access(&self) -> &ProjectAccess {
+        &self.access
+    }
+
+    fn project_allows(&self, memory_id: &str, ask: impl Fn(Option<&str>) -> bool) -> bool {
+        if self.access.is_all() {
+            return true;
+        }
+        if let Some(p) = self.projects.borrow().get(memory_id) {
+            return p.as_ref().is_some_and(|p| ask(p.as_deref()));
+        }
+        // what cannot be established, or does not exist, is in no project scope
+        let Ok(p) = self.source.project_at(&self.ws, memory_id) else {
+            return false;
+        };
+        let ok = p.as_ref().is_some_and(|p| ask(p.as_deref()));
+        self.projects.borrow_mut().insert(memory_id.into(), p);
+        ok
+    }
+
+    /// The record belongs to what the reader was given.
+    pub(crate) fn in_scope(&self, memory_id: &str) -> bool {
+        self.project_allows(memory_id, |p| self.access.reads(p))
+    }
+
+    pub(crate) fn writable(&self, memory_id: &str) -> bool {
+        self.project_allows(memory_id, |p| self.access.writes(p))
+    }
+
+    /// THE question of the gate: may this record reach `d` through this reader.
+    pub(crate) fn permits(&self, d: &Destination, memory_id: &str) -> bool {
+        self.in_scope(memory_id) && (*d == Destination::Local || d.permits(self.label(memory_id)))
     }
 
     /// Providers, bindings and revision: what a destination is decided from.
@@ -89,6 +145,8 @@ impl<'a> PolicyView<'a> {
             ws: self.ws.clone(),
             source,
             read: RefCell::new(self.read.borrow().clone()),
+            access: self.access.clone(),
+            projects: RefCell::new(self.projects.borrow().clone()),
         }
     }
 }
@@ -105,7 +163,7 @@ impl<'a> Visibility<'a> {
     /// What a reader at `destination` sees under `policy`.
     pub(crate) fn at(destination: Destination, policy: PolicyView<'a>) -> Self {
         match destination {
-            Destination::Local => Visibility::All,
+            Destination::Local if policy.access.is_all() => Visibility::All,
             destination => Visibility::Limited {
                 destination,
                 policy: Box::new(policy),
@@ -140,6 +198,14 @@ impl Visibility<'_> {
         }
     }
 
+    /// The projects the reader may be given anything of.
+    pub(crate) fn access(&self) -> ProjectAccess {
+        match self {
+            Visibility::All => ProjectAccess::All,
+            Visibility::Limited { policy, .. } => policy.access().clone(),
+        }
+    }
+
     /// Policy revision the decision was taken from; `None` if no policy is involved.
     pub(crate) fn revision(&self) -> Option<u64> {
         match self {
@@ -154,7 +220,7 @@ impl Visibility<'_> {
             Visibility::Limited {
                 destination,
                 policy,
-            } => destination.permits(policy.label(memory_id)),
+            } => policy.permits(destination, memory_id),
         }
     }
 
@@ -163,6 +229,18 @@ impl Visibility<'_> {
             Ok(())
         } else {
             Err(E::NotFound)
+        }
+    }
+
+    /// [`Self::require`], and the caller may change the record. A record without a project belongs
+    /// to the whole workspace: an agent limited to projects reads it at most.
+    pub(crate) fn require_write(&self, memory_id: &str) -> Result<(), E> {
+        self.require(memory_id)?;
+        match self {
+            Visibility::Limited { policy, .. } if !policy.writable(memory_id) => {
+                Err(general_is_read_only())
+            }
+            _ => Ok(()),
         }
     }
 
@@ -217,9 +295,37 @@ impl Visibility<'_> {
 
 impl<S: Store> MemoryService<S> {
     /// Access check plus the disclosure decision. Call before touching any record.
-    pub(crate) fn policy_view<'a>(&'a self, ws: &str) -> Result<PolicyView<'a>, E> {
+    pub(crate) fn policy_view<'a>(&'a self, p: &Principal, ws: &str) -> Result<PolicyView<'a>, E> {
         let routes = self.store.sharing_routes(ws).map_err(map)?;
-        Ok(PolicyView::new(routes, ws, &*self.store))
+        Ok(PolicyView::new(p, routes, ws, &*self.store))
+    }
+
+    /// The projects `p` may work in NOW. An agent without a scope: none.
+    pub(crate) fn scope(&self, p: &Principal, ws: &str) -> Result<ProjectAccess, E> {
+        if p.kind == PrincipalKind::User {
+            return Ok(ProjectAccess::All);
+        }
+        let routes = self.store.sharing_routes(ws).map_err(map)?;
+        Ok(routes.access(p).unwrap_or_default())
+    }
+
+    /// The project a request names exists and is one the caller was given. Otherwise the same
+    /// refusal: a project of others is like one that does not exist.
+    pub(crate) fn project_in(
+        &self,
+        p: &Principal,
+        ws: &str,
+        field: &str,
+        project: Option<&str>,
+    ) -> Result<(), E> {
+        if let Some(pid) = project
+            && (!is_valid_id(pid)
+                || self.store.project(ws, pid).map_err(map)?.is_none()
+                || !self.scope(p, ws)?.reads(project))
+        {
+            return Err(E::invalid(field, "unknown project in this workspace"));
+        }
+        Ok(())
     }
 
     pub(crate) fn visibility<'a>(&'a self, p: &Principal, ws: &str) -> Result<Visibility<'a>, E> {
@@ -227,7 +333,7 @@ impl<S: Store> MemoryService<S> {
         if p.kind == PrincipalKind::User {
             return Ok(Visibility::All);
         }
-        let policy = self.policy_view(ws)?;
+        let policy = self.policy_view(p, ws)?;
         let destination = m3::destination(p, policy.routes(), None)?;
         Ok(Visibility::at(destination, policy))
     }
@@ -256,6 +362,13 @@ impl<S: Store> MemoryService<S> {
         ids.extend(mentioned_memory_ids(&mentioned));
         Ok(ids.iter().all(|id| v.sees(id)))
     }
+}
+
+pub(crate) fn general_is_read_only() -> E {
+    E::Forbidden(
+        "records without a project belong to the whole workspace: this agent may not create or change them"
+            .into(),
+    )
 }
 
 pub(crate) fn mentioned_memory_ids(text: &str) -> Vec<String> {

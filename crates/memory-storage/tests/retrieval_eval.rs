@@ -363,7 +363,7 @@ fn every_strategy_keeps_isolation_sharing_revisions_dependencies_and_budget() {
             .unwrap();
         f.svc.set_provider(&f.owner, &ws, "x", "external").unwrap();
         f.svc
-            .set_binding(&f.owner, &ws, &agent.principal.id, "x")
+            .set_binding(&f.owner, &ws, &agent.principal.id, "x", Some(&["*"]))
             .unwrap();
         f.svc
             .set_sharing(&f.owner, &ws, &shared, Privacy::Shareable)

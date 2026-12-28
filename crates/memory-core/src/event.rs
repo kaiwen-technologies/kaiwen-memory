@@ -251,8 +251,8 @@ pub struct Checkpoint {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicyEntry {
     pub rev: u64,
-    /// `provider` (name -> trusted|external), `binding` (principal -> local|provider name) or
-    /// `label` (memory id -> privacy).
+    /// `provider` (name -> trusted|external), `binding` (principal -> local|provider name;
+    /// `projects:` + principal -> its project scope) or `label` (memory id -> privacy).
     pub subject_kind: String,
     pub subject: String,
     pub value: String,
@@ -266,10 +266,33 @@ pub struct SharingPolicy {
     pub revision: u64,
     pub providers: std::collections::BTreeMap<String, String>,
     pub bindings: std::collections::BTreeMap<String, String>,
+    /// Which projects each agent principal was given (ADR-0066). No entry: none was ever given.
+    pub project_scopes: std::collections::BTreeMap<String, crate::scope::ProjectAccess>,
     pub labels: std::collections::BTreeMap<String, Privacy>,
 }
 
 impl SharingPolicy {
+    /// One `binding` row of the ledger: a destination, or a project scope.
+    pub fn bind(&mut self, subject: String, value: String) {
+        match subject.strip_prefix(crate::scope::SCOPE_SUBJECT) {
+            Some(principal) => {
+                let access = crate::scope::ProjectAccess::from_ledger(&value);
+                self.project_scopes.insert(principal.into(), access);
+            }
+            None => {
+                self.bindings.insert(subject, value);
+            }
+        }
+    }
+
+    /// `None`: an agent the owner never gave a project scope. It gets nothing.
+    pub fn access(&self, p: &crate::model::Principal) -> Option<crate::scope::ProjectAccess> {
+        match p.kind {
+            crate::model::PrincipalKind::User => Some(crate::scope::ProjectAccess::All),
+            crate::model::PrincipalKind::Agent => self.project_scopes.get(&p.id).cloned(),
+        }
+    }
+
     pub fn label(&self, memory_id: &str) -> Privacy {
         self.labels
             .get(memory_id)

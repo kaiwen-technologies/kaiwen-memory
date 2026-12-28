@@ -464,11 +464,14 @@ pub fn cmd_handoff(ctx: &Ctx, a: &[String]) -> R {
 // ----------------------------------------------------------------------------- sharing
 
 pub fn cmd_sharing(ctx: &Ctx, a: &[String]) -> R {
-    const U: &str = "sharing show | provider <name> trusted|external|none | bind <principal> local|<provider>|none | label <memory> local_only|trusted_agents|shareable | default <principal> local_only|trusted_agents|shareable";
-    let p = parse(a, &spec(&[("workspace", true)]))?;
+    const U: &str = "sharing show | provider <name> trusted|external|none | bind <principal> local|<provider>|none [--projects LIST] | label <memory> local_only|trusted_agents|shareable | default <principal> local_only|trusted_agents|shareable";
+    let p = parse(a, &spec(&[("workspace", true), ("projects", true)]))?;
     let action = sub(&p, U)?;
     let ws = id_arg(p.require("workspace")?, "--workspace")?;
     let base = format!("/v1/workspaces/{ws}/sharing");
+    if p.get("projects").is_some() && action != "bind" {
+        return Err(UsageError(U.into()).into());
+    }
     let r = match action {
         "show" => {
             arity(&p, 1, U)?;
@@ -487,12 +490,17 @@ pub fn cmd_sharing(ctx: &Ctx, a: &[String]) -> R {
         }
         "bind" => {
             arity(&p, 3, U)?;
-            ctx.api(
-                "PUT",
-                &format!("{base}/bindings"),
-                Some(json!({"principal_id": p.positional[1], "destination": p.positional[2]})),
-                None,
-            )?
+            let mut body = json!({"principal_id": p.positional[1], "destination": p.positional[2]});
+            // comma-separated ids, `general`, or `*` alone; `none` takes every project away; without
+            // the option the scope stays as it is
+            if let Some(list) = p.get("projects") {
+                let list: Vec<&str> = match list {
+                    "none" => Vec::new(),
+                    l => l.split(',').map(str::trim).collect(),
+                };
+                body["projects"] = json!(list);
+            }
+            ctx.api("PUT", &format!("{base}/bindings"), Some(body), None)?
         }
         "label" => {
             arity(&p, 3, U)?;

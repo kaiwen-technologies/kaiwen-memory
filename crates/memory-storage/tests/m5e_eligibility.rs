@@ -47,6 +47,7 @@ fn scopes(v: &Vault) -> Vec<Eligibility> {
                 for deliverable_supports in [false, true] {
                     out.push(Eligibility {
                         project: project.clone(),
+                        access: memory_core::scope::ProjectAccess::All,
                         min_privacy,
                         validity,
                         deliverable_supports,
@@ -354,6 +355,7 @@ fn another_workspace_never_leaks_into_a_snapshot_or_its_generation() {
     snapshot(&v, &v.other_ws);
     let e = Eligibility {
         project: ProjectScope::All,
+        access: memory_core::scope::ProjectAccess::All,
         min_privacy: 0,
         validity: None,
         deliverable_supports: false,
@@ -381,6 +383,7 @@ fn a_project_scope_never_sees_another_projects_records() {
     ] {
         let e = Eligibility {
             project: scope.clone(),
+            access: memory_core::scope::ProjectAccess::All,
             min_privacy: 0,
             validity: None,
             deliverable_supports: false,
@@ -401,6 +404,7 @@ fn a_purge_drops_the_snapshot_and_nothing_of_the_record_survives_in_it() {
     redact_any(&v, &v.ws, &id);
     let e = Eligibility {
         project: ProjectScope::All,
+        access: memory_core::scope::ProjectAccess::All,
         min_privacy: 0,
         validity: None,
         deliverable_supports: false,
@@ -504,6 +508,7 @@ fn fill(v: &Vault, ws: &str, n: usize) {
 fn all() -> Eligibility {
     Eligibility {
         project: ProjectScope::All,
+        access: memory_core::scope::ProjectAccess::All,
         min_privacy: 0,
         validity: None,
         deliverable_supports: false,

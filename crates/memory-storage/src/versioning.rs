@@ -115,6 +115,9 @@ impl memory_core::review::ReadView for SqlGraph<'_> {
     ) -> Result<memory_core::event::Privacy, StoreError> {
         crate::inbox::label_at(self.c, self.ws, memory_id, revision)
     }
+    fn memory_project(&self, memory_id: &str) -> Result<Option<Option<String>>, StoreError> {
+        crate::inbox::memory_project(self.c, self.ws, memory_id)
+    }
 }
 
 /// Fill validity details of records: active marks and the evidence summary of the CURRENT revision.

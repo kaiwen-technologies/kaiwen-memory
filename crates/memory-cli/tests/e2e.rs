@@ -651,6 +651,8 @@ fn principals_and_grants_via_cli_enforce_workspace_isolation() {
         "bind",
         ap["principal_id"].as_str().unwrap(),
         "local",
+        "--projects",
+        "*",
         "--workspace",
         &w1,
     ]);

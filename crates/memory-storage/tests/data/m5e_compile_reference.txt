@@ -1,5 +1,5 @@
 === 0 Bootstrap
-kind Full fallback None complete true tokens 1065 bytes 4258 destination Local policy_rev 48 head 95
+kind Full fallback None complete true tokens 1065 bytes 4258 destination Local policy_rev 49 head 95
 delta None
 items
 Item { memory_id: "<r89>", rev: 1, label: "preference unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -91,7 +91,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 </kaiwen-context>
 
 === 0 Preferences
-kind Full fallback None complete true tokens 1188 bytes 4752 destination Local policy_rev 48 head 95
+kind Full fallback None complete true tokens 1188 bytes 4752 destination Local policy_rev 49 head 95
 delta None
 items
 Item { memory_id: "<r89>", rev: 1, label: "preference unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -193,7 +193,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 </kaiwen-context>
 
 === 0 Project
-kind Full fallback None complete true tokens 1577 bytes 6306 destination Local policy_rev 48 head 95
+kind Full fallback None complete true tokens 1577 bytes 6306 destination Local policy_rev 49 head 95
 delta None
 items
 Item { memory_id: "<r89>", rev: 1, label: "preference unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -327,7 +327,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 </kaiwen-context>
 
 === 0 Task
-kind Full fallback None complete true tokens 1473 bytes 5892 destination Local policy_rev 48 head 95
+kind Full fallback None complete true tokens 1473 bytes 5892 destination Local policy_rev 49 head 95
 delta None
 items
 Item { memory_id: "<r87>", rev: 1, label: "observation unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -453,7 +453,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 </kaiwen-context>
 
 === 0 Detailed
-kind Full fallback None complete true tokens 1810 bytes 7240 destination Local policy_rev 48 head 95
+kind Full fallback None complete true tokens 1810 bytes 7240 destination Local policy_rev 49 head 95
 delta None
 items
 Item { memory_id: "<r87>", rev: 1, label: "observation unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -609,7 +609,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 === 0 tiny budget
 refused CONTEXT_BUDGET_INSUFFICIENT ["needed_tokens=1217", "needed_bytes=4866"]
 === 1 Bootstrap
-kind Full fallback None complete true tokens 186 bytes 741 destination External("cloud") policy_rev 48 head 95
+kind Full fallback None complete true tokens 186 bytes 741 destination External("cloud") policy_rev 49 head 95
 delta None
 items
 Item { memory_id: "<r88>", rev: 1, label: "note unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -631,7 +631,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 </kaiwen-context>
 
 === 1 Preferences
-kind Full fallback None complete true tokens 186 bytes 741 destination External("cloud") policy_rev 48 head 95
+kind Full fallback None complete true tokens 186 bytes 741 destination External("cloud") policy_rev 49 head 95
 delta None
 items
 Item { memory_id: "<r88>", rev: 1, label: "note unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -653,7 +653,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 </kaiwen-context>
 
 === 1 Project
-kind Full fallback None complete false tokens 649 bytes 2595 destination External("cloud") policy_rev 48 head 95
+kind Full fallback None complete false tokens 649 bytes 2595 destination External("cloud") policy_rev 49 head 95
 delta None
 items
 Item { memory_id: "<r88>", rev: 1, label: "note unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -713,7 +713,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 </kaiwen-context>
 
 === 1 Task
-kind Full fallback None complete false tokens 857 bytes 3425 destination External("cloud") policy_rev 48 head 95
+kind Full fallback None complete false tokens 857 bytes 3425 destination External("cloud") policy_rev 49 head 95
 delta None
 items
 Item { memory_id: "<r66>", rev: 1, label: "decision unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -791,7 +791,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 </kaiwen-context>
 
 === 1 Detailed
-kind Full fallback None complete false tokens 1095 bytes 4379 destination External("cloud") policy_rev 48 head 95
+kind Full fallback None complete false tokens 1095 bytes 4379 destination External("cloud") policy_rev 49 head 95
 delta None
 items
 Item { memory_id: "<r66>", rev: 1, label: "decision unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -891,7 +891,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 === 1 tiny budget
 refused CONTEXT_BUDGET_INSUFFICIENT ["needed_tokens=226", "needed_bytes=901"]
 === base
-kind Full fallback None complete false tokens 857 bytes 3425 destination External("cloud") policy_rev 48 head 95
+kind Full fallback None complete false tokens 857 bytes 3425 destination External("cloud") policy_rev 49 head 95
 delta None
 items
 Item { memory_id: "<r66>", rev: 1, label: "decision unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -969,7 +969,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 </kaiwen-context>
 
 === delta after edits
-kind Delta fallback None complete false tokens 204 bytes 813 destination External("cloud") policy_rev 48 head 98
+kind Delta fallback None complete false tokens 204 bytes 813 destination External("cloud") policy_rev 49 head 98
 delta Some([[], ["\"<r11>\"", "\"<r8>\""], ["Exclusion { memory_id: \"<r6>\", reason: \"needs_review\" }"], ["\"<r46>\""], []])
 items
 Item { memory_id: "<r66>", rev: 1, label: "decision unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -1095,7 +1095,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 </kaiwen-context>
 
 === delta after revocation
-kind Full fallback Some("sharing_policy_changed") complete false tokens 861 bytes 3444 destination External("cloud") policy_rev 49 head 98
+kind Full fallback Some("sharing_policy_changed") complete false tokens 861 bytes 3444 destination External("cloud") policy_rev 50 head 98
 delta None
 items
 Item { memory_id: "<r66>", rev: 1, label: "decision unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }
@@ -1219,7 +1219,7 @@ by_agent = an agent's assertion, not a user decision. unverified = not confirmed
 </kaiwen-context>
 
 === agent after archive
-kind Full fallback None complete true tokens 137 bytes 548 destination External("cloud") policy_rev 49 head 99
+kind Full fallback None complete true tokens 137 bytes 548 destination External("cloud") policy_rev 50 head 99
 delta None
 items
 Item { memory_id: "<r88>", rev: 1, label: "note unverified by_user", reason: "pinned", mandatory: true, supports: [], review: None, provenance: None }

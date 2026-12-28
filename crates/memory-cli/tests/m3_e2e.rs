@@ -163,8 +163,8 @@ fn complete_event_context_delta_handoff_scenario_with_daemon_restart() {
     let (codex, codex_token) = v.agent("synthetic-codex");
     v.w(&["sharing", "provider", "vendor-a", "external"]);
     v.w(&["sharing", "provider", "vendor-b", "external"]);
-    v.w(&["sharing", "bind", &claude, "vendor-a"]);
-    v.w(&["sharing", "bind", &codex, "vendor-b"]);
+    v.w(&["sharing", "bind", &claude, "vendor-a", "--projects", "*"]);
+    v.w(&["sharing", "bind", &codex, "vendor-b", "--projects", "*"]);
     let session = s(&v.with_ok(&claude_token, &["session", "create", "--project", &project])["id"]);
 
     // 3-4. conversation and tool events: durable acceptance and idempotency

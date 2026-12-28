@@ -744,6 +744,14 @@ pub struct SetBindingRequest {
     pub principal_id: String,
     /// `local`, a registered provider name, or `none`.
     pub destination: String,
+    /// The projects an AGENT principal may work in: ids of projects of this workspace, `general`
+    /// (read the records that belong to no project), or `*` alone (the whole workspace, writing
+    /// records without a project included). The list replaces the scope; an empty list takes
+    /// every project away. Left out: the scope stays as it is, and an agent that never had one
+    /// is given nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub projects: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -797,6 +805,10 @@ pub struct SharingPolicyDto {
     pub revision: u64,
     pub providers: std::collections::BTreeMap<String, String>,
     pub bindings: std::collections::BTreeMap<String, String>,
+    /// Agent principal to the projects it may work in, as in `SetBindingRequest.projects`. An
+    /// agent that is not named here was never given a scope and gets nothing.
+    #[serde(default)]
+    pub project_scopes: std::collections::BTreeMap<String, Vec<String>>,
     pub labels: std::collections::BTreeMap<String, String>,
 }
 
@@ -806,6 +818,9 @@ impl From<&SharingPolicy> for SharingPolicyDto {
             revision: p.revision,
             providers: p.providers.clone(),
             bindings: p.bindings.clone(),
+            project_scopes: (p.project_scopes.iter())
+                .map(|(k, v)| (k.clone(), v.entries()))
+                .collect(),
             labels: p
                 .labels
                 .iter()

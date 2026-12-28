@@ -1436,7 +1436,7 @@ Context:    context compile --session S [--query Q] [--project P] [--profile NAM
                     [--max-bytes N] [--destination D] [--historical]
             context delta --base <context> --session S ... | receipt <id> | replay <id>
             context delivery <id> --state dispatched|confirmed|unknown
-Sharing:    sharing show | provider <name> <level> | bind <principal> <destination> | label <memory> <privacy>
+Sharing:    sharing show | provider <name> <level> | bind <principal> <destination> [--projects LIST] | label <memory> <privacy>
 Tokens:     token rotate [--principal ID] [--token-out FILE] | token reset-owner (offline recovery)
             principal revoke <id>
 

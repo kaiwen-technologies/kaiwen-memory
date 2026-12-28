@@ -163,11 +163,14 @@ impl<S: Store> MemoryService<S> {
         // for a user: everything below (eligibility, statistics, expansion, pinned records,
         // dependencies) sees only that.
         let dest = super::m3::destination(p, &snap.policy, requested)?;
+        let access = snap.policy.access(p).unwrap_or_default();
         let sees: BTreeSet<String> = snap
             .records
-            .keys()
-            .filter(|id| dest.permits(snap.policy.label(id)))
-            .cloned()
+            .iter()
+            .filter(|(id, r)| {
+                dest.permits(snap.policy.label(id)) && access.reads(r.project_id.as_deref())
+            })
+            .map(|(id, _)| id.clone())
             .collect();
         // the scopes of the present: search (`All` / `Only`) and the compiler (`Shared`)
         let in_scope = |r: &HistRecord| match &scope {
@@ -261,7 +264,7 @@ impl<S: Store> MemoryService<S> {
         if !(1..=100).contains(&q.limit) {
             return Err(E::invalid("limit", "1-100"));
         }
-        self.project_in(ws, q.project_id.as_deref())?;
+        self.project_in(p, ws, "project_id", q.project_id.as_deref())?;
         let mut vis = self.visibility(p, ws)?;
         let (mut seq, mut disclosed) = self.resolve_history(ws, &vis, &q.as_of)?;
         for _ in 0..HISTORY_TRIES {
@@ -328,7 +331,7 @@ impl<S: Store> MemoryService<S> {
         if !(1..=100).contains(&q.limit) {
             return Err(E::invalid("limit", "1-100"));
         }
-        self.project_in(ws, q.project_id.as_deref())?;
+        self.project_in(p, ws, "project_id", q.project_id.as_deref())?;
         self.coherent(p, ws, || {
             let at = self.branch_at(p, ws, branch, &q.as_of)?;
             let (snap, _, reader) = self.branch_snapshot(p, ws, branch, at)?;
@@ -457,7 +460,7 @@ impl<S: Store> MemoryService<S> {
         // before any content is read: a redaction applied later makes this package stale
         let redactions = self.store.redaction_count(ws).map_err(map)?;
         let session = self.own_session(p, ws, &input.session_id)?;
-        self.project_in(ws, input.project_id.as_deref())?;
+        self.project_in(p, ws, "project_id", input.project_id.as_deref())?;
         let project = session.project_id.clone().or(input.project_id.clone());
         let query = input.query.clone().filter(|q| !q.trim().is_empty());
         if query
@@ -556,6 +559,7 @@ impl<S: Store> MemoryService<S> {
                 profile: input.profile,
                 project_id: project.clone(),
                 destination: dest.clone(),
+                access: snap.policy.access(p).unwrap_or_default(),
                 budget_tokens: budget,
                 max_bytes,
                 include_historical: input.include_historical,

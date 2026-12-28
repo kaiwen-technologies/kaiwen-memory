@@ -140,7 +140,7 @@ impl<S: Store> MemoryService<S> {
                         items: vec![],
                     });
                 };
-                let reader = branch_svc::Reader::new(m3::destination(p, &snap.policy, None)?);
+                let reader = branch_svc::Reader::of(p, &snap.policy)?;
                 (snap.policy.revision, Self::items(&snap, u64::MAX, &reader))
             }
         };

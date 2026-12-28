@@ -580,6 +580,7 @@ fn vault() -> (
 fn everything() -> Eligibility {
     Eligibility {
         project: ProjectScope::All,
+        access: memory_core::scope::ProjectAccess::All,
         min_privacy: 0,
         validity: None,
         deliverable_supports: false,
@@ -697,6 +698,7 @@ fn completeness_depends_only_on_records_the_caller_may_see() {
 
     let scoped = Eligibility {
         project: ProjectScope::Only(project.clone()),
+        access: memory_core::scope::ProjectAccess::All,
         min_privacy: 0,
         validity: None,
         deliverable_supports: false,

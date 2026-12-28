@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "version": "1.6.0"
+    "version": "1.7.0"
   },
   "paths": {
     "/v1/admin/backup": {
@@ -9095,7 +9095,7 @@
         "tags": [
           "sharing"
         ],
-        "summary": "Attest where a principal's context goes.",
+        "summary": "Attest where a principal's context goes and which projects an agent may work in.",
         "operationId": "set_binding",
         "parameters": [
           {
@@ -13736,6 +13736,13 @@
           },
           "principal_id": {
             "type": "string"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The projects an AGENT principal may work in: ids of projects of this workspace, `general`\n(read the records that belong to no project), or `*` alone (the whole workspace, writing\nrecords without a project included). The list replaces the scope; an empty list takes\nevery project away. Left out: the scope stays as it is, and an agent that never had one\nis given nothing."
           }
         },
         "additionalProperties": false
@@ -13842,6 +13849,19 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "project_scopes": {
+            "type": "object",
+            "description": "Agent principal to the projects it may work in, as in `SetBindingRequest.projects`. An\nagent that is not named here was never given a scope and gets nothing.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
             "propertyNames": {
               "type": "string"

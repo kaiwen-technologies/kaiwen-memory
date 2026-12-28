@@ -198,7 +198,7 @@ impl Vault {
             .unwrap();
         svc.set_provider(&owner, &ws, "external", "external")
             .unwrap();
-        svc.set_binding(&owner, &ws, &made.principal.id, "external")
+        svc.set_binding(&owner, &ws, &made.principal.id, "external", Some(&["*"]))
             .unwrap();
         let agent = svc.authenticate(&made.token).unwrap();
         ACTIVE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

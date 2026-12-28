@@ -1,10 +1,11 @@
-//! R-02, ADR-0066 (proposed): an agent that the owner connected to ONE project must get nothing of
+//! R-02, ADR-0066: an agent that the owner connected to ONE project must get nothing of
 //! another project of the same workspace, and must change nothing there. Real daemon, real HTTP,
 //! synthetic vault. Every record of the other project carries a unique string and is labelled
 //! `trusted_agents`: the sharing label lets it leave the machine, it does not open a project.
 //!
 //! The probes run with exactly the server-side state that `kaiwen-memory connect --project A`
-//! leaves behind. The tests whose name starts with `other_project_` FAIL until ADR-0066 is built.
+//! leaves behind. The four tests whose name starts with `other_project_` were written before the
+//! boundary existed and failed then (22 of 25 reads, the context, 7 of 11 writes).
 
 use memory_daemon::client::Client;
 use memory_daemon::{Daemon, DaemonOptions};
@@ -58,8 +59,13 @@ fn ok(c: &Client, m: &str, p: &str, b: Option<Value>) -> Value {
     j
 }
 
-/// What `connect` tells the service. The project is not part of it: no operation accepts one.
-fn connect(owner: &Client, ws: &str, name: &str) -> Client {
+/// What `connect --project P` tells the service.
+fn connect(owner: &Client, ws: &str, name: &str, project: &str) -> Client {
+    connect_with(owner, ws, name, Some(json!(["general", project]))).0
+}
+
+/// `None`: as a program made before the field existed.
+fn connect_with(owner: &Client, ws: &str, name: &str, projects: Option<Value>) -> (Client, String) {
     let made = ok(
         owner,
         "POST",
@@ -68,6 +74,10 @@ fn connect(owner: &Client, ws: &str, name: &str) -> Client {
     );
     let id = s(&made["principal"]["id"]);
     let w = format!("/v1/workspaces/{ws}");
+    let mut binding = json!({"principal_id": id, "destination": "tool"});
+    if let Some(p) = projects {
+        binding["projects"] = p;
+    }
     for (path, body) in [
         (
             format!("{w}/grants/{id}"),
@@ -77,10 +87,7 @@ fn connect(owner: &Client, ws: &str, name: &str) -> Client {
             format!("{w}/sharing/providers"),
             json!({"name": "tool", "level": "trusted"}),
         ),
-        (
-            format!("{w}/sharing/bindings"),
-            json!({"principal_id": id, "destination": "tool"}),
-        ),
+        (format!("{w}/sharing/bindings"), binding),
         (
             format!("{w}/sharing/defaults"),
             json!({"principal_id": id, "privacy": "trusted_agents"}),
@@ -88,7 +95,7 @@ fn connect(owner: &Client, ws: &str, name: &str) -> Client {
     ] {
         ok(owner, "PUT", &path, Some(body));
     }
-    Client::new(owner.addr, Some(s(&made["token"])))
+    (Client::new(owner.addr, Some(s(&made["token"]))), id)
 }
 
 fn world() -> World {
@@ -156,7 +163,7 @@ fn world() -> World {
     );
     let commit = s(&changed["commit"]["commit_id"]);
     // another tool, at work in the other project
-    let second = connect(&owner, &ws, "tool-of-beta");
+    let second = connect(&owner, &ws, "tool-of-beta", &b);
     let theirs = s(&ok(
         &second,
         "POST",
@@ -170,7 +177,7 @@ fn world() -> World {
         Some(json!({"session_id": theirs, "task": MARK,
                     "decisions": [{"memory_id": other, "revision": 2}]})),
     )["checkpoint"]["id"]);
-    let agent = connect(&owner, &ws, "tool-of-alpha");
+    let agent = connect(&owner, &ws, "tool-of-alpha", &a);
     let session = s(&ok(
         &agent,
         "POST",
@@ -417,7 +424,7 @@ fn other_project_records_are_like_missing_ones() {
     };
     let missing = ask("mem_00000000000000000000000000000000");
     assert_eq!(missing.0, 404);
-    assert_eq!(ask(&w.unlabelled), missing, "closed by its label today");
+    assert_eq!(ask(&w.unlabelled), missing, "closed by its label too");
     assert_eq!(ask(&w.other), missing);
     // nor does the project itself differ from an unknown one
     let search = |project: &str| {
@@ -479,4 +486,351 @@ fn the_own_project_general_records_and_a_person_keep_their_access() {
             "{j}"
         );
     }
+}
+
+// --------------------------------------------------------------- what a scope means (ADR-0066)
+
+/// The status and the error code.
+fn code(c: &Client, m: &str, p: &str, b: Option<Value>) -> (u16, String) {
+    let (status, j) = call(c, m, p, b);
+    (status, s(&j["error"]["code"]))
+}
+
+/// The records of the vault this agent can list, by the names `world` gives them.
+fn sees(w: &World, c: &Client) -> Vec<&'static str> {
+    let (status, page) = call(
+        c,
+        "GET",
+        &format!("{}/memories?limit=50&validity=any", w.base),
+        None,
+    );
+    if status >= 300 {
+        assert_eq!(
+            (status, s(&page["error"]["code"]).as_str()),
+            (409, "SHARING_POLICY_UNKNOWN")
+        );
+        return vec!["refused"];
+    }
+    let listed = page.to_string();
+    let names = [
+        (&w.own, "a"),
+        (&w.general, "general"),
+        (&w.other, "b"),
+        (&w.other_two, "b two"),
+        (&w.unlabelled, "unlabelled"),
+    ];
+    let mut out = Vec::new();
+    for (id, name) in names {
+        let (status, _) = call(c, "GET", &format!("{}/memories/{id}", w.base), None);
+        assert_eq!(
+            status == 200,
+            listed.contains(id.as_str()),
+            "{name}: list and get agree"
+        );
+        if status == 200 {
+            out.push(name);
+        }
+    }
+    out
+}
+
+fn bind(w: &World, c: &Client, id: &str, projects: Option<Value>) -> (u16, String) {
+    let mut body = json!({"principal_id": id, "destination": "tool"});
+    if let Some(p) = projects {
+        body["projects"] = p;
+    }
+    code(
+        c,
+        "PUT",
+        &format!("{}/sharing/bindings", w.base),
+        Some(body),
+    )
+}
+
+fn workspace(w: &World) -> String {
+    w.base.rsplit('/').next().unwrap().to_string()
+}
+
+#[test]
+fn what_each_form_of_the_scope_gives() {
+    let w = world();
+    let (tool, id) = connect_with(&w.owner, &workspace(&w), "forms", None);
+    let show = || ok(&w.owner, "GET", &format!("{}/sharing", w.base), None);
+    // never given: nothing at all, not even shared general records; the owner sees that it is so
+    assert_eq!(sees(&w, &tool), ["refused"]);
+    assert_eq!(show()["project_scopes"].get(&id), None);
+    let open = |p: &str| {
+        let body = json!({"client_type": "t", "project_id": p});
+        code(&tool, "POST", &format!("{}/sessions", w.base), Some(body)).0
+    };
+    assert_eq!(open(&w.a), 400);
+    let set = |projects: Option<Value>| assert_eq!(bind(&w, &w.owner, &id, projects).0, 200);
+    for (projects, expected) in [
+        (json!([w.a]), vec!["a"]),
+        (json!(["general"]), vec!["general"]),
+        (json!([w.a, "general"]), vec!["a", "general"]),
+        (json!([w.a, w.b]), vec!["a", "b", "b two"]),
+        (json!([w.a, w.a, w.a]), vec!["a"]),
+        (json!(["*"]), vec!["a", "general", "b", "b two"]),
+        (json!([]), vec![]),
+    ] {
+        set(Some(projects.clone()));
+        assert_eq!(sees(&w, &tool), expected, "{projects}");
+        // the same credential, and what an older program sends leaves it as it was
+        set(None);
+        assert_eq!(
+            sees(&w, &tool),
+            expected,
+            "{projects}, then a request without the field"
+        );
+    }
+    assert_eq!(show()["project_scopes"][&id], json!([]));
+    // the list replaces: b is gone, a is new
+    set(Some(json!([w.b])));
+    set(Some(json!([w.a])));
+    assert_eq!(sees(&w, &tool), ["a"]);
+    // the destination is still a condition of its own
+    let mut body = json!({"principal_id": id, "destination": "none"});
+    ok(
+        &w.owner,
+        "PUT",
+        &format!("{}/sharing/bindings", w.base),
+        Some(body.clone()),
+    );
+    assert_eq!(sees(&w, &tool), ["refused"]);
+    body["destination"] = json!("tool");
+    ok(
+        &w.owner,
+        "PUT",
+        &format!("{}/sharing/bindings", w.base),
+        Some(body),
+    );
+    assert_eq!(sees(&w, &tool), ["a"]);
+}
+
+#[test]
+fn a_scope_that_cannot_be_meant_changes_nothing() {
+    let w = world();
+    let (tool, id) = connect_with(&w.owner, &workspace(&w), "bad", Some(json!([w.a])));
+    let far = s(&ok(
+        &w.owner,
+        "POST",
+        "/v1/workspaces",
+        Some(json!({"name": "far"})),
+    )["id"]);
+    let foreign = s(&ok(
+        &w.owner,
+        "POST",
+        &format!("/v1/workspaces/{far}/projects"),
+        Some(json!({"name": "far"})),
+    )["id"]);
+    let missing = format!("{}{}", &w.b[..w.b.len() - 32], "0".repeat(32));
+    let shared = || ok(&w.owner, "GET", &format!("{}/sharing", w.base), None);
+    let before = shared();
+    let ask = |projects: Value| {
+        let body = json!({"principal_id": id, "destination": "tool", "projects": projects});
+        call(
+            &w.owner,
+            "PUT",
+            &format!("{}/sharing/bindings", w.base),
+            Some(body),
+        )
+    };
+    let unknown = ask(json!([missing]));
+    assert_eq!(unknown.0, 400);
+    let (other, plain) = (
+        ask(json!([w.a, foreign])),
+        unknown.1["error"]["message"].clone(),
+    );
+    assert_eq!(
+        (other.0, &other.1["error"]["message"]),
+        (400, &plain),
+        "like an unknown one"
+    );
+    for bad in [
+        json!([""]),
+        json!(["*", w.a]),
+        json!(["*", "general"]),
+        json!(["GENERAL"]),
+        json!([w.own]),
+        json!(["a,b"]),
+        json!([format!("{},{}", w.a, w.b)]),
+        json!("*"),
+        json!([1]),
+        Value::Array(vec![json!("general"); 201]),
+    ] {
+        assert_eq!(ask(bad.clone()).0, 400, "{bad}");
+    }
+    assert_eq!(
+        shared(),
+        before,
+        "neither the scope nor the destination was written"
+    );
+    assert_eq!(sees(&w, &tool), ["a"]);
+    // a person has no scope: the owner's own access cannot be cut by accident
+    let me = s(&ok(&w.owner, "GET", "/v1/me", None)["id"]);
+    let (status, _) = bind(&w, &w.owner, &me, Some(json!([])));
+    assert!(status == 400 || sees(&w, &w.owner).len() == 5);
+}
+
+#[test]
+fn an_agent_cannot_touch_its_own_scope() {
+    let w = world();
+    let before = ok(&w.owner, "GET", &format!("{}/sharing", w.base), None);
+    let me = s(&ok(&w.agent, "GET", "/v1/me", None)["id"]);
+    assert_eq!(
+        bind(&w, &w.agent, &me, Some(json!(["*"]))),
+        (403, "FORBIDDEN".into())
+    );
+    assert_eq!(
+        code(&w.agent, "GET", &format!("{}/sharing", w.base), None).0,
+        403
+    );
+    let grant = json!({"read": true, "write": true, "verify": true, "admin": true});
+    let path = format!("{}/grants/{me}", w.base);
+    assert_eq!(code(&w.agent, "PUT", &path, Some(grant)).0, 403);
+    assert_eq!(
+        ok(&w.owner, "GET", &format!("{}/sharing", w.base), None),
+        before
+    );
+}
+
+/// The same credential and the same session, before and after the owner takes the project away.
+#[test]
+fn taking_a_project_away_works_at_once_for_the_old_token_and_session() {
+    let w = world();
+    let me = s(&ok(&w.agent, "GET", "/v1/me", None)["id"]);
+    let context = |session: &str| {
+        let body = json!({"session_id": session, "query": "codec"});
+        call(&w.agent, "POST", &format!("{}/context", w.base), Some(body))
+    };
+    let made = context(&w.session);
+    assert_eq!(made.0, 201);
+    let receipt = s(&made.1["receipt"]["context_id"]);
+    assert!(!receipt.is_empty(), "{}", made.1);
+    let used = format!("{}/context/{receipt}", w.base);
+    ok(&w.agent, "GET", &used, None);
+    let patch = |rev: u64| {
+        let body = json!({"expected_revision": rev, "content": format!("codec own {rev}")});
+        code(
+            &w.agent,
+            "PATCH",
+            &format!("{}/memories/{}", w.base, w.own),
+            Some(body),
+        )
+    };
+    assert_eq!(patch(1).0, 200);
+    assert_eq!(
+        bind(&w, &w.owner, &me, Some(json!(["general", w.b]))).0,
+        200
+    );
+    assert_eq!(patch(2).0, 404);
+    assert_ne!(context(&w.session).0, 201);
+    for path in [
+        used.clone(),
+        format!("{used}/replay"),
+        format!("{}/sessions/{}", w.base, w.session),
+        format!("{}/memories/{}", w.base, w.own),
+    ] {
+        assert_eq!(code(&w.agent, "GET", &path, None).0, 404, "{path}");
+    }
+    assert_eq!(sees(&w, &w.agent), ["general", "b", "b two"]);
+}
+
+/// Records without a project belong to every project: a limited agent reads them if they are shared
+/// and its scope says so, and never changes them, directly or through a relation.
+#[test]
+fn general_records_are_for_reading() {
+    let w = world();
+    let g = &w.general;
+    let mem = |tail: &str| format!("{}/memories/{g}{tail}", w.base);
+    let state = || {
+        [
+            ok(&w.owner, "GET", &mem(""), None),
+            ok(&w.owner, "GET", &mem("/evidence"), None),
+            ok(&w.owner, "GET", &format!("{}/relations", w.base), None),
+        ]
+    };
+    let before = state();
+    let forbidden = (403, "FORBIDDEN".to_string());
+    let link = |kind: &str, src: &str, dst: &str| {
+        let body = json!({"kind": kind, "src": src, "dst": dst});
+        code(
+            &w.agent,
+            "POST",
+            &format!("{}/relations", w.base),
+            Some(body),
+        )
+    };
+    let one = json!({"expected_revision": 1, "content": "changed"});
+    for (m, path, body) in [
+        (
+            "POST",
+            format!("{}/memories", w.base),
+            json!({"title": "for all"}),
+        ),
+        ("PATCH", mem(""), one),
+        ("POST", mem("/archive"), json!({"expected_revision": 1})),
+        (
+            "POST",
+            mem("/evidence"),
+            json!({"kind": "test_result", "reference": "x"}),
+        ),
+    ] {
+        assert_eq!(
+            code(&w.agent, m, &path, Some(body)),
+            forbidden,
+            "{m} {path}"
+        );
+    }
+    assert_eq!(link("related_to", &w.own, g), forbidden);
+    assert_eq!(link("supersedes", &w.own, g), forbidden);
+    assert_eq!(link("depends_on", g, &w.own), forbidden);
+    assert_eq!(state(), before);
+    // resting an own record on it changes nothing about it
+    assert!(link("depends_on", &w.own, g).0 < 300);
+    // not shared: closed, whatever the scope says
+    let label = json!({"privacy": "local_only"});
+    ok(
+        &w.owner,
+        "PUT",
+        &format!("{}/sharing/memories/{g}", w.base),
+        Some(label),
+    );
+    assert_eq!(code(&w.agent, "GET", &mem(""), None).0, 404);
+}
+
+/// Pages, cursors and totals of a small page size say nothing of what is left out.
+#[test]
+fn pages_do_not_tell_of_other_projects() {
+    let w = world();
+    let mut path = format!("{}/memories?limit=1", w.base);
+    let mut sizes = Vec::new();
+    loop {
+        let page = ok(&w.agent, "GET", &path, None);
+        sizes.push(page["items"].as_array().unwrap().len());
+        match page["next_cursor"].as_str() {
+            Some(c) => path = format!("{}/memories?limit=1&cursor={c}", w.base),
+            None => break,
+        }
+    }
+    assert_eq!(
+        sizes,
+        [1, 1],
+        "own and general, no empty page for the three hidden records"
+    );
+    let body = json!({"query": "codec", "limit": 2});
+    let found = ok(&w.agent, "POST", &format!("{}/search", w.base), Some(body));
+    assert_eq!(found["items"].as_array().unwrap().len(), 2);
+    assert!(found["next_cursor"].is_null(), "{found}");
+    // a cursor that names a hidden commit is like any broken one
+    let ask = |c: &str| {
+        code(
+            &w.agent,
+            "GET",
+            &format!("{}/commits?cursor={c}", w.base),
+            None,
+        )
+    };
+    assert_eq!(ask(&w.commit), ask("c_00000000000000000000000000000000"));
 }

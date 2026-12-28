@@ -83,7 +83,7 @@ fn generate_dacc5_fixture() {
     };
     svc.set_grant(&owner, &ws, &made.principal.id, grant).unwrap();
     svc.set_provider(&owner, &ws, "vendor-a", "trusted").unwrap();
-    svc.set_binding(&owner, &ws, &made.principal.id, "vendor-a")
+    svc.set_binding(&owner, &ws, &made.principal.id, "vendor-a", Some(&["*"]))
         .unwrap();
     let agent = svc.authenticate(&made.token).unwrap();
     let compile = |p: &Principal| {

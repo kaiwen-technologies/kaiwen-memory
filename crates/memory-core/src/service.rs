@@ -509,7 +509,10 @@ impl<S: Store> MemoryService<S> {
 
     pub fn list_projects(&self, p: &Principal, ws: &str) -> Result<Vec<Project>, E> {
         self.access(p, ws, Need::Read)?;
-        self.store.list_projects(ws).map_err(map)
+        let access = self.scope(p, ws)?;
+        let mut all = self.store.list_projects(ws).map_err(map)?;
+        all.retain(|x| access.reads(Some(&x.id)));
+        Ok(all)
     }
 
     pub fn create_principal(
@@ -555,6 +558,10 @@ impl<S: Store> MemoryService<S> {
         grant: Grant,
     ) -> Result<(), E> {
         self.access(p, ws, Need::Admin)?;
+        if p.kind != PrincipalKind::User {
+            // an agent never widens an authority, its own included (ADR-0066)
+            return Err(E::Forbidden("a user principal is required".into()));
+        }
         if !is_valid_id(principal_id) || !self.store.principal_exists(principal_id).map_err(map)? {
             return Err(E::invalid("principal_id", "unknown principal"));
         }
@@ -684,15 +691,16 @@ impl<S: Store> MemoryService<S> {
         session_id: &str,
         until_us: i64,
     ) -> Result<Evidence, E> {
+        let access = self.scope(p, ws)?;
         let session = self
             .store
             .get_session(ws, session_id)
             .map_err(map)?
-            .filter(|s| s.principal_id == p.id)
+            .filter(|s| s.principal_id == p.id && access.own(s.project_id.as_deref()))
             .ok_or_else(|| E::invalid("origin_session_id", "unknown session of this principal"))?;
         let message = self
             .store
-            .list_events(ws, Some(&p.id), None, 500)
+            .list_events(ws, Some(&p.id), &access, None, 500)
             .map_err(map)?
             .into_iter()
             .find(|e| {
@@ -744,7 +752,7 @@ impl<S: Store> MemoryService<S> {
         session: Option<&str>,
         texts: &[&str],
     ) -> Result<(), E> {
-        let label = self.policy_view(ws)?.label(id);
+        let label = self.policy_view(p, ws)?.label(id);
         self.screen_labelled(p, ws, label, session, texts)
     }
 
@@ -789,13 +797,9 @@ impl<S: Store> MemoryService<S> {
         }
         let body = Self::canonical_body(p, req);
         self.check_trust(p, grant, body.kind, body.verification, &body.evidence)?;
-        if let Some(pid) = &body.project_id
-            && (!is_valid_id(pid) || self.store.project(ws, pid).map_err(map)?.is_none())
-        {
-            return Err(E::invalid(
-                "project_id",
-                "unknown project in this workspace",
-            ));
+        self.project_in(p, ws, "project_id", body.project_id.as_deref())?;
+        if body.project_id.is_none() && !self.scope(p, ws)?.writes(None) {
+            return Err(disclosure::general_is_read_only());
         }
         Ok(body)
     }
@@ -1052,14 +1056,11 @@ impl<S: Store> MemoryService<S> {
     ) -> Result<Page<MemoryRecord>, E> {
         let vis = self.visibility(p, ws)?;
         let limit = self.limit(limit)?;
-        if let Some(pid) = project_id
-            && (!is_valid_id(pid) || self.store.project(ws, pid).map_err(map)?.is_none())
-        {
-            return Err(E::invalid("project", "unknown project in this workspace"));
-        }
+        self.project_in(p, ws, "project", project_id)?;
         let after = cursor.map(Self::decode_cursor).transpose()?;
         let q = ListQuery {
             project_id: project_id.map(str::to_string),
+            access: vis.access(),
             status: Some(status.unwrap_or(Status::Active)),
             validity,
             limit: limit + 1,
@@ -1116,7 +1117,7 @@ impl<S: Store> MemoryService<S> {
             return Err(E::NotFound);
         }
         let vis = self.visibility(p, ws)?;
-        vis.require(id)?;
+        vis.require_write(id)?;
         let current = self
             .store
             .get_memory(ws, id)
@@ -1444,11 +1445,7 @@ impl<S: Store> MemoryService<S> {
                 .filter(|o| *o <= self.limits.max_search_offset)
                 .ok_or_else(|| E::invalid("cursor", "invalid cursor"))?,
         };
-        if let Some(pid) = project_id
-            && (!is_valid_id(pid) || self.store.project(ws, pid).map_err(map)?.is_none())
-        {
-            return Err(E::invalid("project", "unknown project in this workspace"));
-        }
+        self.project_in(p, ws, "project", project_id)?;
         let clauses = query_clauses(query, self.search);
         if clauses.is_empty() {
             return Ok(Page {
@@ -1463,6 +1460,7 @@ impl<S: Store> MemoryService<S> {
             attempt += 1;
             let eligibility = Eligibility {
                 project: project_id.map_or(ProjectScope::All, |p| ProjectScope::Only(p.into())),
+                access: vis.access(),
                 min_privacy: vis.min_rank(),
                 validity: validity.as_sql(),
                 deliverable_supports: false,

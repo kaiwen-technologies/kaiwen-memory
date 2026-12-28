@@ -88,7 +88,13 @@ impl Fx {
         if kind == PrincipalKind::Agent {
             // legitimate local access: the owner attests that this agent stays on the machine
             self.svc
-                .set_binding(&self.owner, &ws.id, &created.principal.id, "local")
+                .set_binding(
+                    &self.owner,
+                    &ws.id,
+                    &created.principal.id,
+                    "local",
+                    Some(&["*"]),
+                )
                 .unwrap();
         }
         self.svc.authenticate(&created.token).unwrap()

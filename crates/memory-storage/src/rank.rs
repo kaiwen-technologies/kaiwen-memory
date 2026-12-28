@@ -5,6 +5,7 @@
 use crate::migrate::db_err;
 use crate::prof::{count, end, span};
 use memory_core::StoreError;
+use memory_core::scope::ProjectAccess;
 use memory_core::search::{Clause, Eligibility, Normalization, ProjectScope};
 use rusqlite::types::Value;
 use rusqlite::{Connection, params, params_from_iter};
@@ -368,7 +369,7 @@ pub fn score(
 // ------------------------------------------------------------------ the vault's records
 
 /// SQL condition over `current_state s` for what the destination may be told about: active, in
-/// scope and permitted. Uses positional `?` parameters in order.
+/// scope, permitted and in a project the reader was given. Uses positional `?` parameters in order.
 pub(crate) fn permitted_sql(ws: &str, e: &Eligibility) -> (String, Vec<Value>) {
     let mut sql = "s.workspace_id = ? AND s.status = 'active' AND s.privacy >= ?".to_string();
     let mut args = vec![
@@ -386,6 +387,17 @@ pub(crate) fn permitted_sql(ws: &str, e: &Eligibility) -> (String, Vec<Value>) {
             args.push(p.clone().into());
         }
         ProjectScope::Shared(None) => sql.push_str(" AND s.project_id IS NULL"),
+    }
+    if let ProjectAccess::Only { projects, general } = &e.access {
+        // `NULL IN (..)` is not true, so records without a project need their own permission
+        let marks = vec!["?"; projects.len()].join(",");
+        let none = if *general {
+            "s.project_id IS NULL"
+        } else {
+            "0"
+        };
+        sql.push_str(&format!(" AND ({none} OR s.project_id IN ({marks}))"));
+        args.extend(projects.iter().map(|p| Value::from(p.clone())));
     }
     (sql, args)
 }

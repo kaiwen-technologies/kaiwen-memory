@@ -395,7 +395,7 @@ pub const ERRORS: &[ErrorSpec] = {
             AfterChange,
             false,
             Http,
-            "the destination of the request is unknown, so nothing is shared. Two causes: (a) an AGENT principal has no destination binding, or its bound destination is not a configured provider (whatever the request names); (b) ANY principal, user or agent, names a `destination` that is neither `local` nor a configured provider. For (b) correct the destination or omit it where the operation accepts one (handoff, context compile): a user then means `local`, an agent its binding. For (a) the workspace owner must register the provider and bind the principal (sharing/providers, sharing/bindings). A destination wider than the binding is a different refusal (403 FORBIDDEN)",
+            "the destination of the request is unknown, so nothing is shared. Two causes: (a) an AGENT principal has no destination binding, was never given a project scope, or its bound destination is not a configured provider (whatever the request names); (b) ANY principal, user or agent, names a `destination` that is neither `local` nor a configured provider. For (b) correct the destination or omit it where the operation accepts one (handoff, context compile): a user then means `local`, an agent its binding. For (a) the workspace owner must register the provider and bind the principal, naming its `projects` (sharing/providers, sharing/bindings). A destination wider than the binding is a different refusal (403 FORBIDDEN)",
         ),
         (
             "AUTHORIZATION_CHANGED",
@@ -403,7 +403,7 @@ pub const ERRORS: &[ErrorSpec] = {
             Never,
             false,
             Http,
-            "the grant was withdrawn while the request ran",
+            "the grant, the project scope or the label of a record it touches was withdrawn while the request ran",
         ),
         (
             "PRINCIPAL_REVOKED",

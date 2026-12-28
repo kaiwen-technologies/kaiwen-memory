@@ -72,6 +72,16 @@ fn open() -> Legacy {
         is_admin: false,
     };
     let ws = m["workspace"].as_str().unwrap().to_string();
+    // a tool connected before project scopes existed gets nothing until the owner gives it one
+    // (ADR-0066); its receipts are kept
+    let receipt = m["agent_receipt"]["id"].as_str().unwrap();
+    assert!(matches!(
+        svc.replay_context(&agent, &ws, receipt),
+        Err(memory_core::ServiceError::NotFound)
+    ));
+    let to = svc.sharing_policy(&owner, &ws).unwrap().bindings[&agent.id].clone();
+    svc.set_binding(&owner, &ws, &agent.id, &to, Some(&["*"]))
+        .unwrap();
     Legacy {
         dir,
         store,

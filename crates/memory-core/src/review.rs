@@ -27,6 +27,8 @@ pub trait ReadView: DependencyGraph {
         memory_id: &str,
         revision: u64,
     ) -> Result<crate::event::Privacy, StoreError>;
+    /// [`crate::inbox::InboxReads::memory_project`] on the view's own connection.
+    fn memory_project(&self, memory_id: &str) -> Result<Option<Option<String>>, StoreError>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

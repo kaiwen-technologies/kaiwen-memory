@@ -80,7 +80,7 @@ impl Vault {
             .unwrap();
         svc.set_provider(&owner, &ws, "external", "external")
             .unwrap();
-        svc.set_binding(&owner, &ws, &made.principal.id, "external")
+        svc.set_binding(&owner, &ws, &made.principal.id, "external", Some(&["*"]))
             .unwrap();
         let agent = svc.authenticate(&made.token).unwrap();
         let embedder = Arc::new(FakeEmbedder::new(dimension));

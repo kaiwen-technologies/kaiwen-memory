@@ -226,6 +226,15 @@ pub fn list_memories(
         args.push(p.clone().into());
         sql.push_str(&format!(" AND s.project_id = ?{}", args.len()));
     }
+    if !q.access.is_all() {
+        args.push(crate::inbox::project_list(&q.access)?);
+        args.push(crate::inbox::reads_general(&q.access));
+        sql.push_str(&format!(
+            " AND (CASE WHEN s.project_id IS NULL THEN ?{} ELSE s.project_id IN (SELECT value FROM json_each(?{})) END)",
+            args.len(),
+            args.len() - 1
+        ));
+    }
     if let Some((t, id)) = &q.after {
         args.push((*t).into());
         args.push(id.clone().into());

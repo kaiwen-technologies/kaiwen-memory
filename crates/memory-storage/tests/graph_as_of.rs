@@ -354,7 +354,7 @@ fn restricted_agent(f: &Fx) -> Principal {
         .set_provider(&f.owner, &f.ws, "vendor-a", "trusted")
         .unwrap();
     f.svc
-        .set_binding(&f.owner, &f.ws, &c.principal.id, "vendor-a")
+        .set_binding(&f.owner, &f.ws, &c.principal.id, "vendor-a", Some(&["*"]))
         .unwrap();
     f.svc.authenticate(&c.token).unwrap()
 }

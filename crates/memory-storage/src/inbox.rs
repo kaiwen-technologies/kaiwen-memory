@@ -13,8 +13,9 @@ use memory_core::capture::Cursor;
 use memory_core::context::{DeliveryState, DepLink, Receipt, Snapshot, TermHits};
 use memory_core::event::*;
 use memory_core::inbox::*;
-use memory_core::model::Principal;
+use memory_core::model::{Principal, PrincipalKind};
 use memory_core::operation::{OperationContext, OperationRecord, OperationResult};
+use memory_core::scope::{ProjectAccess, SCOPE_SUBJECT};
 use memory_core::search::SearchConfig;
 use memory_core::store::WriteOutcome;
 use memory_core::validity::RelationKind;
@@ -314,6 +315,93 @@ fn within_quota(existing: u64, max: u64, message: &str) -> Result<(), StoreError
     Ok(())
 }
 
+/// The projects a principal may work in, as THIS transaction sees them (ADR-0066). A principal
+/// that is not there or was revoked has none.
+pub(crate) fn access_now(
+    c: &Connection,
+    ws: &str,
+    principal_id: &str,
+) -> Result<ProjectAccess, StoreError> {
+    let kind: Option<String> = c
+        .prepare_cached("SELECT kind FROM principals WHERE id = ?1 AND disabled_at_us IS NULL")
+        .map_err(db_err)?
+        .query_row([principal_id], |r| r.get(0))
+        .optional()
+        .map_err(db_err)?;
+    Ok(match kind.as_deref().and_then(PrincipalKind::parse) {
+        Some(PrincipalKind::User) => ProjectAccess::All,
+        Some(PrincipalKind::Agent) => routes(c, ws)?
+            .project_scopes
+            .remove(principal_id)
+            .unwrap_or_default(),
+        None => ProjectAccess::none(),
+    })
+}
+
+/// The principal may still work in the project of its own session, event or checkpoint.
+fn own_project(
+    c: &Connection,
+    ws: &str,
+    principal_id: &str,
+    project: Option<&str>,
+) -> Result<(), StoreError> {
+    if project.is_none() || access_now(c, ws, principal_id)?.own(project) {
+        Ok(())
+    } else {
+        Err(blocked(
+            "AUTHORIZATION_CHANGED",
+            "this principal may not work in that project (any more): nothing was written",
+        ))
+    }
+}
+
+pub(crate) fn memory_project(
+    c: &Connection,
+    ws: &str,
+    memory_id: &str,
+) -> Result<Option<Option<String>>, StoreError> {
+    c.prepare_cached(
+        "SELECT project_id FROM current_state WHERE workspace_id = ?1 AND memory_id = ?2",
+    )
+    .map_err(db_err)?
+    .query_row([ws, memory_id], |r| r.get(0))
+    .optional()
+    .map_err(db_err)
+}
+
+/// For `json_each`: the projects of a limited reader; NULL when there is no limit.
+pub(crate) fn project_list(access: &ProjectAccess) -> Result<Value, StoreError> {
+    Ok(match access {
+        ProjectAccess::All => Value::Null,
+        ProjectAccess::Only { projects, .. } => {
+            serde_json::to_string(projects).map_err(json_err)?.into()
+        }
+    })
+}
+
+/// Whether records of no project may be read.
+pub(crate) fn reads_general(access: &ProjectAccess) -> Value {
+    i64::from(access.reads(None)).into()
+}
+
+fn append_policy(
+    c: &Connection,
+    ws: &str,
+    kind: &str,
+    subject: &str,
+    value: &str,
+    by: &str,
+    now_us: i64,
+) -> Result<u64, StoreError> {
+    let rev = policy_revision(c, ws)? + 1;
+    c.execute(
+        "INSERT INTO sharing_policy(workspace_id, rev, subject_kind, subject, value, changed_by, changed_at_us) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        params![ws, rev as i64, kind, subject, value, by, now_us],
+    )
+    .map_err(map_write)?;
+    Ok(rev)
+}
+
 fn accept(
     c: &Connection,
     events: &[EventRecord],
@@ -369,6 +457,7 @@ fn accept(
                 return Err(blocked("SESSION_PURGED", "the session was purged"));
             }
         }
+        own_project(c, &e.workspace_id, &e.principal_id, e.project_id.as_deref())?;
         let payload = e
             .payload
             .as_ref()
@@ -461,6 +550,8 @@ fn saved_checkpoint(
         .optional()
         .map_err(db_err)?
         .ok_or_else(crate::operations::already_committed)?;
+    let (author, project) = (&checkpoint.principal_id, checkpoint.project_id.as_deref());
+    own_project(c, ws, author, project)?;
     Ok(M3Outcome::Checkpoint {
         checkpoint: Box::new(checkpoint),
         created: false,
@@ -475,6 +566,7 @@ fn create_checkpoint(c: &Connection, d: &CheckpointDraft) -> Result<M3Outcome, S
         return saved_checkpoint(c, ws, &done);
     }
     let session = get_session(c, ws, &d.session_id)?.ok_or(StoreError::NotFound)?;
+    own_project(c, ws, &d.principal_id, session.project_id.as_deref())?;
     let head: i64 = c
         .query_row(
             "SELECT commit_head FROM workspaces WHERE id = ?1",
@@ -651,6 +743,11 @@ pub(crate) fn exec(
             if commit.is_some() || checkpoint.is_some() {
                 crate::operations::event_may_commit(c, workspace_id, event_id)?;
             }
+            if commit.is_some() || checkpoint.is_some() || !candidates.is_empty() {
+                // the author may have lost the project since the event was accepted
+                let e = get_event(c, workspace_id, event_id)?.ok_or(StoreError::NotFound)?;
+                own_project(c, workspace_id, &e.principal_id, e.project_id.as_deref())?;
+            }
             let mut seq = None;
             if let Some(req) = commit {
                 match exec_commit(c, req, cfg, faults)? {
@@ -783,6 +880,7 @@ pub(crate) fn exec(
             faults,
         )?),
         M3Command::CreateSession(s, conversation, quotas) => {
+            own_project(c, &s.workspace_id, &s.principal_id, s.project_id.as_deref())?;
             if let Some(r) = conversation {
                 let purged: bool = c
                     .query_row(
@@ -841,6 +939,8 @@ pub(crate) fn exec(
             new_epoch,
             now_us,
         } => {
+            let s = get_session(c, workspace_id, session_id)?.ok_or(StoreError::NotFound)?;
+            own_project(c, workspace_id, &s.principal_id, s.project_id.as_deref())?;
             let n = c
                 .execute(
                     "UPDATE sessions SET state = COALESCE(?3, state), epoch = epoch + ?4, revision = revision + 1, last_activity_us = ?5,
@@ -873,20 +973,30 @@ pub(crate) fn exec(
             value,
             changed_by,
             now_us,
+        } => M3Outcome::Policy(append_policy(
+            c,
+            workspace_id,
+            subject_kind,
+            subject,
+            value,
+            changed_by,
+            *now_us,
+        )?),
+        M3Command::SetBinding {
+            workspace_id: ws,
+            principal_id,
+            destination,
+            projects,
+            changed_by: by,
+            now_us,
         } => {
-            let rev: i64 = c
-                .query_row(
-                    "SELECT COALESCE(MAX(rev), 0) + 1 FROM sharing_policy WHERE workspace_id = ?1",
-                    [workspace_id],
-                    |r| r.get(0),
-                )
-                .map_err(db_err)?;
-            c.execute(
-                "INSERT INTO sharing_policy(workspace_id, rev, subject_kind, subject, value, changed_by, changed_at_us) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                params![workspace_id, rev, subject_kind, subject, value, changed_by, now_us],
-            )
-            .map_err(map_write)?;
-            M3Outcome::Policy(rev as u64)
+            let mut rev = append_policy(c, ws, "binding", principal_id, destination, by, *now_us)?;
+            if let Some(access) = projects {
+                let subject = format!("{SCOPE_SUBJECT}{principal_id}");
+                let value = access.to_ledger();
+                rev = append_policy(c, ws, "binding", &subject, &value, by, *now_us)?;
+            }
+            M3Outcome::Policy(rev)
         }
         M3Command::SaveReceipt(save) => {
             let memory_core::inbox::ReceiptSave {
@@ -979,9 +1089,7 @@ fn policy(c: &Connection, ws: &str) -> Result<SharingPolicy, StoreError> {
             "provider" => {
                 p.providers.insert(subject, value);
             }
-            "binding" => {
-                p.bindings.insert(subject, value);
-            }
+            "binding" => p.bind(subject, value),
             _ => {
                 // an unreadable label is the most restrictive one
                 p.labels.insert(
@@ -994,7 +1102,7 @@ fn policy(c: &Connection, ws: &str) -> Result<SharingPolicy, StoreError> {
     Ok(p)
 }
 
-/// Revision, providers and bindings. Cost follows the history of providers and bindings only,
+/// Revision, providers, bindings and project scopes. Cost follows the history of providers and bindings only,
 /// not the number of labelled records.
 pub(crate) fn routes(c: &Connection, ws: &str) -> Result<SharingPolicy, StoreError> {
     let mut p = SharingPolicy {
@@ -1012,12 +1120,12 @@ pub(crate) fn routes(c: &Connection, ws: &str) -> Result<SharingPolicy, StoreErr
     let mut found = st.query(params![ws, p.revision as i64]).map_err(db_err)?;
     while let Some(r) = found.next().map_err(db_err)? {
         let kind: String = r.get(0).map_err(db_err)?;
-        let map = if kind == "provider" {
-            &mut p.providers
+        let (subject, value) = (r.get(1).map_err(db_err)?, r.get(2).map_err(db_err)?);
+        if kind == "provider" {
+            p.providers.insert(subject, value);
         } else {
-            &mut p.bindings
-        };
-        map.insert(r.get(1).map_err(db_err)?, r.get(2).map_err(db_err)?);
+            p.bind(subject, value);
+        }
     }
     Ok(p)
 }
@@ -1252,6 +1360,7 @@ impl InboxReads for SqliteStore {
         &self,
         ws: &str,
         principal_id: Option<&str>,
+        access: &ProjectAccess,
         state: Option<EventState>,
         limit: usize,
     ) -> Result<Vec<EventRecord>, StoreError> {
@@ -1259,13 +1368,14 @@ impl InboxReads for SqliteStore {
             rows(
                 self.readers.get()?.conn(),
                 &format!(
-                    "SELECT {EVENT_COLS} FROM events WHERE workspace_id = ?1 AND (?2 IS NULL OR principal_id = ?2) AND (?3 IS NULL OR state = ?3) ORDER BY ingested_at_us DESC, rowid DESC LIMIT ?4"
+                    "SELECT {EVENT_COLS} FROM events WHERE workspace_id = ?1 AND (?2 IS NULL OR principal_id = ?2) AND (?3 IS NULL OR state = ?3) AND (?5 IS NULL OR project_id IS NULL OR project_id IN (SELECT value FROM json_each(?5))) ORDER BY ingested_at_us DESC, rowid DESC LIMIT ?4"
                 ),
                 vec![
                     ws.to_string().into(),
                     principal_id.map(str::to_string).into(),
                     state.map(|s| s.as_str().to_string()).into(),
                     (limit as i64).into(),
+                    project_list(access)?,
                 ],
                 event_from,
             )
@@ -1286,17 +1396,19 @@ impl InboxReads for SqliteStore {
         &self,
         ws: &str,
         principal_id: Option<&str>,
+        access: &ProjectAccess,
         limit: usize,
     ) -> Result<Vec<Session>, StoreError> {
         rows(
             self.readers.get()?.conn(),
             &format!(
-                "SELECT {SESSION_COLS} FROM sessions WHERE workspace_id = ?1 AND (?2 IS NULL OR principal_id = ?2) ORDER BY last_activity_us DESC, id LIMIT ?3"
+                "SELECT {SESSION_COLS} FROM sessions WHERE workspace_id = ?1 AND (?2 IS NULL OR principal_id = ?2) AND (?4 IS NULL OR project_id IS NULL OR project_id IN (SELECT value FROM json_each(?4))) ORDER BY last_activity_us DESC, id LIMIT ?3"
             ),
             vec![
                 ws.to_string().into(),
                 principal_id.map(str::to_string).into(),
                 (limit as i64).into(),
+                project_list(access)?,
             ],
             session_from,
         )
@@ -1394,13 +1506,14 @@ impl InboxReads for SqliteStore {
         session_id: Option<&str>,
         project_id: Option<&str>,
         reader: Option<(&str, &[Privacy])>,
+        access: &ProjectAccess,
         limit: usize,
     ) -> Result<Vec<Checkpoint>, StoreError> {
         self.content(ws, || {
             rows(
                 self.readers.get()?.conn(),
                 &format!(
-                    "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR session_id = ?2) AND (?3 IS NULL OR project_id = ?3) AND (?5 IS NULL OR principal_id = ?5 OR instr(?6, ',' || privacy || ',') > 0) ORDER BY created_at_us DESC, number DESC LIMIT ?4"
+                    "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR session_id = ?2) AND (?3 IS NULL OR project_id = ?3) AND (?5 IS NULL OR principal_id = ?5 OR instr(?6, ',' || privacy || ',') > 0) AND (?7 IS NULL OR project_id IN (SELECT value FROM json_each(?7)) OR (project_id IS NULL AND (?8 OR principal_id = ?5))) ORDER BY created_at_us DESC, number DESC LIMIT ?4"
                 ),
                 vec![
                     ws.to_string().into(),
@@ -1409,6 +1522,8 @@ impl InboxReads for SqliteStore {
                     (limit as i64).into(),
                     reader.map(|r| r.0.to_string()).into(),
                     label_list(reader.map_or(&[], |r| r.1)).into(),
+                    project_list(access)?,
+                    reads_general(access),
                 ],
                 checkpoint_from,
             )
@@ -1419,19 +1534,23 @@ impl InboxReads for SqliteStore {
         ws: &str,
         project_id: Option<&str>,
         privacy: &[Privacy],
+        (principal_id, access): (&str, &ProjectAccess),
         without_task: Option<&str>,
     ) -> Result<Option<Checkpoint>, StoreError> {
         self.content(ws, || {
             Ok(rows(
                 self.readers.get()?.conn(),
                 &format!(
-                    "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR project_id = ?2) AND instr(?3, ',' || privacy || ',') > 0 AND (?4 IS NULL OR json_extract(body_json, '$.task') IS NOT ?4) ORDER BY created_at_us DESC, number DESC LIMIT 1"
+                    "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR project_id = ?2) AND instr(?3, ',' || privacy || ',') > 0 AND (?4 IS NULL OR json_extract(body_json, '$.task') IS NOT ?4) AND (?5 IS NULL OR project_id IN (SELECT value FROM json_each(?5)) OR (project_id IS NULL AND (?6 OR principal_id = ?7))) ORDER BY created_at_us DESC, number DESC LIMIT 1"
                 ),
                 vec![
                     ws.to_string().into(),
                     project_id.map(str::to_string).into(),
                     label_list(privacy).into(),
                     without_task.map(str::to_string).into(),
+                    project_list(access)?,
+                    reads_general(access),
+                    principal_id.to_string().into(),
                 ],
                 checkpoint_from,
             )?
@@ -1454,6 +1573,13 @@ impl InboxReads for SqliteStore {
         revision: u64,
     ) -> Result<Privacy, StoreError> {
         label_at(self.readers.get()?.conn(), ws, memory_id, revision)
+    }
+    fn memory_project(
+        &self,
+        ws: &str,
+        memory_id: &str,
+    ) -> Result<Option<Option<String>>, StoreError> {
+        memory_project(self.readers.get()?.conn(), ws, memory_id)
     }
     fn get_receipt(&self, ws: &str, id: &str) -> Result<Option<Receipt>, StoreError> {
         self.content(ws, || {

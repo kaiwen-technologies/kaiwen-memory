@@ -205,6 +205,8 @@ pub struct MergePlan {
     pub reviews: Vec<Review>,
     /// The most restrictive label of every record the plan mentions.
     pub labels: BTreeMap<String, Privacy>,
+    /// The project of each of those records.
+    pub projects: BTreeMap<String, Option<String>>,
 }
 
 impl MergePlan {

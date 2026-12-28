@@ -6,6 +6,7 @@ use crate::context::{DeliveryState, Receipt, Snapshot};
 use crate::event::*;
 use crate::model::Principal;
 use crate::operation::OperationContext;
+use crate::scope::ProjectAccess;
 use crate::store::{CommitRequest, StoreError};
 
 #[derive(Clone, Debug)]
@@ -247,6 +248,16 @@ pub enum M3Command {
         changed_by: String,
         now_us: i64,
     },
+    /// Where a principal's context goes and, if given, the projects it may work in (ADR-0066):
+    /// both or neither. `None` leaves the scope as it is.
+    SetBinding {
+        workspace_id: String,
+        principal_id: String,
+        destination: String,
+        projects: Option<ProjectAccess>,
+        changed_by: String,
+        now_us: i64,
+    },
     /// The number is the per-workspace receipt quota.
     SaveReceipt(Box<ReceiptSave>),
     SetReceiptState {
@@ -267,6 +278,7 @@ impl M3Command {
             | M3Command::Redact { workspace_id, .. }
             | M3Command::UpdateSession { workspace_id, .. }
             | M3Command::SetPolicy { workspace_id, .. }
+            | M3Command::SetBinding { workspace_id, .. }
             | M3Command::ReplayCheckpoint { workspace_id, .. }
             | M3Command::SetReceiptState { workspace_id, .. } => Some(workspace_id),
             _ => None,
@@ -328,10 +340,12 @@ pub trait InboxReads {
     /// An enabled principal, or `None`.
     fn principal(&self, id: &str) -> Result<Option<Principal>, StoreError>;
     fn get_event(&self, ws: &str, id: &str) -> Result<Option<EventRecord>, StoreError>;
+    /// Newest first; `access` leaves out other projects before `limit` is applied.
     fn list_events(
         &self,
         ws: &str,
         principal_id: Option<&str>,
+        access: &ProjectAccess,
         state: Option<EventState>,
         limit: usize,
     ) -> Result<Vec<EventRecord>, StoreError>;
@@ -342,10 +356,12 @@ pub trait InboxReads {
         source_key: &str,
     ) -> Result<Option<Cursor>, StoreError>;
     fn get_session(&self, ws: &str, id: &str) -> Result<Option<Session>, StoreError>;
+    /// Most recent activity first; `access` as in [`Self::list_events`].
     fn list_sessions(
         &self,
         ws: &str,
         principal_id: Option<&str>,
+        access: &ProjectAccess,
         limit: usize,
     ) -> Result<Vec<Session>, StoreError>;
     fn get_checkpoint(&self, ws: &str, id: &str) -> Result<Option<Checkpoint>, StoreError>;
@@ -373,27 +389,31 @@ pub trait InboxReads {
         limit: usize,
     ) -> Result<Vec<MemoryCandidate>, StoreError>;
     /// Newest first. `reader` (a principal and the labels it may receive) leaves out what others
-    /// wrote under another label, before `limit` is applied.
+    /// wrote under another label, before `limit` is applied; `access` what lies in other projects,
+    /// whoever wrote it.
     fn list_checkpoints(
         &self,
         ws: &str,
         session_id: Option<&str>,
         project_id: Option<&str>,
         reader: Option<(&str, &[Privacy])>,
+        access: &ProjectAccess,
         limit: usize,
     ) -> Result<Vec<Checkpoint>, StoreError>;
-    /// The newest checkpoint with one of these privacy labels, optionally skipping one task text.
+    /// The newest checkpoint with one of these privacy labels that `reader` may be given,
+    /// optionally skipping one task text.
     fn latest_checkpoint(
         &self,
         ws: &str,
         project_id: Option<&str>,
         privacy: &[Privacy],
+        reader: (&str, &ProjectAccess),
         without_task: Option<&str>,
     ) -> Result<Option<Checkpoint>, StoreError>;
     /// The whole effective policy, every label included. For the owner's inspection: it reads the
     /// entire ledger. Authorization uses [`Self::sharing_routes`] and [`Self::sharing_label`].
     fn sharing_policy(&self, ws: &str) -> Result<SharingPolicy, StoreError>;
-    /// The policy revision with its providers and bindings; `labels` is empty.
+    /// The policy revision with its providers, bindings and project scopes; `labels` is empty.
     fn sharing_routes(&self, ws: &str) -> Result<SharingPolicy, StoreError>;
     /// Revision of the policy rows that decide what an agent's new record may be labelled:
     /// providers, bindings and that principal's default label. Unlike the workspace revision it
@@ -408,6 +428,12 @@ pub trait InboxReads {
         memory_id: &str,
         revision: u64,
     ) -> Result<Privacy, StoreError>;
+    /// The project of a record of main; `None` if there is no such record.
+    fn memory_project(
+        &self,
+        ws: &str,
+        memory_id: &str,
+    ) -> Result<Option<Option<String>>, StoreError>;
     fn get_receipt(&self, ws: &str, id: &str) -> Result<Option<Receipt>, StoreError>;
     /// Redactions applied to the workspace so far (a compilation's basis, see [`ReceiptBasis`]).
     fn redaction_count(&self, ws: &str) -> Result<u64, StoreError>;

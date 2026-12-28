@@ -661,16 +661,7 @@ fn initial_label_for(
     use memory_core::event::Privacy;
     authorize_principal(c, ws, principal_id, il.needs_read)?;
     let policy = crate::inbox::routes(c, ws)?;
-    let min_rank = policy.bindings.get(principal_id).and_then(|b| {
-        if b == "local" {
-            return Some(0);
-        }
-        match policy.providers.get(b).map(String::as_str) {
-            Some("trusted") => Some(Privacy::TrustedAgents.rank()),
-            Some("external") => Some(Privacy::Shareable.rank()),
-            _ => None,
-        }
-    });
+    let min_rank = crate::branch_access::destination_rank(&policy, principal_id);
     if il.needs_read && min_rank.is_none() {
         // the record is returned to its creator: the destination must still resolve
         return Err(blocked(
@@ -713,6 +704,100 @@ fn initial_label_for(
         label,
         min_rank: min_rank.unwrap_or(3),
     })
+}
+
+/// ADR-0066: what an agent's commit touches is, in THIS transaction, still in a project the owner
+/// gave it and still disclosable to it. The service asked the same before queueing; the scope, a
+/// label or the grant may have changed since. One refusal for all of it, naming no record; nothing
+/// is written. (Review marks the engine puts on dependents are not writes of the agent.)
+fn authorize_touched(
+    c: &Connection,
+    ws: &str,
+    principal_id: &str,
+    ops: &[CommitOp],
+) -> Result<(), StoreError> {
+    let who = crate::branch_access::caller_kind(c, principal_id)?;
+    let admin = match who {
+        Some((PrincipalKind::User, _)) => return Ok(()),
+        Some((PrincipalKind::Agent, admin)) => admin,
+        None => false, // revoked: refused below
+    };
+    if !admin {
+        authorize_principal(c, ws, principal_id, false)?;
+    }
+    let policy = crate::inbox::routes(c, ws)?;
+    let rank = crate::branch_access::destination_rank(&policy, principal_id);
+    let access = policy.project_scopes.get(principal_id).cloned();
+    let access = access.unwrap_or_default();
+    let mut created = std::collections::HashSet::new();
+    let refused = || {
+        blocked(
+            "AUTHORIZATION_CHANGED",
+            "this principal may not change a record of this request (any more): nothing was written",
+            vec![],
+        )
+    };
+    let check = |created: &std::collections::HashSet<&str>, id: &str, write: bool| {
+        if created.contains(id) {
+            return Ok(());
+        }
+        let found: Option<(i64, Option<String>)> = c
+            .prepare_cached("SELECT privacy, project_id FROM current_state WHERE workspace_id = ?1 AND memory_id = ?2")
+            .map_err(db_err)?
+            .query_row(params![ws, id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()
+            .map_err(db_err)?;
+        // an unknown record is answered by the operation itself
+        let Some((privacy, project)) = found else {
+            return Ok(());
+        };
+        let project = project.as_deref();
+        let ok = rank.is_some_and(|r| privacy >= i64::from(r))
+            && if write {
+                access.writes(project)
+            } else {
+                access.reads(project)
+            };
+        if ok { Ok(()) } else { Err(refused()) }
+    };
+    for op in ops {
+        match op {
+            CommitOp::Memory(MemoryChange::Create {
+                memory_id, body, ..
+            }) => {
+                if !access.writes(body.project_id.as_deref()) {
+                    return Err(refused());
+                }
+                created.insert(memory_id.as_str());
+            }
+            CommitOp::Memory(MemoryChange::Update {
+                memory_id, body, ..
+            }) => {
+                check(&created, memory_id, true)?;
+                if !access.writes(body.project_id.as_deref()) {
+                    return Err(refused());
+                }
+            }
+            CommitOp::AddEvidence(e) => check(&created, &e.memory_id, true)?,
+            CommitOp::SetEvidenceState { evidence_id, .. } => {
+                if let Some(e) = crate::versioning::get_evidence(c, ws, evidence_id)? {
+                    check(&created, &e.memory_id, true)?;
+                }
+            }
+            // a support is only cited
+            CommitOp::AddRelation(r) => {
+                check(&created, &r.src, true)?;
+                check(&created, &r.dst, !r.kind.is_dependency())?;
+            }
+            CommitOp::RemoveRelation { relation_id } => {
+                if let Some(r) = crate::versioning::get_relation(c, ws, relation_id)? {
+                    check(&created, &r.src, true)?;
+                    check(&created, &r.dst, !r.kind.is_dependency())?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Existing records a creation depends on must still be disclosable to its author: label
@@ -1400,6 +1485,7 @@ pub(crate) fn exec_commit_with(
             Some(r.label)
         }
     };
+    authorize_touched(c, ws, &m.principal_id, &m.ops)?;
     // 1. a preview token is re-validated against the CURRENT state inside this transaction
     if let Some(token) = &m.expect_impact {
         let seeds = preview_seeds(c, m)?;

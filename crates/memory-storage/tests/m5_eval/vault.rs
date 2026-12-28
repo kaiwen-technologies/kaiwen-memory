@@ -96,7 +96,7 @@ impl Vault {
             svc.set_grant(&owner, &ws, &made.principal.id, grant)
                 .unwrap();
             svc.set_provider(&owner, &ws, level, level).unwrap();
-            svc.set_binding(&owner, &ws, &made.principal.id, level)
+            svc.set_binding(&owner, &ws, &made.principal.id, level, Some(&["*"]))
                 .unwrap();
             agents.insert(level, svc.authenticate(&made.token).unwrap());
         }

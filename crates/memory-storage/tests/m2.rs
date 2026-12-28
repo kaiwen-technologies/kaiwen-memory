@@ -82,7 +82,7 @@ impl Fx {
             .unwrap();
         if kind == PrincipalKind::Agent {
             self.svc
-                .set_binding(&self.owner, ws, &c.principal.id, "local")
+                .set_binding(&self.owner, ws, &c.principal.id, "local", Some(&["*"]))
                 .unwrap();
         }
         self.svc.authenticate(&c.token).unwrap()

@@ -441,7 +441,7 @@ impl<S: Store> MemoryService<S> {
             return Err(E::NotFound);
         }
         let vis = self.visibility(p, ws)?;
-        vis.require(memory_id)?;
+        vis.require_write(memory_id)?;
         let cur = self
             .store
             .get_memory(ws, memory_id)
@@ -681,6 +681,11 @@ impl<S: Store> MemoryService<S> {
         if !vis.sees(&input.src) || !vis.sees(&input.dst) {
             return Err(unknown());
         }
+        // both ends change, except a support that is only cited
+        vis.require_write(&input.src)?;
+        if !input.kind.is_dependency() {
+            vis.require_write(&input.dst)?;
+        }
         let (mut src, mut dst) = (input.src.clone(), input.dst.clone());
         if input.kind.is_symmetric() && src > dst {
             std::mem::swap(&mut src, &mut dst);
@@ -776,6 +781,11 @@ impl<S: Store> MemoryService<S> {
         let vis = self.visibility(p, ws)?;
         vis.require(&rel.src)?;
         vis.require(&rel.dst)?;
+        // both ends change, except a support that is only cited
+        vis.require_write(&rel.src)?;
+        if !rel.kind.is_dependency() {
+            vis.require_write(&rel.dst)?;
+        }
         if p.kind == PrincipalKind::Agent {
             for id in [&rel.src, &rel.dst] {
                 if let Some(m) = self.store.get_memory(ws, id).map_err(map)?
@@ -994,6 +1004,7 @@ impl<S: Store> MemoryService<S> {
         let mut conflicts = Vec::new();
         let mut ops = Vec::new();
         for c in &target.changes {
+            vis.require_write(&c.memory_id)?;
             let cur = self
                 .store
                 .get_memory(ws, &c.memory_id)
@@ -1118,6 +1129,10 @@ impl<S: Store> MemoryService<S> {
             .get_memory(ws, id)
             .map_err(map)?
             .ok_or(E::NotFound)?;
+        if !self.scope(p, ws)?.writes(cur.body.project_id.as_deref()) {
+            conflicts
+                .push("the record has no project: this agent may read it, not change it".into());
+        }
         if p.kind == PrincipalKind::Agent && protected(&cur) {
             conflicts.push("protected: agents cannot modify or archive decisions, preferences, verified results or confirmed memories".into());
         }
