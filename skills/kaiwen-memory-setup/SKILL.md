@@ -11,7 +11,11 @@ Setup is the user's decision. Explain each step; never edit client settings by h
 
 1. The daemon must run (`kaiwen-memory status`, `kaiwen-memory start`) and a workspace must exist.
 2. Dry run, and show the user the whole output:
-   `kaiwen-memory connect <claude-code|codex> --workspace <id> --project-dir <dir> --dry-run`
+   `kaiwen-memory connect <claude-code|codex> --workspace <id> --project <project id> --project-dir <dir> --dry-run`
+   The project decides which records the agent may use; shared records without a project can be
+   read too. `--all-projects` opens the whole workspace: use it only if the user asks for it.
+   A tool has one credential for all its folders. If a second folder is refused, show the user
+   both lists; `--extend-scope` is their decision.
 3. Ask the user to choose: `--trust external` (default) or `trusted` for the provider, and
    `--share-new local_only` (default), `trusted_agents` or `shareable` for what the agent
    records. Sharing decides what leaves the machine, so it is never your choice.

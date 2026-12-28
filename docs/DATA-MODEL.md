@@ -80,7 +80,7 @@ Everything is workspace-scoped by composite keys. History tables are immutable b
 | `capture_cursors` | per `(workspace, principal, hashed source)` offset and fingerprints; the path is not stored |
 | `sessions` | state, revision, context epoch, unsaved-event counter |
 | `checkpoints` | immutable, numbered per session, with memory commit head and digest |
-| `sharing_policy` | append-only ledger of providers, bindings and labels |
+| `sharing_policy` | append-only ledger of providers, bindings (destination and project scope of an agent) and labels |
 | `context_receipts` | immutable receipt body; only the delivery state changes |
 
 Existing tables are not modified. An M2 vault (schema 3) is backed up, verified and migrated on first open; the M2 build cannot open the migrated vault, so rollback means restoring the pre-migration backup (events and sessions created afterwards are not in it).

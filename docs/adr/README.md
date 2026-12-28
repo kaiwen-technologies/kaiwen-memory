@@ -64,4 +64,4 @@ The licence recommendation is in the M0-A report (needs a maintainer decision; n
 | [0056](0056-hidden-activity-numbers-and-quoted-text.md) | Commit numbers withheld from restricted readers; redaction plans that report quoted commit messages and tags (two independent parts) | Accepted as direction (2026-12-24); both parts and the addendum implemented and merged |
 | [0057](0057-privacy-change-signal.md) | Privacy change signal and freshness policy for a connected UI (gap G3) | Accepted (2026-12-24); daemon operation and client rules implemented, not connected to a UI |
 | [0058](0058-real-data-needs-platform-protection.md) | Real data only where the system lets the shell hide it and cut the network | Proposed (2026-12-25), Windows first; Windows part built on synthetic data |
-| [0066](0066-project-as-a-boundary-for-agents.md) | A project is a boundary for agents | Proposed (2026-12-28), not implemented; failing tests exist |
+| [0066](0066-project-as-a-boundary-for-agents.md) | A project is a boundary for agents | Proposed (2026-12-28); implemented on a local branch, not merged |
