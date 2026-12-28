@@ -400,6 +400,7 @@ fn exec_one(
             message,
             now_us,
         } => {
+            authorize_tag(c, workspace_id, created_by, *commit_seq)?;
             c.execute(
                 "INSERT INTO tags(workspace_id, name, commit_seq, created_by, created_at_us, message) VALUES (?1,?2,?3,?4,?5,?6)",
                 params![workspace_id, name, *commit_seq as i64, created_by, now_us, message],
@@ -796,6 +797,41 @@ fn authorize_touched(
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// A tag and its message are read by everyone who sees the commit. An agent puts one only on a
+/// commit whose every change it could have made itself, so that a tag carries nothing from one
+/// project to the readers of another or of the general records.
+fn authorize_tag(c: &Connection, ws: &str, by: &str, seq: u64) -> Result<(), StoreError> {
+    if let Some((PrincipalKind::User, _)) = crate::branch_access::caller_kind(c, by)? {
+        return Ok(());
+    }
+    authorize_principal(c, ws, by, true)?;
+    let access = crate::inbox::access_now(c, ws, by)?;
+    if access.is_all() {
+        return Ok(());
+    }
+    let projects: Vec<Option<String>> = c
+        .prepare_cached(
+            "SELECT s.project_id FROM current_state s WHERE s.workspace_id = ?1 AND s.memory_id IN (
+                 SELECT memory_id FROM commit_changes WHERE workspace_id = ?1 AND commit_seq = ?2
+                 UNION SELECT memory_id FROM commit_events WHERE workspace_id = ?1 AND commit_seq = ?2 AND kind NOT LIKE 'relation%'
+                 UNION SELECT r.src_memory_id FROM commit_events e JOIN relations r ON r.workspace_id = e.workspace_id AND r.id = e.ref_id
+                       WHERE e.workspace_id = ?1 AND e.commit_seq = ?2 AND e.kind LIKE 'relation%')",
+        )
+        .map_err(db_err)?
+        .query_map(params![ws, seq as i64], |r| r.get(0))
+        .map_err(db_err)?
+        .collect::<Result<_, _>>()
+        .map_err(db_err)?;
+    if projects.is_empty() || !projects.iter().all(|p| access.writes(p.as_deref())) {
+        return Err(blocked(
+            "AUTHORIZATION_CHANGED",
+            "this principal may tag only commits that changed records of its projects: nothing was written",
+            vec![],
+        ));
     }
     Ok(())
 }

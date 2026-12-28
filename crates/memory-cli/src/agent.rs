@@ -249,6 +249,14 @@ pub fn cmd_connect(ctx: &Ctx, a: &[String]) -> R {
     } else {
         install::plan(&t, true).map_err(err1)?
     };
+    // before anything is created: a refusal later would leave a principal without a profile
+    if let Some(id) = &project {
+        let known = ctx.api("GET", &format!("/v1/workspaces/{ws}/projects"), None, None)?;
+        let known = known["items"].as_array();
+        if !known.is_some_and(|l| l.iter().any(|x| crate::s(&x["id"]) == id)) {
+            return fail("--project: unknown project in this workspace; nothing was changed");
+        }
+    }
     let layout = Layout::new(&ctx.dir, client);
     let dry = p.flag("dry-run");
     let mut profile = load_profile_optional(&layout)?;

@@ -2525,6 +2525,19 @@ fn a_second_folder_never_changes_the_projects_of_a_tool_silently() {
         o.stderr
     );
     assert_eq!(scopes(), json!({}));
+    // a wrong project is refused before anything exists, so the right one still works after it
+    let wrong = format!("{}{}", &a[..a.len() - 32], "0".repeat(32));
+    for extra in [
+        vec!["--project", &wrong],
+        vec!["--project", &wrong, "--dry-run"],
+    ] {
+        let o = v.connect("codex", &one, &extra);
+        assert!(
+            o.code != 0 && o.stderr.contains("unknown project"),
+            "{}",
+            o.stderr
+        );
+    }
     // a dry run says what the tool may use, and gives nothing
     let o = v.connect("codex", &one, &["--project", &a, "--dry-run"]);
     let plan: Value = serde_json::from_str(o.stdout.trim()).unwrap();

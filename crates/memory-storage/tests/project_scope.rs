@@ -804,6 +804,180 @@ fn sessions_and_events_are_decided_again_in_their_transaction() {
         now_us: 2,
     });
     assert_eq!(v.sql_scalar("SELECT COUNT(*) FROM sessions"), 1);
+    // a session without a project needs a principal that still exists and still may write
+    let own = v.svc.create_session(&v.agent, &ws, None, "test").unwrap();
+    v.svc.revoke_principal(&v.owner, &v.agent.id).unwrap();
+    let r = v
+        .store
+        .submit(WriteCommand::M3(Box::new(M3Command::UpdateSession {
+            workspace_id: ws.clone(),
+            session_id: own.id,
+            state: None,
+            new_epoch: true,
+            now_us: 3,
+        })));
+    assert!(
+        matches!(&r, Err(StoreError::Blocked { code, .. }) if *code == "PRINCIPAL_REVOKED"),
+        "{r:?}"
+    );
+}
+
+/// Free text an agent leaves outside any project may come from any project it works in.
+#[test]
+fn a_checkpoint_without_a_project_carries_nothing_between_projects() {
+    let v = Vault::new();
+    let ws = v.ws.as_str();
+    let s = &v.svc;
+    let made = s
+        .create_principal(&v.owner, "other-tool", PrincipalKind::Agent, false)
+        .unwrap();
+    let grant = Grant {
+        read: true,
+        write: true,
+        verify: false,
+        admin: false,
+    };
+    s.set_grant(&v.owner, ws, &made.principal.id, grant)
+        .unwrap();
+    let other = s.authenticate(&made.token).unwrap();
+    let elsewhere = v.elsewhere.clone();
+    let give = |list: &[&str]| {
+        s.set_binding(&v.owner, ws, &other.id, "external", Some(list))
+            .unwrap()
+    };
+    own_scope(&v);
+    s.set_provider(&v.owner, ws, "external", "trusted").unwrap();
+    let session = s.create_session(&v.agent, ws, None, "t").unwrap().id;
+    let input = CheckpointInput {
+        body: CheckpointBody {
+            task: MARK.into(),
+            remaining: vec![MARK.into()],
+            ..Default::default()
+        },
+        trigger: CheckpointTrigger::AgentInitiated,
+        privacy: None,
+    };
+    let id = s
+        .create_checkpoint(&v.agent, ws, &session, input)
+        .unwrap()
+        .0
+        .id;
+    let seen = |p: &Principal| {
+        let listed = s.list_checkpoints(p, ws, None, None, None).unwrap().len();
+        let got = s.get_checkpoint(p, ws, &id).is_ok();
+        let handed = s.handoff(p, ws, &id, None).is_ok();
+        let latest = s.resumable_checkpoints(p, ws, None);
+        let latest = format!("{latest:?}").contains(MARK);
+        (listed, got, handed, latest)
+    };
+    give(&["general", &elsewhere]);
+    assert_eq!(seen(&other), (0, false, false, false));
+    // its author and a reader of the whole workspace
+    assert_eq!(seen(&v.agent), (1, true, true, true));
+    give(&["*"]);
+    assert_eq!(seen(&other), (1, true, true, true));
+}
+
+/// Nothing leaves the machine through an agent bound `local`, so no label stops it: its projects do.
+#[test]
+fn a_local_agent_is_held_by_its_projects_too() {
+    let v = Vault::new();
+    let ws = v.ws.as_str();
+    let mine = v.add_to(ws, Some(&v.project), "mine", "lantern", false);
+    let other = v.add_to(ws, Some(&v.elsewhere), MARK, "lantern", false);
+    let here = v.project.clone();
+    v.svc
+        .set_binding(&v.owner, ws, &v.agent.id, "local", Some(&[&here]))
+        .unwrap();
+    v.svc.get_memory(&v.agent, ws, &mine).unwrap();
+    let r = v.svc.get_memory(&v.agent, ws, &other);
+    assert!(matches!(r, Err(ServiceError::NotFound)), "{r:?}");
+    let listed = v
+        .svc
+        .list_memories(&v.agent, ws, None, None, None, None)
+        .unwrap();
+    let found = v
+        .svc
+        .search(&v.agent, ws, "lantern", None, None, None)
+        .unwrap();
+    let log = v.svc.log(&v.agent, ws, None, None, None).unwrap();
+    for text in [
+        format!("{listed:?}"),
+        format!("{found:?}"),
+        format!("{log:?}"),
+    ] {
+        assert!(!text.contains(MARK) && !text.contains(&other), "{text}");
+    }
+    assert_eq!((listed.items.len(), found.items.len()), (1, 1));
+    let r = v
+        .svc
+        .update_memory(&v.agent, ws, &other, patch(1, "changed"), None);
+    assert!(matches!(r, Err(ServiceError::NotFound)), "{r:?}");
+}
+
+/// A tag and its message reach everybody who sees the commit.
+#[test]
+fn a_limited_agent_tags_only_commits_of_its_projects() {
+    let v = Vault::new();
+    let ws = v.ws.as_str();
+    let mine = v.add("mine", "lantern");
+    let general = v.add_to(ws, None, "general", "harbour", true);
+    v.relate(RelationKind::DependsOn, &mine, &general);
+    own_scope(&v);
+    let commit = |id: &str| {
+        v.svc.history(&v.owner, ws, id, true).unwrap()[0]
+            .commit
+            .commit_id
+            .clone()
+    };
+    let head = v.svc.show_commit(&v.owner, ws, "head").unwrap();
+    let tag = |name: &str, at: &str| {
+        v.svc
+            .create_tag(&v.agent, ws, name, Some(at), Some(MARK.into()))
+    };
+    assert!(tag("a", &commit(&general)).is_err());
+    assert!(!format!("{:?}", v.svc.list_tags(&v.owner, ws)).contains(MARK));
+    tag("b", &commit(&mine)).unwrap();
+    // the link belongs to its source
+    tag("c", &head.commit.commit_id).unwrap();
+}
+
+#[test]
+fn a_hidden_project_is_named_like_an_unknown_one_by_the_inner_searches() {
+    let v = Vault::new();
+    let ws = v.ws.as_str();
+    v.add("mine", "lantern");
+    v.index();
+    own_scope(&v);
+    let unknown = format!(
+        "{}{}",
+        &v.elsewhere[..v.elsewhere.len() - 32],
+        "0".repeat(32)
+    );
+    let ask = |project: &str| {
+        let dense = v.svc.search_dense(
+            &v.agent,
+            ws,
+            QUERY,
+            Some(project),
+            None,
+            None,
+            &v.query,
+            DenseOptions::default(),
+        );
+        let fused = v.svc.search_fused(
+            &v.agent,
+            ws,
+            QUERY,
+            Some(project),
+            None,
+            &v.query,
+            FusionOptions::default(),
+        );
+        assert!(dense.is_err() && fused.is_err());
+        format!("{dense:?} {fused:?}")
+    };
+    assert_eq!(ask(&v.elsewhere), ask(&unknown));
 }
 
 #[test]
@@ -830,6 +1004,7 @@ fn an_agent_never_decides_about_rights() {
         ),
         format!("{:?}", v.svc.set_grant(&v.agent, ws, id, Grant::FULL)),
         format!("{:?}", v.svc.sharing_policy(&v.agent, ws)),
+        format!("{:?}", v.svc.create_project(&v.agent, ws, "elsewhere")),
     ];
     for x in &r {
         assert!(x.contains("Forbidden"), "{x}");

@@ -490,6 +490,10 @@ impl<S: Store> MemoryService<S> {
 
     pub fn create_project(&self, p: &Principal, ws: &str, name: &str) -> Result<Project, E> {
         self.access(p, ws, Need::Admin)?;
+        if p.kind != PrincipalKind::User {
+            // the names of projects an agent was not given would show as taken (ADR-0066)
+            return Err(E::Forbidden("a user principal is required".into()));
+        }
         let name = self.name("name", name)?;
         match self
             .store

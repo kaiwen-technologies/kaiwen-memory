@@ -2303,9 +2303,13 @@ impl<S: Store> MemoryService<S> {
     }
 
     /// Its project is one the reader was given, or it is the reader's own outside any project.
+    /// Free text of another agent without a project is not a general record: it may come from any
+    /// project, so `general` does not open it.
     fn reaches(p: &Principal, access: &ProjectAccess, c: &Checkpoint) -> bool {
-        let project = c.project_id.as_deref();
-        access.reads(project) || (c.principal_id == p.id && access.own(project))
+        match c.project_id.as_deref() {
+            None => access.is_all() || c.principal_id == p.id,
+            project => access.reads(project),
+        }
     }
 
     /// Within its projects the author always sees it; others only if the firewall permits their

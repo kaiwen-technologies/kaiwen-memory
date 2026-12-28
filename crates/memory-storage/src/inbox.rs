@@ -338,14 +338,19 @@ pub(crate) fn access_now(
     })
 }
 
-/// The principal may still work in the project of its own session, event or checkpoint.
+/// The principal may still work in the project of its own session, event or checkpoint: not
+/// revoked, still with its write grant, and the project still in its scope.
 fn own_project(
     c: &Connection,
     ws: &str,
     principal_id: &str,
     project: Option<&str>,
 ) -> Result<(), StoreError> {
-    if project.is_none() || access_now(c, ws, principal_id)?.own(project) {
+    let who = crate::branch_access::caller_kind(c, principal_id)?;
+    if !matches!(who, Some((PrincipalKind::User, _))) {
+        crate::write::authorize_principal(c, ws, principal_id, false)?;
+    }
+    if access_now(c, ws, principal_id)?.own(project) {
         Ok(())
     } else {
         Err(blocked(
@@ -1513,7 +1518,7 @@ impl InboxReads for SqliteStore {
             rows(
                 self.readers.get()?.conn(),
                 &format!(
-                    "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR session_id = ?2) AND (?3 IS NULL OR project_id = ?3) AND (?5 IS NULL OR principal_id = ?5 OR instr(?6, ',' || privacy || ',') > 0) AND (?7 IS NULL OR project_id IN (SELECT value FROM json_each(?7)) OR (project_id IS NULL AND (?8 OR principal_id = ?5))) ORDER BY created_at_us DESC, number DESC LIMIT ?4"
+                    "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR session_id = ?2) AND (?3 IS NULL OR project_id = ?3) AND (?5 IS NULL OR principal_id = ?5 OR instr(?6, ',' || privacy || ',') > 0) AND (?7 IS NULL OR project_id IN (SELECT value FROM json_each(?7)) OR (project_id IS NULL AND principal_id = ?5)) ORDER BY created_at_us DESC, number DESC LIMIT ?4"
                 ),
                 vec![
                     ws.to_string().into(),
@@ -1523,7 +1528,6 @@ impl InboxReads for SqliteStore {
                     reader.map(|r| r.0.to_string()).into(),
                     label_list(reader.map_or(&[], |r| r.1)).into(),
                     project_list(access)?,
-                    reads_general(access),
                 ],
                 checkpoint_from,
             )
@@ -1541,7 +1545,7 @@ impl InboxReads for SqliteStore {
             Ok(rows(
                 self.readers.get()?.conn(),
                 &format!(
-                    "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR project_id = ?2) AND instr(?3, ',' || privacy || ',') > 0 AND (?4 IS NULL OR json_extract(body_json, '$.task') IS NOT ?4) AND (?5 IS NULL OR project_id IN (SELECT value FROM json_each(?5)) OR (project_id IS NULL AND (?6 OR principal_id = ?7))) ORDER BY created_at_us DESC, number DESC LIMIT 1"
+                    "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR project_id = ?2) AND instr(?3, ',' || privacy || ',') > 0 AND (?4 IS NULL OR json_extract(body_json, '$.task') IS NOT ?4) AND (?5 IS NULL OR project_id IN (SELECT value FROM json_each(?5)) OR (project_id IS NULL AND principal_id = ?6)) ORDER BY created_at_us DESC, number DESC LIMIT 1"
                 ),
                 vec![
                     ws.to_string().into(),
@@ -1549,7 +1553,6 @@ impl InboxReads for SqliteStore {
                     label_list(privacy).into(),
                     without_task.map(str::to_string).into(),
                     project_list(access)?,
-                    reads_general(access),
                     principal_id.to_string().into(),
                 ],
                 checkpoint_from,
