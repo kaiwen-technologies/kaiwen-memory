@@ -86,11 +86,17 @@ function makeKey(): string {
  * write whose outcome is unknown (timeout) repeats the SAME key and cannot be applied twice. Call `renew()` after a
  * success or when the user changes what they want to send.
  */
-export function useIdempotencyKey(): { current: () => string; renew: () => void } {
-  const ref = React.useRef<string | undefined>(undefined);
+export function useIdempotencyKey(initial?: string): {
+  current: () => string;
+  /** The key in use, if a request was made with it. */
+  peek: () => string | undefined;
+  renew: () => void;
+} {
+  const ref = React.useRef<string | undefined>(initial);
   return React.useMemo(
     () => ({
       current: () => (ref.current ??= makeKey()),
+      peek: () => ref.current,
       renew: () => {
         ref.current = undefined;
       },

@@ -10,6 +10,7 @@ import {
 import { DEMO_NOW, OWNER_ID, READER_ID } from './fixtures';
 import {
   LOADING_DELAY_MS,
+  PRIVACY_SIGNAL_DELAY_MS,
   REDACTED_PROJECT_ID,
   RESTRICTED_HIDDEN_PROJECT_ID,
   RESTRICTED_WORKSPACE_ID,
@@ -67,6 +68,7 @@ export const CATALOGUE_OPERATIONS = [
   'operation_status',
   'backup',
   'indexing_status',
+  'privacy_state',
 ] as const;
 
 export const PROTO_OPERATIONS = [
@@ -124,7 +126,7 @@ const KIND: Record<string, Kind> = {
   'proto.get_settings': 'admin-read',
 };
 /** Never failed by the "recoverable error" scenario: the shell needs them to stay usable. */
-const ERROR_EXEMPT = new Set(['list_workspaces', 'list_projects', 'me', 'health']);
+const ERROR_EXEMPT = new Set(['list_workspaces', 'list_projects', 'me', 'health', 'privacy_state']);
 
 export interface PrototypeAdapterOptions {
   /** Delay of every answer in the `loading` scenario (tests pass a small value). */
@@ -354,6 +356,7 @@ export function createPrototypeAdapter(
   const handlers: Record<string, (c: OperationCall) => OperationResult> = {
     health: () => ok(store.data.health),
     status: () => ok(store.data.storage),
+    privacy_state: () => store.privacyState(),
     me: () => {
       const id = restricted ? READER_ID : OWNER_ID;
       return ok(store.data.principals.find((x) => x.id === id));
@@ -707,6 +710,12 @@ export function createPrototypeAdapter(
       if (scenario === 'loading') {
         const completed = await sleep(delayMs, call.signal);
         if (!completed) return fail(0, 'ABORTED', 'The request was cancelled.');
+      }
+
+      if (operationId === 'privacy_state') {
+        const wait = PRIVACY_SIGNAL_DELAY_MS[store.privacySignal];
+        if (wait !== undefined && !(await sleep(wait, call.signal)))
+          return fail(0, 'ABORTED', 'The request was cancelled.');
       }
 
       if (restricted) {

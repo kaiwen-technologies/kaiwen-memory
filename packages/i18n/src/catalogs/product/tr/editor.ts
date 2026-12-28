@@ -92,6 +92,9 @@ export const editorTr: DeepString<typeof editorEn> = {
     contentDiff: 'İçerikteki değişiklikler',
     note: 'Kaydetme {{revision}}. revizyona karşı denetlenir. Bellek kaydı bu arada değiştiyse hiçbir şey ezilmez.',
     noteNew: 'Yeni bir bellek kaydı 1. revizyonla başlar.',
+    earlierTitle: 'Önce önceki sürüm kaydedilecek',
+    earlierBody:
+      '“{{title}}” kaydının oluşturulup oluşturulmadığı bilinmiyor, bu yüzden o istek değiştirilmeden yeniden gönderilir. Sonraki düzenlemeleriniz burada kaydedilmemiş olarak kalır; eklemek için bir kez daha kaydedin.',
     back: 'Düzenlemeye dön',
     saving: 'Kaydediliyor',
     save: 'Kaydet (simüle)',

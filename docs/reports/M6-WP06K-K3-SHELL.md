@@ -99,4 +99,4 @@ Two direct crates: `tauri` 2.13.1 (`default-features = false`; `wry`, `custom-pr
 - The browser's own context menu is on (copy, paste, reload, print). Decide before real data.
 - `light-dark()` in charts needs WebKit of Safari 17.5 or WebKitGTK 2.44. No chart uses colours per theme yet.
 - macOS and Linux: only CI, once the branch is pushed. No real device.
-- Hiding content when the window is hidden, and the privacy signal: the next step, on synthetic events.
+- Hiding content when the window is hidden, and the privacy signal: see the [next report](M6-WP06K-WINDOW-PRIVACY.md).

@@ -7,7 +7,7 @@
 - **Two direct Rust crates, no npm package:** `tauri` 2.13.1 with a reduced feature set, and `tauri-build` 2.8.1. No plugin.
 - They bring **212 packages on Windows, 211 on macOS, 247 on Linux** (the workspace has 240 today). No known advisory applies to the resolved versions. All licences allow use in an Apache-2.0 project.
 - The existing interface runs unchanged except for **one component**: the chart writes a `<style>` element that a strict CSP blocks.
-- **Tauri does not report sleep and wake on desktop systems.** The privacy signal (K1) must not rely on it.
+- **Tauri does not report sleep and wake on desktop systems.** The privacy signal (K1) must not rely on it. Measured later: **WebView2 does not tell the page about minimising either** ([report](reports/M6-WP06K-WINDOW-PRIVACY.md)).
 
 ## Method and its limits
 

@@ -3,7 +3,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { NATIVE_WINDOW_EVENT } from '../../../packages/app/src/state/window-lifecycle';
 import desktopConfig from '../vite.desktop.config';
+
+/** Set by the import above. */
+const desktopEnv = {
+  prototype: process.env.VITE_KAIWEN_PROTOTYPE,
+  boundary: process.env.VITE_KAIWEN_PRIVACY_BOUNDARY,
+};
 
 /**
  * The boundary of the desktop shell (WP-06K step K3), checked on its sources. This runs in the required `frontend`
@@ -119,6 +126,7 @@ describe('desktop shell boundary', () => {
         '.on_new_window(|_, _| NewWindowResponse::Deny)',
         '.on_download(|_, _| false)',
         '.on_permission_request(|_, _| PermissionResponse::Deny)',
+        '.on_page_load(|_, _| lifecycle::page_loaded())',
         '.build()?;',
       ].join(' '),
     );
@@ -133,11 +141,63 @@ describe('desktop shell boundary', () => {
     );
   });
 
+  it('runs four constant scripts in the page, which hide it, ask for a check or read one word', () => {
+    const files = sources(join(shell, 'src'), /\.rs$/);
+    const calls = files.flatMap((file) =>
+      [...readFileSync(file, 'utf8').matchAll(/\beval\w*\(\s*(\w+)/g)].map(([, script]) => script),
+    );
+    expect(calls).toEqual(['script', 'script']);
+    const [lifecycle] = text('src/lifecycle.rs').split('#[cfg(test)]') as [string];
+    expect([...lifecycle.matchAll(/page\.(run|ask)\((\w+)/g)].map((m) => m[2])).toEqual([
+      'COVER',
+      'SHOWN',
+      'DRAWN',
+    ]);
+    const event = (detail: string) =>
+      `window.dispatchEvent(new CustomEvent('${NATIVE_WINDOW_EVENT}', { detail: '${detail}' }))`;
+    const scripts = [...lifecycle.matchAll(/&str =\s*"([^"]*)";/g)].map(([, script]) => script);
+    expect(scripts).toHaveLength(4);
+    expect(scripts[3]).toBe("document.documentElement.classList.contains('dark')");
+    expect(scripts[0]).toContain(`root.dataset.window = 'hidden'; ${event('hidden')}`);
+    expect(scripts[1]).toBe("document.documentElement.dataset.window === 'covered'");
+    expect(scripts[2]).toContain(`dataset.window = 'shown'; ${event('shown')}`);
+    expect(lifecycle).not.toContain('format!');
+    expect(desktopEnv).toEqual({ prototype: '1', boundary: '1' });
+  });
+
+  it('fills the empty window with the background of the theme', () => {
+    const tokens = readFileSync(join(repo, 'packages/ui/src/styles/tokens.css'), 'utf8');
+    // 0.145 is #0a0a0a
+    expect([...tokens.matchAll(/--background: ([^;]+);/g)].map(([, color]) => color)).toEqual([
+      'oklch(1 0 0)',
+      'oklch(0.145 0 0)',
+    ]);
+    const lifecycle = text('src/lifecycle.rs');
+    expect(lifecycle).toContain('LIGHT_BACKGROUND: Color = Color(255, 255, 255, 255)');
+    expect(lifecycle).toContain('DARK_BACKGROUND: Color = Color(10, 10, 10, 255)');
+  });
+
+  it('calls few system functions, in one file, to hide the page and to hear about sleep and the lock', () => {
+    const curtain = text('src/curtain.rs');
+    expect([...curtain.matchAll(/\bfn (\w+)\([^)]*\)[^{;]*;/g)].map(([, name]) => name)).toEqual([
+      'FindWindowExW',
+      'ShowWindow',
+      'RedrawWindow',
+      'RegisterSuspendResumeNotification',
+      'SetWindowSubclass',
+      'RemoveWindowSubclass',
+      'DefSubclassProc',
+      'WTSRegisterSessionNotification',
+      'WTSUnRegisterSessionNotification',
+      'DwmFlush',
+    ]);
+  });
+
   it('registers no command and touches no daemon, token, file, process or network', () => {
     const files = [...sources(join(shell, 'src'), /\.rs$/), join(shell, 'build.rs')];
     expect(files.length).toBeGreaterThanOrEqual(3);
     const forbidden =
-      /tauri::command|#\[command|invoke_handler|generate_handler|\.plugin\(|register_\w*uri_scheme|std::(net|fs|env|process::Command)|std::\{|TcpStream|unsafe |KAIWEN_|\.token|Bearer|Authorization|open_devtools|initialization_script|\beval\(/;
+      /tauri::command|#\[command|invoke_handler|generate_handler|\.plugin\(|register_\w*uri_scheme|std::(net|fs|env|process::Command)|std::\{|TcpStream|KAIWEN_|\.token|Bearer|Authorization|open_devtools|initialization_script/;
     for (const file of files) {
       // the unit tests at the end of a file name the refused addresses
       const [code, tests, ...more] = readFileSync(file, 'utf8').split('#[cfg(test)]') as [
@@ -145,7 +205,8 @@ describe('desktop shell boundary', () => {
         ...string[],
       ];
       expect(more).toEqual([]);
-      expect(tests ?? '\nmod tests {').toMatch(/^\r?\nmod tests \{/);
+      expect(tests ?? '\nmod tests {').toMatch(/^\r?\n *mod tests \{/);
+      if (!file.endsWith('curtain.rs')) expect(code).not.toMatch(/\bunsafe\b/);
       expect(code.match(forbidden)?.[0], relative(repo, file)).toBeUndefined();
       expect(code, relative(repo, file)).not.toMatch(/127\.0\.0\.1|\b7077\b/);
     }

@@ -42,6 +42,8 @@ import {
   useIdempotencyKey,
   useProtoMutation,
   useProtoQuery,
+  useKeepInput,
+  useKeptInput,
   useUnsavedChangesGuard,
   Facts,
   Section,
@@ -207,15 +209,21 @@ function parseDays(text: string): number | undefined {
 
 function WorkspaceForm({ settings }: { settings: ProtoSettings }) {
   const { t } = useTranslation();
-  const [capture, setCapture] = React.useState(settings.capture.enabled);
-  const [days, setDays] = React.useState(String(settings.retention.transcriptDays));
-  const [density, setDensity] = React.useState(settings.density);
+  const { kept } = useKeptInput<{
+    capture: boolean;
+    days: string;
+    density: ProtoSettings['density'];
+  }>('__settings_workspace');
+  const [capture, setCapture] = React.useState(kept?.capture ?? settings.capture.enabled);
+  const [days, setDays] = React.useState(kept?.days ?? String(settings.retention.transcriptDays));
+  const [density, setDensity] = React.useState(kept?.density ?? settings.density);
   const parsed = parseDays(days);
   const dirty =
     capture !== settings.capture.enabled ||
     days.trim() !== String(settings.retention.transcriptDays) ||
     density !== settings.density;
   useUnsavedChangesGuard(dirty);
+  useKeepInput('__settings_workspace', () => (dirty ? { capture, days, density } : null));
   const { save, pending } = useSaveSettings(() =>
     toast.add({ title: t('product.settings.workspace.saved') }),
   );
@@ -327,11 +335,15 @@ function WorkspaceForm({ settings }: { settings: ProtoSettings }) {
 
 function AdvancedForm({ settings }: { settings: ProtoSettings }) {
   const { t } = useTranslation();
-  const [trust, setTrust] = React.useState(settings.capture.trust);
-  const [confirm, setConfirm] = React.useState(settings.confirmDestructive);
+  const { kept } = useKeptInput<{ trust: ProtoSettings['capture']['trust']; confirm: boolean }>(
+    '__settings_advanced',
+  );
+  const [trust, setTrust] = React.useState(kept?.trust ?? settings.capture.trust);
+  const [confirm, setConfirm] = React.useState(kept?.confirm ?? settings.confirmDestructive);
   const [pendingChange, setPendingChange] = React.useState<'trust' | 'confirm' | null>(null);
   const dirty = trust !== settings.capture.trust || confirm !== settings.confirmDestructive;
   useUnsavedChangesGuard(dirty);
+  useKeepInput('__settings_advanced', () => (dirty ? { trust, confirm } : null));
   const { save, pending } = useSaveSettings(() =>
     toast.add({ title: t('product.settings.advanced.saved') }),
   );
