@@ -440,6 +440,15 @@ pub(crate) fn create_identity(
     parent: Option<(&str, u64, &str)>,
 ) -> Result<Identity, StoreError> {
     let (lineage, instance) = (new_id("lin"), new_id("ins"));
+    // never before anything the backup holds, also when the clock was set back: what the restore
+    // brought is told from what came after it by this time (ADR-0067)
+    let newest: i64 = c
+        .query_row(
+            "SELECT COALESCE(MAX(created_at_us), 0) FROM checkpoints",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(db_err)?;
     c.execute(
         "INSERT INTO vault_lineage(lineage_id, instance_id, parent_lineage_id, source_seq, source_head, origin, created_at_us) VALUES (?1,?2,?3,?4,?5,?6,?7)",
         params![
@@ -449,7 +458,7 @@ pub(crate) fn create_identity(
             parent.map(|p| p.1 as i64),
             parent.map(|p| p.2),
             origin,
-            now_us()
+            now_us().max(newest)
         ],
     )
     .map_err(db_err)?;

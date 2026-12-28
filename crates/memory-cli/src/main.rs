@@ -779,6 +779,7 @@ fn cmd_restore(ctx: &Ctx, a: &[String]) -> R {
 The restored directory is a NEW lineage {} and is NOT the vault in use until you adopt it: kaiwen-memory lineage adopt --dir <restored dir> --from <vault in use>
 Restored into {}
 New owner token file: {} (credentials are never restored; all old tokens are invalid)
+Agent access: closed to every agent (ADR-0067). What the backup allowed is history only; connect each tool again after the adoption.
 Next: kaiwen-memory start --dir {}",
                 protection.reference_lineage_id,
                 protection.ledger_seq,
@@ -870,7 +871,7 @@ ledger record {} ; anchored record {}",
                     format!("lineage {} is already the one in use", r.lineage_id)
                 } else {
                     format!(
-                        "lineage {} is now the one in use (it replaced {}). {} redaction(s) only the previous lineage knew were recorded, {} applied here; {} operation identities retired.",
+                        "lineage {} is now the one in use (it replaced {}). {} redaction(s) only the previous lineage knew were recorded, {} applied here; {} operation identities retired. It is closed to every agent: connect each tool again.",
                         r.lineage_id, r.from_lineage_id, r.imported, r.applied, r.retired_operations
                     )
                 }

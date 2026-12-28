@@ -1,6 +1,6 @@
 # R3 plan: a restore must not bring back permissions
 
-> **Status:** plan, 2026-12-28. **Not started, not approved.** The problem is open. R2 ([ADR-0066](adr/0066-project-as-a-boundary-for-agents.md)) does not solve it: it adds one more kind of permission that a restore brings back.
+> **Status:** plan of 2026-12-28, **replaced on 2026-12-29**. The maintainer chose option B (close everything) and not the recommended option A. What was built: [ADR-0067](adr/0067-a-restore-opens-nothing-to-an-agent.md), [report](reports/R3-RESTORE-SAFETY.md). The text below is unchanged and shows the state before.
 
 ## Problem
 

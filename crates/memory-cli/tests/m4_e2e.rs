@@ -2581,3 +2581,57 @@ fn a_second_folder_never_changes_the_projects_of_a_tool_silently() {
     assert!(v.connect("codex", &one, &["--project", &a]).code != 0);
     set(json!([]));
 }
+
+/// ADR-0067: a restored vault has no client of the old one, and connecting is the owner's new
+/// decision. The earlier principal keeps its name and its history and gets nothing.
+#[test]
+fn a_tool_is_connected_again_after_a_restore_and_finds_nothing_open() {
+    let v = Vault::new();
+    let project = v.project("synthetic project");
+    let o = v.connect("claude-code", &project, &["--share-new", "shareable"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let memory = v.remember("before", "synthetic zebra", "note");
+    v.w(&["sharing", "label", &memory, "shareable"]);
+    let backup = v.tmp.path().join("b.kwbackup");
+    v.ok(&["backup", backup.to_str().unwrap()]);
+    let before = v.w(&["sharing", "show"]);
+    let old = before["bindings"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .next()
+        .unwrap()
+        .clone();
+    let to = v.tmp.path().join("restored").join("vault dir");
+    let o = run(
+        &v.dir(),
+        &[
+            "restore",
+            backup.to_str().unwrap(),
+            "--to",
+            to.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    assert!(o.stdout.contains("closed to every agent"), "{}", o.stdout);
+    v.ok(&["stop"]);
+
+    let r = Vault {
+        tmp: TempDir::new_in(to.parent().unwrap()).unwrap(),
+        ws: v.ws.clone(),
+    };
+    std::fs::rename(&to, r.dir()).unwrap();
+    r.start();
+    let shown = r.w(&["sharing", "show"]);
+    assert_eq!(shown["bindings"][&old], "none", "{shown}");
+    assert_eq!(shown["project_scopes"][&old], json!([]), "{shown}");
+    let o = r.connect("claude-code", &project, &[]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let shown = r.w(&["sharing", "show"]);
+    let bindings = shown["bindings"].as_object().unwrap();
+    assert_eq!(bindings.len(), 2, "{shown}");
+    assert_eq!(bindings[&old], "none", "{shown}");
+    let labels = shown["labels"].as_object().unwrap();
+    assert!(!labels.values().any(|l| l == "shareable"), "{shown}");
+}

@@ -25,6 +25,20 @@ use std::collections::BTreeSet;
 const EVENT_COLS: &str = "workspace_id, id, principal_id, project_id, session_id, protocol, event_type, client_type, client_version, event_ts, ingested_at_us, source_kind, source_ref, source_offset, privacy, idempotency_key, payload_sha256, payload_json, state, attempts, reason, processed_commit_seq";
 const SESSION_COLS: &str = "workspace_id, id, principal_id, project_id, client_type, state, revision, epoch, unsaved_events, checkpoint_requested, created_at_us, last_activity_us";
 const CHECKPOINT_COLS: &str = "workspace_id, id, session_id, principal_id, project_id, number, session_revision, memory_commit_seq, trigger_kind, privacy, digest_sha256, body_json, created_at_us";
+macro_rules! checkpoint_privacy {
+    () => {
+        "CASE WHEN created_at_us <= (SELECT MAX(l.created_at_us) FROM vault_lineage l WHERE l.origin = 'restore') THEN 'local_only' ELSE privacy END"
+    };
+}
+/// The label of a checkpoint cannot be changed, so one that a restore brought back counts as
+/// `local_only`: whom it was meant for was decided before the restore (ADR-0067).
+const CHECKPOINT_PRIVACY: &str = checkpoint_privacy!();
+/// `CHECKPOINT_COLS` as they are read.
+const CHECKPOINT_READ: &str = concat!(
+    "workspace_id, id, session_id, principal_id, project_id, number, session_revision, memory_commit_seq, trigger_kind, ",
+    checkpoint_privacy!(),
+    ", digest_sha256, body_json, created_at_us"
+);
 const MAX_SNAPSHOT_RECORDS: usize = 400;
 /// Permitted records that cannot be delivered, listed per query only to be reported.
 const MAX_REPORTED: usize = 50;
@@ -547,7 +561,7 @@ fn saved_checkpoint(
     let checkpoint = c
         .query_row(
             &format!(
-                "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND id = ?2"
+                "SELECT {CHECKPOINT_READ} FROM checkpoints WHERE workspace_id = ?1 AND id = ?2"
             ),
             params![ws, op.result_ref],
             checkpoint_from,
@@ -581,7 +595,7 @@ fn create_checkpoint(c: &Connection, d: &CheckpointDraft) -> Result<M3Outcome, S
         .map_err(db_err)?;
     let latest = c
         .query_row(
-            &format!("SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND session_id = ?2 ORDER BY number DESC LIMIT 1"),
+            &format!("SELECT {CHECKPOINT_READ} FROM checkpoints WHERE workspace_id = ?1 AND session_id = ?2 ORDER BY number DESC LIMIT 1"),
             params![ws, d.session_id],
             checkpoint_from,
         )
@@ -640,7 +654,7 @@ fn create_checkpoint(c: &Connection, d: &CheckpointDraft) -> Result<M3Outcome, S
     let checkpoint = c
         .query_row(
             &format!(
-                "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND id = ?2"
+                "SELECT {CHECKPOINT_READ} FROM checkpoints WHERE workspace_id = ?1 AND id = ?2"
             ),
             params![ws, id],
             checkpoint_from,
@@ -1141,6 +1155,16 @@ const LABEL_AT_SQL: &str = "SELECT value FROM sharing_policy INDEXED BY idx_poli
      WHERE workspace_id = ?1 AND subject_kind = 'label' AND subject = ?2 AND rev <= ?3
      ORDER BY rev DESC LIMIT 1";
 
+/// Whether the ledger says anything about the label of `id`.
+pub(crate) fn labelled(c: &Connection, ws: &str, id: &str) -> Result<bool, StoreError> {
+    c.prepare_cached(
+        "SELECT 1 FROM sharing_policy INDEXED BY idx_policy_subject
+         WHERE workspace_id = ?1 AND subject_kind = 'label' AND subject = ?2",
+    )
+    .and_then(|mut s| s.exists([ws, id]))
+    .map_err(db_err)
+}
+
 pub(crate) fn label_at(
     c: &Connection,
     ws: &str,
@@ -1496,7 +1520,7 @@ impl InboxReads for SqliteStore {
                 .conn()
                 .query_row(
                     &format!(
-                        "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND id = ?2"
+                        "SELECT {CHECKPOINT_READ} FROM checkpoints WHERE workspace_id = ?1 AND id = ?2"
                     ),
                     params![ws, id],
                     checkpoint_from,
@@ -1518,7 +1542,7 @@ impl InboxReads for SqliteStore {
             rows(
                 self.readers.get()?.conn(),
                 &format!(
-                    "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR session_id = ?2) AND (?3 IS NULL OR project_id = ?3) AND (?5 IS NULL OR principal_id = ?5 OR instr(?6, ',' || privacy || ',') > 0) AND (?7 IS NULL OR project_id IN (SELECT value FROM json_each(?7)) OR (project_id IS NULL AND principal_id = ?5)) ORDER BY created_at_us DESC, number DESC LIMIT ?4"
+                    "SELECT {CHECKPOINT_READ} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR session_id = ?2) AND (?3 IS NULL OR project_id = ?3) AND (?5 IS NULL OR principal_id = ?5 OR instr(?6, ',' || ({CHECKPOINT_PRIVACY}) || ',') > 0) AND (?7 IS NULL OR project_id IN (SELECT value FROM json_each(?7)) OR (project_id IS NULL AND principal_id = ?5)) ORDER BY created_at_us DESC, number DESC LIMIT ?4"
                 ),
                 vec![
                     ws.to_string().into(),
@@ -1545,7 +1569,7 @@ impl InboxReads for SqliteStore {
             Ok(rows(
                 self.readers.get()?.conn(),
                 &format!(
-                    "SELECT {CHECKPOINT_COLS} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR project_id = ?2) AND instr(?3, ',' || privacy || ',') > 0 AND (?4 IS NULL OR json_extract(body_json, '$.task') IS NOT ?4) AND (?5 IS NULL OR project_id IN (SELECT value FROM json_each(?5)) OR (project_id IS NULL AND principal_id = ?6)) ORDER BY created_at_us DESC, number DESC LIMIT 1"
+                    "SELECT {CHECKPOINT_READ} FROM checkpoints WHERE workspace_id = ?1 AND (?2 IS NULL OR project_id = ?2) AND instr(?3, ',' || ({CHECKPOINT_PRIVACY}) || ',') > 0 AND (?4 IS NULL OR json_extract(body_json, '$.task') IS NOT ?4) AND (?5 IS NULL OR project_id IN (SELECT value FROM json_each(?5)) OR (project_id IS NULL AND principal_id = ?6)) ORDER BY created_at_us DESC, number DESC LIMIT 1"
                 ),
                 vec![
                     ws.to_string().into(),

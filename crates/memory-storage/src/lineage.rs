@@ -498,6 +498,10 @@ pub struct Adoption {
 /// the adoption; interrupted after it (before the `selected` audit record), a repeat completes the
 /// record and reports the adoption as already done. The candidate's own start-up completes any
 /// recorded obligation either way.
+///
+/// The candidate is closed to every agent again (ADR-0067), in the transaction of the obligations:
+/// permissions given in it before the adoption were decided beside the vault in use, and one that
+/// was taken away there since the restore must not count here.
 pub fn adopt(candidate: &Path, current: &Path) -> Result<Adoption, StoreError> {
     if std::path::absolute(candidate).ok() == std::path::absolute(current).ok() {
         return Err(StoreError::Invalid(
@@ -663,6 +667,9 @@ pub fn adopt(candidate: &Path, current: &Path) -> Result<Adoption, StoreError> {
             )?;
             applied += 1;
         }
+        // both daemons are stopped: nothing is given or taken away while this is read
+        let live = crate::restore_access::revocations(&cur.conn)?;
+        crate::restore_access::close(&tx, &owner, &live, now_us())?;
         let ops: Vec<(String, String, String)> = cur
             .conn
             .prepare("SELECT workspace_id, principal_id, operation_id FROM logical_operations UNION SELECT workspace_id, principal_id, operation_id FROM operation_tombstones")
