@@ -7,6 +7,7 @@ mod dense_common;
 use branch_common::{Work, main_head, new, patch};
 use dense_common::*;
 
+use memory_core::branch::BranchCommand;
 use memory_core::context::Profile;
 use memory_core::event::*;
 use memory_core::graph::{GraphDirection, GraphQuery};
@@ -426,6 +427,21 @@ fn branches_and_merges_are_read_and_written_within_the_scope() {
     };
     let r = s.decide_conflict(agent, ws, &b, None, &conflict.id, &conflict.basis, decision);
     assert!(matches!(r, Err(ServiceError::NotFound)), "{r:?}");
+    // nor when the project went away after the service had looked
+    let r = v.store.submit(WriteCommand::Branch(BranchCommand::Decide {
+        workspace_id: ws.into(),
+        branch_id: b.clone(),
+        by: agent.id.clone(),
+        pick: None,
+        conflict_id: conflict.id.clone(),
+        basis: conflict.basis.clone(),
+        decision: Decision {
+            side: Side::Ours,
+            value: None,
+        },
+        now_us: 1,
+    }));
+    assert!(matches!(r, Err(StoreError::NotFound)), "{r:?}");
 
     // writes on the branch: not in the other project, and not on a record without a project
     let relate = |src: &str, dst: &str, kind| {
@@ -732,7 +748,8 @@ fn a_session_lives_only_as_long_as_its_project_is_given() {
     assert_eq!(kept.state, EventState::Quarantined);
     assert!(kept.payload.is_some());
 
-    let gone = |r: String| assert!(r.starts_with("Err"), "{r}");
+    // as if it had never been there: no other error may tell that it was
+    let gone = |r: String| assert!(r.starts_with("Err(NotFound"), "{r}");
     gone(format!("{:?}", s.get_session(agent, ws, &session)));
     gone(format!("{:?}", s.resume_session(agent, ws, &session)));
     gone(format!("{:?}", s.get_checkpoint(agent, ws, &saved)));

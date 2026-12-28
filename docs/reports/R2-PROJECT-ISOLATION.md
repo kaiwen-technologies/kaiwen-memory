@@ -1,6 +1,6 @@
 # R2: project isolation for agents
 
-> **Status:** 2026-12-28, **work not finished** (see Open). Local branch `fix/project-isolation`, base `aba4415b`; not pushed, not merged, no human review. Design: [ADR-0066](../adr/0066-project-as-a-boundary-for-agents.md), Proposed.
+> **Status:** 2026-12-29, implementation complete, maintainer review pending. Local branch `fix/project-isolation`, base `aba4415b`; not pushed, not merged, no human review. Design: [ADR-0066](../adr/0066-project-as-a-boundary-for-agents.md), Proposed.
 
 ## Results at `7946598`
 
@@ -24,17 +24,24 @@ Advisory, no human review; by reading only, at `0ad52f7`. It found no way to rea
 
 ## Controlled mutations
 
-One check switched off at a time, 25 planned. **13 ran: 10 caught, 3 survived.** Number 13 did not match the changed source and stopped the script; 12 have not run on this version.
+One check switched off at a time in a copy of the tree, 25 in all; the tests of the scope and of the eligibility metadata ran against each. **All 25 are caught.** Five were not at first:
 
-| Survived | To do |
-|---|---|
-| `eligibility.rs` ignores the scope | find out whether a second check covers it or a test is missing |
-| `read.rs` lists general records without permission | the gate after the query probably hides it; confirm |
-| `CompileSpec::may_deliver` ignores the scope | find out whether a second check covers it or a test is missing |
+| Not noticed at first | Reason | Now |
+|---|---|---|
+| in-memory eligibility metadata ignores the scope | used only from 1,000 records; the test vaults were smaller | compared with SQLite for six scopes over random histories |
+| list query returns general records | the gate after it hides them | the query is tested alone |
+| the compiler ignores the scope | its input is filtered before | tested with an input that holds too much |
+| decision of a merge conflict ignores the scope in the transaction | the service refuses earlier | the command is submitted directly |
+| own session of a project that was taken away | refused later, with another error | the answer must be "not found" |
+
+A sixth, agents bound `local`, was found missing in the first round and got its test with `7946598`. No mutation showed a hole in the product; they showed missing tests.
+
+The reviewer also suspected that a merge plan may lack the project of a record. That hides a conflict from a limited agent and gives nothing: a record without a known project counts as hidden, and no operation moves a record to another project.
 
 ## Open
 
-1. The three survivors and the 12 mutations that have not run.
-2. Both SDK suites and the Python packaging test against a daemon of the final commit.
-3. The full regression on the final commit.
-4. Restore brings back permissions that were taken away: [R3 plan](../R3-RESTORE-PERMISSIONS-PLAN.md), not started.
+1. Restore brings back permissions that were taken away: [R3 plan](../R3-RESTORE-PERMISSIONS-PLAN.md), not started.
+2. Two folders of one tool share one credential, so they are no boundary to each other.
+3. Not run: Linux, macOS, CI. No human security review.
+
+The source is that of `7946598`; later commits hold tests and documents only. The runs of the last commit are in the hand-over of the package.
