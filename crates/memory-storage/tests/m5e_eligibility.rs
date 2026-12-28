@@ -7,6 +7,7 @@ mod dense_common;
 use dense_common::*;
 
 use memory_core::event::Privacy;
+use memory_core::scope::ProjectAccess;
 use memory_core::search::{Eligibility, ProjectScope};
 use memory_core::validity::RelationKind;
 use memory_core::{RelationInput, Track};
@@ -41,17 +42,32 @@ fn scopes(v: &Vault) -> Vec<Eligibility> {
         ProjectScope::Shared(Some(v.project.clone())),
         ProjectScope::Shared(Some(v.elsewhere.clone())),
     ];
+    let only = |projects: &[&String], general| ProjectAccess::Only {
+        projects: projects.iter().map(|p| p.to_string()).collect(),
+        general,
+    };
+    // what the reader was given (ADR-0066)
+    let accesses = [
+        ProjectAccess::All,
+        only(&[], false),
+        only(&[], true),
+        only(&[&v.project], false),
+        only(&[&v.project], true),
+        only(&[&v.project, &v.elsewhere], false),
+    ];
     for project in projects {
-        for min_privacy in 0..=2u8 {
-            for validity in [None, Some("current")] {
-                for deliverable_supports in [false, true] {
-                    out.push(Eligibility {
-                        project: project.clone(),
-                        access: memory_core::scope::ProjectAccess::All,
-                        min_privacy,
-                        validity,
-                        deliverable_supports,
-                    });
+        for access in &accesses {
+            for min_privacy in 0..=2u8 {
+                for validity in [None, Some("current")] {
+                    for deliverable_supports in [false, true] {
+                        out.push(Eligibility {
+                            project: project.clone(),
+                            access: access.clone(),
+                            min_privacy,
+                            validity,
+                            deliverable_supports,
+                        });
+                    }
                 }
             }
         }

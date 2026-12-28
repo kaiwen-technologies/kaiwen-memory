@@ -915,6 +915,86 @@ fn a_local_agent_is_held_by_its_projects_too() {
     assert!(matches!(r, Err(ServiceError::NotFound)), "{r:?}");
 }
 
+/// The query and the compiler decide by themselves, not only because the gate stands behind or
+/// before them.
+#[test]
+fn the_list_query_and_the_compiler_hold_the_scope_on_their_own() {
+    use memory_core::context::{CompileSpec, DepLink, Destination, Priorities, Snapshot, select};
+    use memory_core::inbox::InboxReads;
+    use memory_core::scope::ProjectAccess;
+    let v = Vault::new();
+    let ws = v.ws.as_str();
+    let (project, elsewhere) = (v.project.clone(), v.elsewhere.clone());
+    let mine = v.add_to(ws, Some(&project), "mine", "lantern", true);
+    let leaning = v.add_to(ws, Some(&project), "leaning", "lantern", true);
+    let general = v.add_to(ws, None, "general", "lantern", true);
+    let other = v.add_to(ws, Some(&elsewhere), "other", "lantern", true);
+    let only = |general| ProjectAccess::Only {
+        projects: [project.clone()].into_iter().collect(),
+        general,
+    };
+    let sorted = |list: &[&String]| {
+        let mut l: Vec<String> = list.iter().map(|s| s.to_string()).collect();
+        l.sort();
+        l
+    };
+    let listed = |access| {
+        let q = ListQuery {
+            project_id: None,
+            access,
+            status: None,
+            validity: ValidityFilter::Any,
+            limit: 50,
+            after: None,
+        };
+        let found = v.store.list_memories(ws, &q).unwrap();
+        sorted(&found.iter().map(|r| &r.id).collect::<Vec<_>>())
+    };
+    assert_eq!(listed(only(false)), sorted(&[&mine, &leaning]));
+    assert_eq!(listed(only(true)), sorted(&[&mine, &leaning, &general]));
+    assert_eq!(listed(ProjectAccess::All).len(), 4);
+
+    // a snapshot that holds more than the reader may have
+    let mut snap = Snapshot {
+        policy: v.store.sharing_policy(ws).unwrap(),
+        dependencies: vec![DepLink {
+            src: leaning.clone(),
+            dst: other.clone(),
+            kind: RelationKind::DependsOn,
+        }],
+        ..Default::default()
+    };
+    for id in [&mine, &leaning, &general, &other] {
+        let mut r = v.svc.get_memory(&v.owner, ws, id).unwrap();
+        r.body.pinned = true;
+        snap.records.insert(id.clone(), r);
+    }
+    let selected = |access| {
+        let spec = CompileSpec {
+            profile: Profile::Detailed,
+            project_id: Some(project.clone()),
+            destination: Destination::Local,
+            access,
+            budget_tokens: 4000,
+            max_bytes: 100_000,
+            include_historical: true,
+            priorities: Priorities::default(),
+        };
+        format!("{:?}", select(&spec, &snap).unwrap())
+    };
+    let narrow = selected(only(false));
+    assert!(narrow.contains(&mine), "{narrow}");
+    assert!(
+        !narrow.contains(&general) && !narrow.contains(&other),
+        "{narrow}"
+    );
+    let wider = selected(only(true));
+    assert!(
+        wider.contains(&general) && !wider.contains(&other),
+        "{wider}"
+    );
+}
+
 /// A tag and its message reach everybody who sees the commit.
 #[test]
 fn a_limited_agent_tags_only_commits_of_its_projects() {
