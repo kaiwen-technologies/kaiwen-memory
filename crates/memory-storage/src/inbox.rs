@@ -27,11 +27,18 @@ const SESSION_COLS: &str = "workspace_id, id, principal_id, project_id, client_t
 const CHECKPOINT_COLS: &str = "workspace_id, id, session_id, principal_id, project_id, number, session_revision, memory_commit_seq, trigger_kind, privacy, digest_sha256, body_json, created_at_us";
 macro_rules! checkpoint_privacy {
     () => {
-        "CASE WHEN created_at_us <= (SELECT MAX(l.created_at_us) FROM vault_lineage l WHERE l.origin = 'restore') THEN 'local_only' ELSE privacy END"
+        "CASE WHEN created_at_us <= (SELECT MAX(t) FROM (
+            SELECT created_at_us AS t FROM vault_lineage WHERE origin = 'restore'
+            UNION ALL SELECT at_us FROM anchor_events WHERE kind = 'adopted'
+            UNION ALL SELECT MIN(e.at_us) FROM anchor_events e JOIN vault_lineage l USING (lineage_id)
+                WHERE l.origin = 'restore' AND e.kind = 'selected' GROUP BY e.lineage_id
+        )) THEN 'local_only' ELSE privacy END"
     };
 }
 /// The label of a checkpoint cannot be changed, so one that a restore brought back counts as
-/// `local_only`: whom it was meant for was decided before the restore (ADR-0067).
+/// `local_only`: whom it was meant for was decided before the restore (ADR-0067). The same holds for
+/// one that was written in the copy before it became the vault in use: before its adoption, or, if
+/// that was interrupted, before its first selection.
 const CHECKPOINT_PRIVACY: &str = checkpoint_privacy!();
 /// `CHECKPOINT_COLS` as they are read.
 const CHECKPOINT_READ: &str = concat!(

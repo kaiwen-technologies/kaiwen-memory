@@ -761,10 +761,18 @@ fn foreign_entry(paths: &VaultPaths) -> std::io::Result<Option<PathBuf>> {
         let (path, kind, name) = (e.path(), e.file_type()?, e.file_name());
         let name = name.to_string_lossy();
         if kind.is_file() {
+            // exact names: somebody may have put a backup here since, whatever it is called
             let ours = path == paths.config()
                 || name == RESTORE_MARKER
-                || name.starts_with("vault.db")
-                || name.starts_with("purge-ledger");
+                || [
+                    "vault.db",
+                    "vault.db-wal",
+                    "vault.db-shm",
+                    "vault.db-journal",
+                ]
+                .contains(&&*name)
+                || ["purge-ledger.jsonl", "purge-ledger.lock"].contains(&&*name)
+                || (name.starts_with("purge-ledger.w") && name.ends_with(".tmp"));
             if !ours {
                 return Ok(Some(path));
             }
@@ -824,12 +832,26 @@ impl Reservation {
         {
             Ok(mut f) => {
                 // whoever looked at the empty marker first has either let go of it or taken it over
-                f.lock().map_err(internal)?;
-                if f.metadata().map_err(internal)?.len() != 0 {
-                    return Err(busy());
+                let mine = f.lock().and_then(|()| {
+                    let mine = f.metadata()?.len() == 0;
+                    if mine {
+                        write_marker(&mut f)?;
+                    }
+                    Ok(mine)
+                });
+                match mine {
+                    Ok(true) => f,
+                    Ok(false) => return Err(busy()),
+                    // no lock or no space here: a marker left behind would refuse every repeat
+                    Err(e) => {
+                        drop(f);
+                        let _ = std::fs::remove_file(target.join(RESTORE_MARKER));
+                        if created_dir {
+                            let _ = std::fs::remove_dir(target);
+                        }
+                        return Err(internal(e));
+                    }
                 }
-                write_marker(&mut f).map_err(internal)?;
-                f
             }
             Err(e) => {
                 if created_dir {
@@ -972,10 +994,8 @@ impl Drop for Reservation {
             let _ = std::fs::remove_file(self.dir.join(RESTORE_MARKER));
         }
         self.marker = None;
-        if clean {
-            if self.created_dir {
-                let _ = std::fs::remove_dir(&self.dir);
-            }
+        if clean && self.created_dir {
+            let _ = std::fs::remove_dir(&self.dir);
         }
     }
 }
@@ -1195,10 +1215,11 @@ fn restore_core(
     let real = |p: &Path| std::fs::canonicalize(p).ok();
     if let Some(t) = real(target)
         && (real(live).is_some_and(|l| l.starts_with(&t))
-            || real(backup).is_some_and(|b| b.starts_with(&t)))
+            || real(backup).is_some_and(|b| b.starts_with(&t))
+            || explicit.and_then(real).is_some_and(|l| l.starts_with(&t)))
     {
         return Err(StoreError::Invalid(
-            "the target holds the vault in use or the backup itself: choose another directory"
+            "the target holds the vault in use, the backup or the ledger that was given: choose another directory"
                 .into(),
         ));
     }
@@ -1320,11 +1341,7 @@ fn restore_reserved(
             )
             .map_err(db_err)?;
         }
-        let owner: String = tx
-            .query_row("SELECT id FROM principals WHERE is_admin = 1 ORDER BY (name = 'owner') DESC, created_at_us LIMIT 1", [], |r| r.get(0))
-            .optional()
-            .map_err(db_err)?
-            .ok_or_else(|| StoreError::Invalid("the backup contains no administrator principal".into()))?;
+        let owner = crate::restore_access::administrator(&tx, &snap.revocations)?;
         tx.execute(
             "UPDATE principals SET token_sha256 = ?2 WHERE id = ?1",
             params![owner, token_hash(&token)],

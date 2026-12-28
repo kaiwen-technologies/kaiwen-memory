@@ -25,12 +25,12 @@ After a restore no agent has any access. It does not matter what the backup allo
 | Destination, level of a provider | `none` |
 | Label of a record, default label | `local_only` |
 | Text that exists on a branch only | `local_only`, also when it is merged later |
-| Checkpoints from before the restore | count as `local_only`; their own label cannot be changed |
+| Checkpoints from before the restore, or from the copy before its adoption | count as `local_only`; their own label cannot be changed |
 | Waiting events of agents | `quarantined`, kept with their content; the owner retries or discards them |
 | Active sessions of agents | `interrupted` |
 | Records, history, checkpoints, sessions, events | kept |
 | Access of people | kept, but never more than in the vault in use |
-| The owner who restores | full access |
+| The administrator who goes on with the copy | full access: the first one whom nobody revoked, `owner` if there is a choice. Only if every administrator in the backup was revoked, one of them is enabled again, so that the data stays reachable |
 
 The closing rows are **new** rows of the append-only ledger `sharing_policy`. The earlier decisions stay readable as history and give nothing. Everything is written in the one transaction that rewrites the copy, before it can be opened.
 
@@ -47,9 +47,9 @@ The closing rows are **new** rows of the append-only ledger `sharing_policy`. Th
 | Running or interrupted? | the marker is locked by the restore. The operating system ends the lock with the process |
 | A repeat into the same directory works | it takes the lock, checks that every entry is one that a restore makes, deletes the leftovers and starts again |
 | Nothing foreign is deleted | one unknown file or link refuses the repeat and changes nothing |
-| The vault in use and the backup are never a target | checked before anything else, even if a marker lies there |
+| The vault in use, the backup and a ledger that was given are never a target | checked before anything else, even if a marker lies there |
 | A marker of an earlier version | is not taken over: that version held no lock, so nobody can tell whether it still runs |
-| A failed restore leaves no anchor behind | the anchor lies outside the directory, so it is now the last file that is written |
+| A failed restore leaves no anchor behind, except at the very end | the anchor lies outside the directory, so it is now the last file that is written |
 
 Leftovers are deleted and not kept: they may hold text that was redacted after the backup.
 
@@ -57,7 +57,7 @@ If it is not clear which of two vaults is in use, the existing refusals of ADR-0
 
 ## What it does not need
 
-No migration (schema 20), no change of the contract (1.7.0), no dependency and no new kind of stored fact. For checkpoints the time of the existing lineage record is compared; that time is never before the newest checkpoint of the backup.
+No migration (schema 20), no change of the contract (1.7.0), no dependency and no new kind of stored fact. For checkpoints the times of the existing records of the restore, the adoption and the first selection are compared; those times are never before the newest checkpoint that is there.
 
 ## Alternatives
 
@@ -79,7 +79,12 @@ No migration (schema 20), no change of the contract (1.7.0), no dependency and n
 - A copy of the directory, or a disk image, is no restore. It brings everything back.
 - The replaced vault can still be started by hand, with its own tokens and permissions. Nothing restored is in it. Whoever keeps it should keep it closed.
 - An earlier program version that restores a backup does not follow these rules. An adoption with this version closes the copy.
-- A process that is killed after the anchor was written and before the marker is gone leaves one unused anchor file. It matters only if the authority reference is lost as well; `lineage select` then refuses instead of guessing.
+- A restore that is killed after the anchor was written, or that cannot delete its marker then, leaves one unused anchor file. It matters only if the authority reference is lost as well; `lineage select` then refuses instead of guessing.
+- If the owner opens the **earlier** principal of an agent again instead of connecting the tool anew, it is the author of what it wrote: it reads its own checkpoints and the branches it made, within the projects it is given. `connect` makes a new principal.
+- If the owner shares a record of `main` again and also opens a branch, the text of that record on the branch follows its earlier label there.
+- A record that exists on a branch only cannot be shared again before it is merged.
+- If the clock was far ahead when a checkpoint was made, later checkpoints count as `local_only` until that time. Nothing is opened, but a handoff to another tool does not work until then.
+- `lineage select` (the repair after the authority reference was lost) has no second vault to compare with. It takes over no revocation made after the restore.
 - What an agent has read before cannot be taken back.
 
 ## Verification

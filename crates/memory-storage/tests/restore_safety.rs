@@ -459,6 +459,104 @@ fn an_adoption_that_stops_anywhere_leaves_no_agent_open() {
     }
 }
 
+/// A checkpoint of one tool in the copy, meant for other tools, does not outlive the adoption either:
+/// also if the adoption was interrupted and the copy was used in between.
+#[test]
+fn a_checkpoint_from_before_the_adoption_is_shared_with_nobody_after_it() {
+    for interrupted in [false, true] {
+        let o = all_open();
+        let ws = o.v.ws.as_str();
+        let t = TempDir::new().unwrap();
+        let r = restore(&o.backup, &t.path().join("r"), o.v.dir.path()).unwrap();
+        o.v.store.close();
+        let checkpoint = |c: &Copy, agent: &Principal| {
+            let input = CheckpointInput {
+                body: CheckpointBody {
+                    task: MARK.into(),
+                    remaining: vec![MARK.into()],
+                    ..Default::default()
+                },
+                trigger: CheckpointTrigger::AgentInitiated,
+                privacy: None,
+            };
+            let project = Some(o.v.project.as_str());
+            let session = c.s.create_session(agent, ws, project, "test").unwrap().id;
+            let made = c.s.create_checkpoint(agent, ws, &session, input).unwrap().0;
+            assert_ne!(made.privacy, Privacy::LocalOnly);
+            made.id
+        };
+        if interrupted {
+            inject_anchor_fault(&r.paths.dir, Some(AnchorFault::AdoptBeforeAuthority));
+            assert!(lineage::adopt(&r.paths.dir, o.v.dir.path()).is_err());
+        }
+        let c = open(&r.paths.dir, &r.owner_token);
+        let earlier = checkpoint(&c, &connect_again(&o, &c));
+        c.store.close();
+        lineage::adopt(&c.dir, o.v.dir.path()).unwrap();
+
+        let c = open(&c.dir, &r.owner_token);
+        let first = connect_again(&o, &c);
+        let made =
+            c.s.create_principal(&c.owner, "second", PrincipalKind::Agent, false);
+        let second = made.unwrap().principal;
+        c.s.set_grant(&c.owner, ws, &second.id, FULL).unwrap();
+        let project: &[&str] = &[&o.v.project];
+        c.s.set_binding(&c.owner, ws, &second.id, "external", Some(project))
+            .unwrap();
+        assert!(
+            c.s.get_checkpoint(&second, ws, &earlier).is_err(),
+            "{interrupted}"
+        );
+        c.s.get_checkpoint(&c.owner, ws, &earlier).unwrap();
+        // one that is made now is shared as the owner decided now
+        let new = checkpoint(&c, &first);
+        c.s.get_checkpoint(&second, ws, &new).unwrap();
+    }
+}
+
+/// Of the administrators the one goes on whom nobody revoked. Only if none is left it is a revoked
+/// one, so that the data stays reachable.
+#[test]
+fn a_revoked_administrator_does_not_come_back_as_the_owner() {
+    let disabled = |dir: &Path, id: &str| {
+        sql(
+            dir,
+            &format!("SELECT disabled_at_us IS NOT NULL FROM principals WHERE id = '{id}'"),
+        ) == 1
+    };
+    let t = TempDir::new().unwrap();
+    for before_the_backup in [false, true] {
+        let v = Vault::new();
+        let made = v
+            .svc
+            .create_principal(&v.owner, "other", PrincipalKind::User, true);
+        let other = made.unwrap().principal;
+        if before_the_backup {
+            v.svc.revoke_principal(&other, &v.owner.id).unwrap();
+        }
+        let from = backup(&v, "b.kwbackup");
+        if !before_the_backup {
+            v.svc.revoke_principal(&other, &v.owner.id).unwrap();
+        }
+        let target = t.path().join(format!("a{before_the_backup}"));
+        let r = restore(&from, &target, v.dir.path()).unwrap();
+        assert_eq!(open(&target, &r.owner_token).owner.id, other.id);
+        assert!(disabled(&target, &v.owner.id));
+    }
+    // the only administrator of the backup was revoked since
+    let v = Vault::new();
+    let from = backup(&v, "b.kwbackup");
+    let made = v
+        .svc
+        .create_principal(&v.owner, "later", PrincipalKind::User, true);
+    v.svc
+        .revoke_principal(&made.unwrap().principal, &v.owner.id)
+        .unwrap();
+    let target = t.path().join("only");
+    let r = restore(&from, &target, v.dir.path()).unwrap();
+    assert_eq!(open(&target, &r.owner_token).owner.id, v.owner.id);
+}
+
 // ------------------------------------------------------------------------ failure and recovery
 
 const STEPS: [RestoreStep; 8] = [
@@ -628,6 +726,8 @@ fn a_repeat_deletes_only_what_a_restore_makes() {
         "notes.txt",
         "credentials/other",
         "backups/b.kwbackup",
+        "vault.db-2026.kwbackup",
+        "purge-ledger.json",
         "mine/x",
     ] {
         let target = t.path().join(place.replace(['/', '.'], "-"));
@@ -682,6 +782,17 @@ fn neither_the_vault_in_use_nor_the_backup_is_ever_a_target() {
     assert!(restore(&o.backup, live, live).is_err());
     std::fs::remove_file(live.join(RESTORE_MARKER)).unwrap();
     assert!(restore(&inside, &holder, live).is_err());
+    let ledger = holder.join("purge-ledger.jsonl");
+    std::fs::copy(live.join("purge-ledger.jsonl"), &ledger).unwrap();
+    let request = RestoreRequest {
+        backup: &o.backup,
+        target: &holder,
+        live_vault: live,
+        ledger: Some(&ledger),
+    };
+    let e = restore_protected(&request, &InitOptions::default()).err();
+    assert!(e.unwrap().to_string().contains("ledger that was given"));
+    assert!(ledger.is_file());
     assert!(inside.is_file());
     in_use(&o);
 }

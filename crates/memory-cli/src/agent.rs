@@ -122,7 +122,8 @@ fn load_profile_optional(layout: &Layout) -> R<Option<Profile>> {
 /// A name stays with its principal: with a revoked one, and with the closed one that a restore
 /// brings along (ADR-0067). A tool that is connected anew is a new principal with a name of its own,
 /// so that nothing an earlier one had or wrote belongs to it.
-fn first_principal(ctx: &Ctx, client: ClientKind) -> R<Value> {
+/// `true`: an earlier one holds the usual name.
+fn first_principal(ctx: &Ctx, client: ClientKind) -> R<(Value, bool)> {
     let name = format!("{}-integration", client.as_str());
     let create = |name: String| {
         let body = json!({"name": name, "kind": "agent"});
@@ -130,9 +131,9 @@ fn first_principal(ctx: &Ctx, client: ClientKind) -> R<Value> {
     };
     match create(name.clone()) {
         Err(e) if e.message.starts_with("ALREADY_EXISTS") => {
-            create(format!("{name}-{}", memory_core::ids::random_hex(4)))
+            create(format!("{name}-{}", memory_core::ids::random_hex(4))).map(|v| (v, true))
         }
-        made => made,
+        made => made.map(|v| (v, false)),
     }
 }
 
@@ -305,7 +306,7 @@ pub fn cmd_connect(ctx: &Ctx, a: &[String]) -> R {
     } else {
         None
     };
-    let report = json!({
+    let mut report = json!({
         "dry_run": dry,
         "client": client.as_str(),
         "changes": describe(&plan.changes),
@@ -330,7 +331,13 @@ pub fn cmd_connect(ctx: &Ctx, a: &[String]) -> R {
     let principal_id = match &profile {
         Some(existing) => existing.principal_id.clone(),
         None => {
-            let created = first_principal(ctx, client)?;
+            let (created, earlier) = first_principal(ctx, client)?;
+            if let Some(todo) = report["manual"].as_array_mut().filter(|_| earlier) {
+                todo.push(json!(format!(
+                    "An earlier principal is called {}-integration. It got nothing from this connection. If it was not revoked, for example because its profile was lost, it keeps what it had: `principal revoke <id>` ends that.",
+                    client.as_str()
+                )));
+            }
             let id = crate::s(&created["principal"]["id"]).to_string();
             let token = crate::s(&created["token"]);
             let path = layout.token();

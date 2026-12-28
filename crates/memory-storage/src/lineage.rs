@@ -151,7 +151,10 @@ fn mirror(c: &Connection, l: &Ledger, lineage: &str) -> Result<(), StoreError> {
             _ => continue,
         };
         c.execute(
-            "INSERT OR IGNORE INTO anchor_events(lineage_id, kind, anchor_id, location, ledger_seq, ledger_head, at_us) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            "INSERT OR IGNORE INTO anchor_events(lineage_id, kind, anchor_id, location, ledger_seq, ledger_head, at_us)
+             SELECT ?1,?2,?3,?4,?5,?6, MAX(?7, COALESCE(MAX(created_at_us), 0)) FROM checkpoints",
+            // never before a checkpoint that is already there, also when the clock was set back:
+            // what was written before an adoption is told by this time (ADR-0067)
             params![lineage, kind, anchor, location, r.seq as i64, r.hash, now_us()],
         )
         .map_err(db_err)?;
@@ -630,13 +633,9 @@ pub fn adopt(candidate: &Path, current: &Path) -> Result<Adoption, StoreError> {
     let (mut applied, mut retired) = (0u64, 0u64);
     {
         let tx = c.conn.unchecked_transaction().map_err(db_err)?;
-        let owner: String = tx
-            .query_row(
-                "SELECT id FROM principals WHERE is_admin = 1 ORDER BY (name = 'owner') DESC, created_at_us LIMIT 1",
-                [],
-                |r| r.get(0),
-            )
-            .map_err(db_err)?;
+        // both daemons are stopped: nothing is given or taken away while this is read
+        let live = crate::restore_access::revocations(&cur.conn)?;
+        let owner = crate::restore_access::administrator(&tx, &live)?;
         for e in l.obligations()?.values() {
             let skip: bool = tx
                 .query_row(
@@ -667,8 +666,6 @@ pub fn adopt(candidate: &Path, current: &Path) -> Result<Adoption, StoreError> {
             )?;
             applied += 1;
         }
-        // both daemons are stopped: nothing is given or taken away while this is read
-        let live = crate::restore_access::revocations(&cur.conn)?;
         crate::restore_access::close(&tx, &owner, &live, now_us())?;
         let ops: Vec<(String, String, String)> = cur
             .conn

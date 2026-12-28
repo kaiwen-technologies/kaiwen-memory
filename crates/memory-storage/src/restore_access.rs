@@ -66,8 +66,33 @@ pub(crate) fn revocations(live: &Connection) -> Result<Revocations, StoreError> 
     })
 }
 
+/// The administrator who goes on with the copy `c`: one whom nobody revoked, neither before the
+/// backup nor in the vault in use since; the first one, `owner`, if there is a choice. Only if every
+/// administrator of the copy was revoked it is one of those, because the data must stay reachable for
+/// whoever owns the files (as with `reset_owner_token`).
+pub(crate) fn administrator(c: &Connection, live: &Revocations) -> Result<String, StoreError> {
+    let admins: Vec<(String, bool)> = c
+        .prepare(
+            "SELECT id, disabled_at_us IS NULL FROM principals WHERE is_admin = 1
+             ORDER BY (name = 'owner') DESC, created_at_us, id",
+        )
+        .map_err(db_err)?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(db_err)?
+        .collect::<Result<_, _>>()
+        .map_err(db_err)?;
+    let revoked = |id: &str| live.disabled.iter().any(|(x, _)| x == id);
+    admins
+        .iter()
+        .find(|(id, enabled)| *enabled && !revoked(id))
+        .or_else(|| admins.iter().find(|(_, enabled)| *enabled))
+        .or_else(|| admins.first())
+        .map(|(id, _)| id.clone())
+        .ok_or_else(|| StoreError::Invalid("the backup contains no administrator principal".into()))
+}
+
 /// Close `c` to every agent, and take over what the vault in use took away from people. `owner` is
-/// the principal that restores: it is never locked out. Runs in the transaction of the restore or
+/// the [`administrator`] who goes on with it: it is never locked out. Runs in the transaction of the restore or
 /// of the adoption, before the copy can be opened or used; a repeat adds nothing.
 pub(crate) fn close(
     c: &Connection,
@@ -76,7 +101,11 @@ pub(crate) fn close(
     now_us: i64,
 ) -> Result<(), StoreError> {
     let run = |sql: &str, p: &[&dyn rusqlite::ToSql]| c.execute(sql, p).map(drop).map_err(db_err);
-    // 1. whoever was revoked stays revoked
+    // 1. whoever was revoked stays revoked, except the one administrator who is left
+    run(
+        "UPDATE principals SET disabled_at_us = NULL WHERE id = ?1",
+        &[&owner],
+    )?;
     for (id, at) in &live.disabled {
         run(
             "UPDATE principals SET disabled_at_us = ?2 WHERE id = ?1 AND id <> ?3 AND disabled_at_us IS NULL",

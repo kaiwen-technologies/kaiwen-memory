@@ -106,9 +106,21 @@ The daemon of the vault in use may run during a restore. An agent that is connec
 
 Cost: a vault with 50,000 shared labels is restored in 1.9 s (debug build, one run on the development machine).
 
+## Independent review by an AI (advisory, once)
+
+A separate agent read the change and ran nothing. It found no way in for an agent through the restore alone. Three findings of medium weight were valid. Each was reproduced on the first version (`dd2a73a`) with a failing test and then fixed:
+
+| Finding | Fix | Test |
+|---|---|---|
+| A checkpoint that a tool wrote in the copy **before** the adoption stayed shared after it | the time of the adoption counts too, also after an interrupted one | `a_checkpoint_from_before_the_adoption_…` |
+| A repeat could delete a foreign file whose name starts like one of ours (`vault.db-….kwbackup`), or the ledger given to it | exact names only; a given ledger inside the target is refused | `a_repeat_deletes_only_…`, `neither_the_vault_…` |
+| A revoked administrator `owner` came back, or the restore gave a token that did not work | an administrator whom nobody revoked goes on | `a_revoked_administrator_…` |
+
+Of the seven light findings two were fixed: a file system without locks no longer leaves a marker behind (not tested: no such file system here), and `connect` says when an earlier principal holds the name. The other five are limits and are written in the ADR.
+
 ## Open points
 
-- The limits of ADR-0067: copies of a directory, the replaced vault, earlier program versions, one unused anchor file.
+- The limits listed in ADR-0067.
 - If the adopted vault is lost completely, the vault it replaced cannot take its place again (ADR-0053). It opens, but no restore against it is possible.
 - A power failure was not tested. The files are flushed before the marker goes; the test ends the process, not the machine.
 - macOS and Linux were not run for this branch, because it is not pushed.
