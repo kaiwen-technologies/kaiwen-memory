@@ -1060,7 +1060,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Attest where a principal's context goes. */
+        /** Attest where a principal's context goes and which projects an agent may work in. */
         put: operations["set_binding"];
         post?: never;
         delete?: never;
@@ -2292,6 +2292,14 @@ export interface components {
             /** @description `local`, a registered provider name, or `none`. */
             destination: string;
             principal_id: string;
+            /**
+             * @description The projects an AGENT principal may work in: ids of projects of this workspace, `general`
+             *     (read the records that belong to no project), or `*` alone (the whole workspace, writing
+             *     records without a project included). The list replaces the scope; an empty list takes
+             *     every project away. Left out: the scope stays as it is, and an agent that never had one
+             *     is given nothing.
+             */
+            projects?: string[];
         };
         SetDefaultSharingRequest: {
             principal_id: string;
@@ -2326,6 +2334,13 @@ export interface components {
             };
             labels: {
                 [key: string]: string;
+            };
+            /**
+             * @description Agent principal to the projects it may work in, as in `SetBindingRequest.projects`. An
+             *     agent that is not named here was never given a scope and gets nothing.
+             */
+            project_scopes?: {
+                [key: string]: string[];
             };
             providers: {
                 [key: string]: string;

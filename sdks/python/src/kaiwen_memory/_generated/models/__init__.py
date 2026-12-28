@@ -121,6 +121,7 @@ from .set_sharing_request import SetSharingRequest
 from .sharing_policy_dto import SharingPolicyDto
 from .sharing_policy_dto_bindings import SharingPolicyDtoBindings
 from .sharing_policy_dto_labels import SharingPolicyDtoLabels
+from .sharing_policy_dto_project_scopes import SharingPolicyDtoProjectScopes
 from .sharing_policy_dto_providers import SharingPolicyDtoProviders
 from .space_spec_dto import SpaceSpecDto
 from .space_status_dto import SpaceStatusDto
@@ -261,6 +262,7 @@ __all__ = (
     "SharingPolicyDto",
     "SharingPolicyDtoBindings",
     "SharingPolicyDtoLabels",
+    "SharingPolicyDtoProjectScopes",
     "SharingPolicyDtoProviders",
     "SpaceSpecDto",
     "SpaceStatusDto",

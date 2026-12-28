@@ -1,7 +1,7 @@
 {
   "generator": "openapi-python-client version: 0.30.0",
   "command": "openapi-python-client generate --path contracts/openapi.json --meta none",
-  "openapi_sha256": "279abc06bb334f6b1f4d55c376cd0881ab8fe0da308acf9158d03bfa6ce5ca07",
-  "contract_version": "1.6.0",
+  "openapi_sha256": "e051730ed220cefe150480420a7a1a40da296cfc5977374f55e6bf64d3ef5d21",
+  "contract_version": "1.7.0",
   "note": "generated; do not edit by hand (python scripts/generate.py)"
 }

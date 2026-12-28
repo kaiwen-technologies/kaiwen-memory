@@ -43,7 +43,7 @@ async function rawOwner(method: string, path: string, body?: unknown): Promise<u
 }
 async function shareWith(ws: string, agentId: string): Promise<void> {
   await rawOwner('PUT', `/v1/workspaces/${ws}/sharing/providers`, { name: 'external', level: 'external' });
-  await rawOwner('PUT', `/v1/workspaces/${ws}/sharing/bindings`, { principal_id: agentId, destination: 'external' });
+  await rawOwner('PUT', `/v1/workspaces/${ws}/sharing/bindings`, { principal_id: agentId, destination: 'external', projects: ['*'] });
   await rawOwner('PUT', `/v1/workspaces/${ws}/sharing/defaults`, { principal_id: agentId, privacy: 'shareable' });
 }
 async function eventually<T>(fn: () => Promise<T>, ok: (v: T) => boolean): Promise<T> {

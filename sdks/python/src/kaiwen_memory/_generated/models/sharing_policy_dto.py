@@ -6,9 +6,12 @@ from typing import TYPE_CHECKING, Any, Self, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET, Unset
+
 if TYPE_CHECKING:
     from ..models.sharing_policy_dto_bindings import SharingPolicyDtoBindings
     from ..models.sharing_policy_dto_labels import SharingPolicyDtoLabels
+    from ..models.sharing_policy_dto_project_scopes import SharingPolicyDtoProjectScopes
     from ..models.sharing_policy_dto_providers import SharingPolicyDtoProviders
 
 
@@ -23,12 +26,16 @@ class SharingPolicyDto:
         labels (SharingPolicyDtoLabels):
         providers (SharingPolicyDtoProviders):
         revision (int):
+        project_scopes (SharingPolicyDtoProjectScopes | Unset): Agent principal to the projects it may work in, as in
+            `SetBindingRequest.projects`. An
+            agent that is not named here was never given a scope and gets nothing.
     """
 
     bindings: SharingPolicyDtoBindings
     labels: SharingPolicyDtoLabels
     providers: SharingPolicyDtoProviders
     revision: int
+    project_scopes: SharingPolicyDtoProjectScopes | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -40,6 +47,10 @@ class SharingPolicyDto:
 
         revision = self.revision
 
+        project_scopes: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.project_scopes, Unset):
+            project_scopes = self.project_scopes.to_dict()
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -50,6 +61,8 @@ class SharingPolicyDto:
                 "revision": revision,
             }
         )
+        if project_scopes is not UNSET:
+            field_dict["project_scopes"] = project_scopes
 
         return field_dict
 
@@ -57,6 +70,9 @@ class SharingPolicyDto:
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
         from ..models.sharing_policy_dto_bindings import SharingPolicyDtoBindings
         from ..models.sharing_policy_dto_labels import SharingPolicyDtoLabels
+        from ..models.sharing_policy_dto_project_scopes import (
+            SharingPolicyDtoProjectScopes,
+        )
         from ..models.sharing_policy_dto_providers import SharingPolicyDtoProviders
 
         d = dict(src_dict)
@@ -68,11 +84,19 @@ class SharingPolicyDto:
 
         revision = d.pop("revision")
 
+        _project_scopes = d.pop("project_scopes", UNSET)
+        project_scopes: SharingPolicyDtoProjectScopes | Unset
+        if isinstance(_project_scopes, Unset):
+            project_scopes = UNSET
+        else:
+            project_scopes = SharingPolicyDtoProjectScopes.from_dict(_project_scopes)
+
         sharing_policy_dto = cls(
             bindings=bindings,
             labels=labels,
             providers=providers,
             revision=revision,
+            project_scopes=project_scopes,
         )
 
         sharing_policy_dto.additional_properties = d

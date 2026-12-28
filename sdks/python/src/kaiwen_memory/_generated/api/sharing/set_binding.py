@@ -95,7 +95,7 @@ def sync_detailed(
     client: AuthenticatedClient,
     body: SetBindingRequest,
 ) -> Response[ErrorBody | PolicyRevisionDto]:
-    """Attest where a principal's context goes.
+    """Attest where a principal's context goes and which projects an agent may work in.
 
     Args:
         workspace_id (str):
@@ -127,7 +127,7 @@ def sync(
     client: AuthenticatedClient,
     body: SetBindingRequest,
 ) -> ErrorBody | PolicyRevisionDto | None:
-    """Attest where a principal's context goes.
+    """Attest where a principal's context goes and which projects an agent may work in.
 
     Args:
         workspace_id (str):
@@ -154,7 +154,7 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
     body: SetBindingRequest,
 ) -> Response[ErrorBody | PolicyRevisionDto]:
-    """Attest where a principal's context goes.
+    """Attest where a principal's context goes and which projects an agent may work in.
 
     Args:
         workspace_id (str):
@@ -184,7 +184,7 @@ async def asyncio(
     client: AuthenticatedClient,
     body: SetBindingRequest,
 ) -> ErrorBody | PolicyRevisionDto | None:
-    """Attest where a principal's context goes.
+    """Attest where a principal's context goes and which projects an agent may work in.
 
     Args:
         workspace_id (str):
