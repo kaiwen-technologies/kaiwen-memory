@@ -1212,6 +1212,15 @@ fn restore_core(
 ) -> Result<(Restored, Protection), StoreError> {
     check_location(target, opts.allow_synced_dir, opts.allow_in_repository)?;
     let paths = VaultPaths::new(target);
+    // the marker decides below whether a directory holds an interrupted restore
+    if !paths.dir.join(RESTORE_MARKER).exists()
+        && (paths.db().exists()
+            || paths.config().exists()
+            || paths.lock().exists()
+            || paths.runtime().exists())
+    {
+        return Err(StoreError::AlreadyExists("the target already contains a vault: restore only into a new directory (an existing vault is never overwritten)".into()));
+    }
     let real = |p: &Path| std::fs::canonicalize(p).ok();
     if let Some(t) = real(target)
         && (real(live).is_some_and(|l| l.starts_with(&t))
@@ -1222,15 +1231,6 @@ fn restore_core(
             "the target holds the vault in use, the backup or the ledger that was given: choose another directory"
                 .into(),
         ));
-    }
-    // the marker decides below whether a directory holds an interrupted restore
-    if !paths.dir.join(RESTORE_MARKER).exists()
-        && (paths.db().exists()
-            || paths.config().exists()
-            || paths.lock().exists()
-            || paths.runtime().exists())
-    {
-        return Err(StoreError::AlreadyExists("the target already contains a vault: restore only into a new directory (an existing vault is never overwritten)".into()));
     }
     let manifest: BackupManifest = serde_json::from_str(
         &std::fs::read_to_string(manifest_path(backup))

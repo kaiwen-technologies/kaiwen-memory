@@ -118,6 +118,10 @@ A separate agent read the change and ran nothing. It found no way in for an agen
 
 Of the seven light findings two were fixed: a file system without locks no longer leaves a marker behind (not tested: no such file system here), and `connect` says when an earlier principal holds the name. The other five are limits and are written in the ADR.
 
+## Existing tests that changed
+
+Two tests expected that the permissions of the backup count after a restore. They now expect the new rule, because the maintainer chose it: `a_restored_vault_answers_from_its_own_ledger` (labels and destinations) and `a_restored_vault_never_writes_an_identity_its_reference_completed` (the agent gets its grant again before the check of its consent). No other existing test was changed.
+
 ## Open points
 
 - The limits listed in ADR-0067.
