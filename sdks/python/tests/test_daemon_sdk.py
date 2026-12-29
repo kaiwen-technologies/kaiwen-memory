@@ -202,7 +202,7 @@ def test_consent_revoked_gives_consent_not_current_error_object(daemon, ws, kw):
     aid, agent = daemon.principal("sdk-agent", "agent", ws, read=True, write=True)
     own = daemon.owner_token
     daemon.raw(own, "PUT", f"/v1/workspaces/{ws}/sharing/providers", {"name": "external", "level": "external"})
-    daemon.raw(own, "PUT", f"/v1/workspaces/{ws}/sharing/bindings", {"principal_id": aid, "destination": "external"})
+    daemon.raw(own, "PUT", f"/v1/workspaces/{ws}/sharing/bindings", {"principal_id": aid, "destination": "external", "projects": ["*"]})
     daemon.raw(own, "PUT", f"/v1/workspaces/{ws}/sharing/defaults", {"principal_id": aid, "privacy": "shareable"})
     with daemon.client(token=agent) as ag:
         sid = ag.sessions.create(ws, client_type="claude-code", conversation=conv).id

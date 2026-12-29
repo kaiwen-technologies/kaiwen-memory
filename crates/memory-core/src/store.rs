@@ -297,6 +297,8 @@ pub struct ImpactResult {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ListQuery {
     pub project_id: Option<String>,
+    /// The projects of the reader (ADR-0066). The default lists nothing.
+    pub access: crate::scope::ProjectAccess,
     pub status: Option<Status>,
     pub validity: ValidityFilter,
     pub limit: usize,

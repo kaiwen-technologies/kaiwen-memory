@@ -76,7 +76,7 @@ impl Fx {
             .unwrap();
         svc.set_provider(&owner, &ws, "vendor-a", "trusted")
             .unwrap();
-        svc.set_binding(&owner, &ws, &made.principal.id, "vendor-a")
+        svc.set_binding(&owner, &ws, &made.principal.id, "vendor-a", Some(&["*"]))
             .unwrap();
         let agent = svc.authenticate(&made.token).unwrap();
         Fx {

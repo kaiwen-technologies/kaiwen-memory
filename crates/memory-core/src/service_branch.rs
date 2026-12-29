@@ -13,7 +13,9 @@ use crate::branch::{
     BranchOp, BranchOutcome, BranchQuery, BranchRead, BranchRecord, BranchState,
 };
 use crate::context::Destination;
+use crate::event::SharingPolicy;
 use crate::history::{HistRelation, HistoricalRead, HistoricalSnapshot, HistoryCaps};
+use crate::scope::ProjectAccess;
 use crate::validity::{Relation, RelationKind, Validity};
 
 /// A branch as a caller may be told about it.
@@ -67,21 +69,29 @@ pub struct BranchItem {
 /// What the principal of one read may be shown, from that read's own transaction.
 pub(super) struct Reader {
     destination: Destination,
+    access: ProjectAccess,
     pub maintainer: bool,
 }
 
 impl Reader {
-    pub fn new(destination: Destination) -> Self {
-        Self {
-            destination,
+    pub fn of(p: &Principal, policy: &SharingPolicy) -> Result<Self, E> {
+        Ok(Self {
+            destination: m3::destination(p, policy, None)?,
+            access: policy.access(p).unwrap_or_default(),
             maintainer: false,
-        }
+        })
     }
     pub fn unrestricted(&self) -> bool {
-        self.destination == Destination::Local
+        self.destination == Destination::Local && self.access.is_all()
     }
-    pub fn sees(&self, label: Privacy) -> bool {
-        self.destination.permits(label)
+    pub fn sees(&self, label: Privacy, project: Option<&str>) -> bool {
+        self.destination.permits(label) && self.access.reads(project)
+    }
+    /// A record of a snapshot; one that is not in it is not seen.
+    pub fn sees_in(&self, snap: &HistoricalSnapshot, id: &str) -> bool {
+        self.unrestricted()
+            || (snap.records.get(id))
+                .is_some_and(|r| self.sees(snap.policy.label(id), r.project_id.as_deref()))
     }
 }
 
@@ -99,8 +109,8 @@ impl<S: Store> MemoryService<S> {
         }
         let r = self.store.branch_read(ws, &p.id, id, q).map_err(map)?;
         let reader = Reader {
-            destination: m3::destination(p, &r.policy, None)?,
             maintainer: r.maintainer,
+            ..Reader::of(p, &r.policy)?
         };
         Ok((r, reader))
     }
@@ -185,7 +195,7 @@ impl<S: Store> MemoryService<S> {
             .branch_read(ws, &p.id, id, &BranchQuery::Info)
             .map_err(map)?;
         // an agent without a destination still knows its branch, and no number
-        let open = m3::destination(p, &r.policy, None).is_ok_and(|d| d == Destination::Local);
+        let open = Reader::of(p, &r.policy).is_ok_and(|r| r.unrestricted());
         Ok(Self::view(&r.branch, open))
     }
 
@@ -396,6 +406,14 @@ impl<S: Store> MemoryService<S> {
         self.branch_commit(p, ws, branch, grant, idem, d, message, op, cap)
     }
 
+    fn branch_writable(&self, p: &Principal, ws: &str, r: &MemoryRecord) -> Result<(), E> {
+        if self.scope(p, ws)?.writes(r.body.project_id.as_deref()) {
+            Ok(())
+        } else {
+            Err(disclosure::general_is_read_only())
+        }
+    }
+
     /// The record a write starts from, under the same refusals as on main.
     #[allow(clippy::too_many_arguments)]
     fn branch_mutate(
@@ -421,6 +439,7 @@ impl<S: Store> MemoryService<S> {
         }
         let idem = self.idem(idem)?.key;
         let cur = self.branch_record(p, ws, branch, id, None)?;
+        self.branch_writable(p, ws, &cur.record)?;
         if cur.redacted {
             return Err(E::Blocked {
                 code: "MEMORY_REDACTED",
@@ -602,6 +621,10 @@ impl<S: Store> MemoryService<S> {
         }
         let end = |id: &str| self.branch_record(p, ws, branch, id, None);
         let (s, d) = (end(&src)?, end(&dst)?);
+        self.branch_writable(p, ws, &s.record)?;
+        if !input.kind.is_dependency() {
+            self.branch_writable(p, ws, &d.record)?;
+        }
         Self::guard_relation(p, input.kind, &s.record, &d.record)?;
         let dg = digest(
             "branch_relation_add",
@@ -650,6 +673,10 @@ impl<S: Store> MemoryService<S> {
             Some(r) => {
                 let end = |id: &str| self.branch_record(p, ws, branch, id, None);
                 let (s, d) = (end(&r.src)?.record, end(&r.dst)?.record);
+                self.branch_writable(p, ws, &s)?;
+                if !r.kind.is_dependency() {
+                    self.branch_writable(p, ws, &d)?;
+                }
                 if p.kind == PrincipalKind::Agent
                     && (crate::merge::protected(&s.body) || crate::merge::protected(&d.body))
                 {
@@ -744,11 +771,11 @@ impl<S: Store> MemoryService<S> {
         if reader.unrestricted() {
             return Ok(true);
         }
-        if !e.touched.iter().all(|(_, l)| reader.sees(*l)) {
+        if !(e.touched.iter()).all(|(_, l, project)| reader.sees(*l, project.as_deref())) {
             return Ok(false);
         }
         for id in disclosure::mentioned_memory_ids(&e.commit.message) {
-            if !e.touched.iter().any(|(t, _)| *t == id) {
+            if !e.touched.iter().any(|(t, ..)| *t == id) {
                 match self.branch_record(p, ws, branch, &id, None) {
                     Ok(_) => {}
                     Err(E::NotFound) => return Ok(false),
@@ -776,7 +803,11 @@ impl<S: Store> MemoryService<S> {
         };
         let (r, reader) = self.branch_query(p, ws, branch, &q)?;
         match r.data {
-            BranchData::Record(Some(x)) if reader.sees(x.label) => Ok(*x),
+            BranchData::Record(Some(x))
+                if reader.sees(x.label, x.record.body.project_id.as_deref()) =>
+            {
+                Ok(*x)
+            }
             BranchData::Record(_) => Err(E::NotFound),
             _ => Err(E::Internal("unexpected answer".into())),
         }
@@ -871,7 +902,7 @@ impl<S: Store> MemoryService<S> {
     }
 
     pub(super) fn items(snap: &HistoricalSnapshot, base: u64, reader: &Reader) -> Vec<BranchItem> {
-        let sees = |id: &str| reader.sees(snap.policy.label(id));
+        let sees = |id: &str| reader.sees_in(snap, id);
         snap.records
             .values()
             .filter(|r| sees(&r.memory_id))
@@ -900,10 +931,9 @@ impl<S: Store> MemoryService<S> {
         self.coherent(p, ws, || {
             let at = self.branch_at(p, ws, branch, at.unwrap_or("head"))?;
             let (mut snap, _, reader) = self.branch_snapshot(p, ws, branch, at)?;
-            let policy = snap.policy;
-            snap.relations
-                .retain(|r| reader.sees(policy.label(&r.src)) && reader.sees(policy.label(&r.dst)));
-            Ok(snap.relations)
+            let mut relations = std::mem::take(&mut snap.relations);
+            relations.retain(|r| reader.sees_in(&snap, &r.src) && reader.sees_in(&snap, &r.dst));
+            Ok(relations)
         })
     }
 
@@ -924,7 +954,12 @@ impl<S: Store> MemoryService<S> {
         self.coherent(p, ws, || {
             let (r, reader) = self.branch_query(p, ws, branch, &q)?;
             let (mut v, of_base) = match r.data {
-                BranchData::Revisions(v, n, label) if reader.sees(label) && !v.is_empty() => (v, n),
+                BranchData::Revisions(v, n, label)
+                    if (v.last())
+                        .is_some_and(|e| reader.sees(label, e.body.project_id.as_deref())) =>
+                {
+                    (v, n)
+                }
                 BranchData::Revisions(..) => return Err(E::NotFound),
                 _ => return Err(E::Internal("unexpected answer".into())),
             };

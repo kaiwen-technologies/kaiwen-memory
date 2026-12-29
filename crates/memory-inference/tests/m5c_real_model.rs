@@ -379,6 +379,7 @@ fn the_index_worker_stores_real_vectors_and_search_finds_the_answer() {
 
     let all = Eligibility {
         project: ProjectScope::All,
+        access: memory_core::scope::ProjectAccess::All,
         min_privacy: 0,
         validity: None,
         deliverable_supports: false,

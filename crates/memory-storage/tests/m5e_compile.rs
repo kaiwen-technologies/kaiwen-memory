@@ -67,7 +67,7 @@ impl Run {
         svc.set_grant(&owner, &ws, &made.principal.id, grant)
             .unwrap();
         svc.set_provider(&owner, &ws, "cloud", "external").unwrap();
-        svc.set_binding(&owner, &ws, &made.principal.id, "cloud")
+        svc.set_binding(&owner, &ws, &made.principal.id, "cloud", Some(&["*"]))
             .unwrap();
         let agent = svc.authenticate(&made.token).unwrap();
 

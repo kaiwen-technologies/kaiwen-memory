@@ -94,6 +94,14 @@ fn print_plan(ctx: &Ctx, v: &Value) {
                 }
             }
         }
+        if let Some(list) = v["memory"]["projects_after"].as_array() {
+            let list: Vec<String> = list.iter().map(|x| crate::s(x).to_string()).collect();
+            s.push_str(&format!("projects this tool may use: {}\n", said(&list)));
+            s.push_str(&format!(
+                "    {}\n",
+                crate::s(&v["memory"]["projects_note"])
+            ));
+        }
         for m in v["manual"].as_array().into_iter().flatten() {
             s.push_str(&format!("TO DO BY YOU: {}\n", m.as_str().unwrap_or("")));
         }
@@ -111,13 +119,78 @@ fn load_profile_optional(layout: &Layout) -> R<Option<Profile>> {
     layout.load_profile().map(Some).map_err(err1)
 }
 
+/// What a connection does to the projects its credential may use.
+struct ProjectAccess {
+    /// `None`: no scope was ever given in this workspace.
+    before: Option<Vec<String>>,
+    after: Vec<String>,
+    /// More than the owner decided before, by way of another folder.
+    widens: bool,
+}
+
+fn said(list: &[String]) -> String {
+    if list.is_empty() {
+        "nothing".into()
+    } else {
+        list.join(", ")
+    }
+}
+
+/// The scope belongs to the credential, not to the folder: adding a folder neither takes a project
+/// away nor adds one without saying so. (Two commands at the same moment: the last one wins.)
+fn project_access(
+    ctx: &Ctx,
+    profile: Option<&Profile>,
+    ws: &str,
+    dir: &Path,
+    wanted: Vec<String>,
+) -> R<ProjectAccess> {
+    let Some(profile) = profile else {
+        return Ok(ProjectAccess {
+            before: None,
+            after: wanted,
+            widens: false,
+        });
+    };
+    let policy = ctx.api("GET", &format!("/v1/workspaces/{ws}/sharing"), None, None)?;
+    let before: Option<Vec<String>> = policy["project_scopes"][&profile.principal_id]
+        .as_array()
+        .map(|l| l.iter().map(|x| crate::s(x).to_string()).collect());
+    let has = |list: &[String], x: &String| list.contains(x) || list.iter().any(|y| y == "*");
+    let widens = match &before {
+        Some(b) => !wanted.iter().all(|x| has(b, x)),
+        // connected before scopes existed: the same folder again is the owner's repair of it
+        None => !profile
+            .roots
+            .iter()
+            .any(|r| r.dir == dir && r.workspace_id == ws),
+    };
+    let mut after = before.clone().unwrap_or_default();
+    if wanted.iter().any(|x| x == "*") {
+        after = wanted;
+    } else {
+        for x in wanted {
+            if !has(&after, &x) {
+                after.push(x);
+            }
+        }
+    }
+    Ok(ProjectAccess {
+        before,
+        after,
+        widens,
+    })
+}
+
 pub fn cmd_connect(ctx: &Ctx, a: &[String]) -> R {
-    const U: &str = "connect claude-code|codex --workspace W --project-dir DIR [--project P] [--scope project|user] [--trust external|trusted] [--share-new LABEL] [--token-days N] [--home DIR] [--plugin] [--experimental-transcripts] [--transcript-root DIR] [--capture-tool-content TOOL]... [--dry-run]";
+    const U: &str = "connect claude-code|codex --workspace W --project-dir DIR --project P|--all-projects [--extend-scope] [--scope project|user] [--trust external|trusted] [--share-new LABEL] [--token-days N] [--home DIR] [--plugin] [--experimental-transcripts] [--transcript-root DIR] [--capture-tool-content TOOL]... [--dry-run]";
     let p = parse(
         a,
         &spec(&[
             ("workspace", true),
             ("project", true),
+            ("all-projects", false),
+            ("extend-scope", false),
             ("project-dir", true),
             ("scope", true),
             ("trust", true),
@@ -137,6 +210,12 @@ pub fn cmd_connect(ctx: &Ctx, a: &[String]) -> R {
         Some(v) => Some(crate::id_arg(v, "--project")?.to_string()),
         None => None,
     };
+    // the owner says which projects the tool may work in; there is no silent default (ADR-0066)
+    if project.is_none() && !p.flag("all-projects") {
+        return fail(
+            "say which project this tool may work in: --project P, or --all-projects for the whole workspace",
+        );
+    }
     let dir = existing_dir(p.require("project-dir")?)?;
     let scope = match p.get("scope").unwrap_or("project") {
         "project" => Scope::Project,
@@ -170,8 +249,30 @@ pub fn cmd_connect(ctx: &Ctx, a: &[String]) -> R {
     } else {
         install::plan(&t, true).map_err(err1)?
     };
+    // before anything is created: a refusal later would leave a principal without a profile
+    if let Some(id) = &project {
+        let known = ctx.api("GET", &format!("/v1/workspaces/{ws}/projects"), None, None)?;
+        let known = known["items"].as_array();
+        if !known.is_some_and(|l| l.iter().any(|x| crate::s(&x["id"]) == id)) {
+            return fail("--project: unknown project in this workspace; nothing was changed");
+        }
+    }
     let layout = Layout::new(&ctx.dir, client);
     let dry = p.flag("dry-run");
+    let mut profile = load_profile_optional(&layout)?;
+    let wanted: Vec<String> = match &project {
+        _ if p.flag("all-projects") => vec!["*".into()],
+        Some(id) => vec!["general".into(), id.clone()],
+        None => Vec::new(),
+    };
+    let access = project_access(ctx, profile.as_ref(), &ws, &dir, wanted)?;
+    if access.widens && !p.flag("extend-scope") {
+        return fail(format!(
+            "this tool is already connected with one credential for all its folders, and this would give it more in this workspace.\n  now:    {}\n  after:  {}\nEvery connected folder of the tool could then use all of it. Nothing was changed. Repeat with --extend-scope if that is what you want.",
+            access.before.as_deref().map_or("nothing".into(), said),
+            said(&access.after),
+        ));
+    }
     // reading transcripts is authorized per directory and only by saying so
     let transcript_root = if p.flag("experimental-transcripts") {
         Some(match p.get("transcript-root") {
@@ -199,6 +300,9 @@ pub fn cmd_connect(ctx: &Ctx, a: &[String]) -> R {
             "sharing_provider": client.provider(),
             "provider_level": trust,
             "new_record_label": p.get("share-new").unwrap_or("local_only"),
+            "projects_before": access.before,
+            "projects_after": access.after,
+            "projects_note": "one credential for every connected folder of this tool: each of them can use all of these projects; `general` is read-only",
         },
     });
     if dry {
@@ -206,7 +310,6 @@ pub fn cmd_connect(ctx: &Ctx, a: &[String]) -> R {
         return Ok(());
     }
 
-    let mut profile = load_profile_optional(&layout)?;
     let principal_id = match &profile {
         Some(existing) => existing.principal_id.clone(),
         None => {
@@ -246,7 +349,7 @@ pub fn cmd_connect(ctx: &Ctx, a: &[String]) -> R {
     ctx.api(
         "PUT",
         &format!("{w}/sharing/bindings"),
-        Some(json!({"principal_id": principal_id, "destination": client.provider()})),
+        Some(json!({"principal_id": principal_id, "destination": client.provider(), "projects": access.after})),
         None,
     )?;
     if let Some(label) = p.get("share-new") {
@@ -356,6 +459,11 @@ pub fn cmd_disconnect(ctx: &Ctx, a: &[String]) -> R {
         } else {
             let text = serde_json::to_string_pretty(&profile).map_err(err1)?;
             memory_agent::write_atomic(&layout.profile(), text.as_bytes()).map_err(err1)?;
+            // never narrowed silently either: other folders may rely on it
+            report["credential"] = json!(format!(
+                "kept for the other folders, with the projects it had; to change them: sharing bind {} <destination> --projects LIST",
+                profile.principal_id
+            ));
         }
     }
     print_plan(ctx, &report);
@@ -448,6 +556,24 @@ fn doctor(ctx: &Ctx, client: ClientKind, scope: Option<&str>, home_dir: Option<&
                 Err(e) => add("credential", "failed", e.code().into()),
             }
             for root in &profile.roots {
+                // an agent is told of the projects in its scope only
+                let path = format!("/v1/workspaces/{}/projects", root.workspace_id);
+                if let (Some(id), Ok(r)) = (&root.project_id, a.call("GET", &path, None, None)) {
+                    let open = (r["items"].as_array())
+                        .is_some_and(|l| l.iter().any(|x| x["id"].as_str() == Some(id)));
+                    if open {
+                        add("project", "ok", format!("{id} is in the scope"));
+                    } else {
+                        add(
+                            "project",
+                            "failed",
+                            format!(
+                                "{id} is not in the scope of this tool: run connect again for {}",
+                                root.dir.display()
+                            ),
+                        );
+                    }
+                }
                 let base = match scope {
                     Some("user") => home(home_dir)?,
                     _ => root.dir.clone(),

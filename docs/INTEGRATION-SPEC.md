@@ -69,7 +69,7 @@ The daemon implements the event, session, checkpoint, handoff and context operat
 
 Decision record: [ADR-0028](adr/0028-agent-integration-architecture.md). Live verification: [procedure](M4-LIVE-SMOKE.md); [first run](reports/M4-LIVE-VALIDATION-REPORT.md) found defects ([fixes](reports/M4-REMEDIATION-REPORT.md)); later live results are in the [final assessment](reports/M4-FINAL-ASSESSMENT.md).
 
-Commands: `connect|disconnect claude-code|codex --project-dir DIR [--scope project|user] [--dry-run]`; `connect` also takes `--workspace`, `--project`, `--trust external|trusted`, `--share-new`, `--token-days`. `integration doctor|rotate|package`. `mcp-serve` and `agent-hook` are started by the client.
+Commands: `connect|disconnect claude-code|codex --project-dir DIR [--scope project|user] [--dry-run]`; `connect` also takes `--workspace`, `--project P` or `--all-projects` (one is required), `--extend-scope`, `--trust external|trusted`, `--share-new`, `--token-days`. The owner decides which projects a tool may work in ([ADR-0066](adr/0066-project-as-a-boundary-for-agents.md)); one credential serves all folders of a tool, so a folder is not a boundary. `integration doctor|rotate|package`. `mcp-serve` and `agent-hook` are started by the client.
 
 | Native hook | Canonical event | Injection |
 |---|---|---|

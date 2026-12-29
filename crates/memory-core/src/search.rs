@@ -282,11 +282,13 @@ pub enum ProjectScope {
     Shared(Option<String>),
 }
 
-/// What one request may be given (ADR-0041). Ranking statistics, candidate limits and fallback
+/// What one request may be given (ADR-0041, ADR-0066). Ranking statistics, candidate limits and fallback
 /// decisions are computed over exactly these records. Archived and redacted records never are.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Eligibility {
     pub project: ProjectScope,
+    /// the projects the reader may work in, whatever it asks for; the default is none
+    pub access: crate::scope::ProjectAccess,
     /// lowest `Privacy::rank` the destination may receive
     pub min_privacy: u8,
     /// required validity of the record itself; `None` accepts any

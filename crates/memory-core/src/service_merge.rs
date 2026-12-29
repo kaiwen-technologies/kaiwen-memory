@@ -92,8 +92,11 @@ impl<S: Store> MemoryService<S> {
     }
 
     fn disclose(plan: MergePlan, reader: &Reader) -> MergePreview {
-        let sees =
-            |id: &str| reader.sees(plan.labels.get(id).copied().unwrap_or(Privacy::LocalOnly));
+        let sees = |id: &str| {
+            reader.unrestricted()
+                || (plan.labels.get(id).zip(plan.projects.get(id)))
+                    .is_some_and(|(l, p)| reader.sees(*l, p.as_deref()))
+        };
         let number = |n: u64| reader.unrestricted().then_some(n);
         let conflicts: Vec<Conflict> = plan
             .conflicts

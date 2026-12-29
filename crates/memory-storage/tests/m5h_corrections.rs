@@ -184,7 +184,7 @@ fn a_wider_or_unknown_destination_is_refused_and_a_narrower_one_is_honoured() {
         .set_sharing(&v.owner, &v.ws, &trusted, Privacy::TrustedAgents)
         .unwrap();
     v.svc
-        .set_binding(&v.owner, &v.ws, &v.agent.id, "house")
+        .set_binding(&v.owner, &v.ws, &v.agent.id, "house", Some(&["*"]))
         .unwrap();
     let own = as_of(&v, &v.agent, input(&v, &v.agent, None)).unwrap();
     assert!(own.text.contains("zebra-trusted"));

@@ -60,7 +60,7 @@ fn vault(tune: &dyn Fn(&mut StoreOptions)) -> Vault {
         .unwrap();
     svc.set_provider(&owner, &ws, "external", "external")
         .unwrap();
-    svc.set_binding(&owner, &ws, &made.principal.id, "external")
+    svc.set_binding(&owner, &ws, &made.principal.id, "external", Some(&["*"]))
         .unwrap();
     svc.set_default_sharing(&owner, &ws, &made.principal.id, Privacy::Shareable)
         .unwrap();

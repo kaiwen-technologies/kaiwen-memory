@@ -513,6 +513,12 @@ pub(crate) fn plan(c: &Connection, b: &Branch, pick: Option<u64>) -> Result<Merg
         });
     }
 
+    let mut projects: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for id in labels.keys() {
+        if let Some(r) = theirs.record(id)? {
+            projects.insert(id.clone(), r.record.body.project_id);
+        }
+    }
     Ok(MergePlan {
         branch_id: b.id.clone(),
         pick,
@@ -536,6 +542,7 @@ pub(crate) fn plan(c: &Connection, b: &Branch, pick: Option<u64>) -> Result<Merg
             .collect(),
         reviews: reviews.into_iter().collect(),
         labels,
+        projects,
     })
 }
 
@@ -611,6 +618,7 @@ pub(crate) fn decide(c: &Connection, cmd: &BranchCommand) -> Result<BranchOutcom
         return Err(changed());
     }
     let rank = min_rank(c, ws, &who)?;
+    let access = crate::inbox::access_now(c, ws, &who.id)?;
     open(&b)?;
     let p = plan(c, &b, *pick)?;
     let x = p
@@ -618,9 +626,10 @@ pub(crate) fn decide(c: &Connection, cmd: &BranchCommand) -> Result<BranchOutcom
         .iter()
         .find(|x| x.id == *conflict_id)
         .filter(|x| {
-            x.involved
-                .iter()
-                .all(|id| p.labels.get(id).is_some_and(|l| l.rank() >= rank))
+            x.involved.iter().all(|id| {
+                p.labels.get(id).is_some_and(|l| l.rank() >= rank)
+                    && (p.projects.get(id)).is_some_and(|p| access.writes(p.as_deref()))
+            })
         })
         .ok_or(StoreError::NotFound)?;
     if x.basis != *basis {

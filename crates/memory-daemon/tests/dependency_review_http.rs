@@ -121,7 +121,7 @@ impl Fx {
         self.ok(
             "PUT",
             "/sharing/bindings",
-            Some(json!({"principal_id": id, "destination": "cloud"})),
+            Some(json!({"principal_id": id, "destination": "cloud", "projects": ["*"]})),
         );
         for m in shared {
             self.label(m, "shareable");

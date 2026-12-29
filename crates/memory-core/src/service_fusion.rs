@@ -113,11 +113,7 @@ impl<S: Store> MemoryService<S> {
         if limit > CANDIDATE_DEPTH {
             return Err(E::invalid("limit", &format!("1-{CANDIDATE_DEPTH}")));
         }
-        if let Some(pid) = project_id
-            && (!is_valid_id(pid) || self.store.project(ws, pid).map_err(map)?.is_none())
-        {
-            return Err(E::invalid("project", "unknown project in this workspace"));
-        }
+        self.project_in(p, ws, "project", project_id)?;
         let space = embedder.space();
         let space_id = space.id();
         let clauses = query_clauses(query, self.search);
@@ -155,6 +151,7 @@ impl<S: Store> MemoryService<S> {
             attempt += 1;
             let eligibility = Eligibility {
                 project: project_id.map_or(ProjectScope::All, |p| ProjectScope::Only(p.into())),
+                access: vis.access(),
                 min_privacy: vis.min_rank(),
                 validity: ValidityFilter::Current.as_sql(),
                 deliverable_supports: false,

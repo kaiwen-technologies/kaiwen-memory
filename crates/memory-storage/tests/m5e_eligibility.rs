@@ -7,6 +7,7 @@ mod dense_common;
 use dense_common::*;
 
 use memory_core::event::Privacy;
+use memory_core::scope::ProjectAccess;
 use memory_core::search::{Eligibility, ProjectScope};
 use memory_core::validity::RelationKind;
 use memory_core::{RelationInput, Track};
@@ -41,16 +42,32 @@ fn scopes(v: &Vault) -> Vec<Eligibility> {
         ProjectScope::Shared(Some(v.project.clone())),
         ProjectScope::Shared(Some(v.elsewhere.clone())),
     ];
+    let only = |projects: &[&String], general| ProjectAccess::Only {
+        projects: projects.iter().map(|p| p.to_string()).collect(),
+        general,
+    };
+    // what the reader was given (ADR-0066)
+    let accesses = [
+        ProjectAccess::All,
+        only(&[], false),
+        only(&[], true),
+        only(&[&v.project], false),
+        only(&[&v.project], true),
+        only(&[&v.project, &v.elsewhere], false),
+    ];
     for project in projects {
-        for min_privacy in 0..=2u8 {
-            for validity in [None, Some("current")] {
-                for deliverable_supports in [false, true] {
-                    out.push(Eligibility {
-                        project: project.clone(),
-                        min_privacy,
-                        validity,
-                        deliverable_supports,
-                    });
+        for access in &accesses {
+            for min_privacy in 0..=2u8 {
+                for validity in [None, Some("current")] {
+                    for deliverable_supports in [false, true] {
+                        out.push(Eligibility {
+                            project: project.clone(),
+                            access: access.clone(),
+                            min_privacy,
+                            validity,
+                            deliverable_supports,
+                        });
+                    }
                 }
             }
         }
@@ -354,6 +371,7 @@ fn another_workspace_never_leaks_into_a_snapshot_or_its_generation() {
     snapshot(&v, &v.other_ws);
     let e = Eligibility {
         project: ProjectScope::All,
+        access: memory_core::scope::ProjectAccess::All,
         min_privacy: 0,
         validity: None,
         deliverable_supports: false,
@@ -381,6 +399,7 @@ fn a_project_scope_never_sees_another_projects_records() {
     ] {
         let e = Eligibility {
             project: scope.clone(),
+            access: memory_core::scope::ProjectAccess::All,
             min_privacy: 0,
             validity: None,
             deliverable_supports: false,
@@ -401,6 +420,7 @@ fn a_purge_drops_the_snapshot_and_nothing_of_the_record_survives_in_it() {
     redact_any(&v, &v.ws, &id);
     let e = Eligibility {
         project: ProjectScope::All,
+        access: memory_core::scope::ProjectAccess::All,
         min_privacy: 0,
         validity: None,
         deliverable_supports: false,
@@ -504,6 +524,7 @@ fn fill(v: &Vault, ws: &str, n: usize) {
 fn all() -> Eligibility {
     Eligibility {
         project: ProjectScope::All,
+        access: memory_core::scope::ProjectAccess::All,
         min_privacy: 0,
         validity: None,
         deliverable_supports: false,

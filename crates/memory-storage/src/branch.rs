@@ -219,8 +219,8 @@ fn commit_entry(c: &Connection, b: &Branch, seq: u64) -> Result<BranchCommitEntr
     for id in ids(
         "SELECT memory_id FROM branch_commit_memories WHERE workspace_id = ?1 AND branch_id = ?2 AND seq = ?3 ORDER BY memory_id",
     )? {
-        let label = o.label(&id)?;
-        touched.push((id, label));
+        let r = o.record(&id)?.ok_or(StoreError::NotFound)?;
+        touched.push((id, r.label, r.record.body.project_id));
     }
     Ok(BranchCommitEntry {
         commit: branch_commit::info(c, ws, &b.id, seq)?,

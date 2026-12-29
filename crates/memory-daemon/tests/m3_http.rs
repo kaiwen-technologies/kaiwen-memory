@@ -187,7 +187,7 @@ fn only_the_owner_sets_the_default_label_and_it_applies_to_new_agent_records() {
     f.ok(
         "PUT",
         "/sharing/bindings",
-        Some(json!({"principal_id": id, "destination": "cloud"})),
+        Some(json!({"principal_id": id, "destination": "cloud", "projects": ["*"]})),
     );
     let defaults = format!("{}/sharing/defaults", f.base);
     let memories = format!("{}/memories", f.base);

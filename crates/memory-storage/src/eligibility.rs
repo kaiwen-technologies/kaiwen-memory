@@ -9,6 +9,7 @@
 
 use crate::rank::EligibleMeta;
 use crate::segment::id_hash;
+use memory_core::scope::ProjectAccess;
 use memory_core::search::{Eligibility, ProjectScope};
 use rusqlite::Connection;
 use std::collections::HashMap;
@@ -217,8 +218,22 @@ impl Snapshot {
             ProjectScope::Shared(Some(p)) => (false, false, self.project_handle(p)),
             ProjectScope::Shared(None) => (false, false, None),
         };
+        // by project handle; 0 is "no project"
+        let given: Option<Vec<bool>> = match &e.access {
+            ProjectAccess::All => None,
+            ProjectAccess::Only { projects, general } => Some(
+                std::iter::once(*general)
+                    .chain(self.projects.iter().map(|p| projects.contains(p)))
+                    .collect(),
+            ),
+        };
         let project_ok = |code: u32| -> bool {
-            if all {
+            if given
+                .as_ref()
+                .is_some_and(|g| !g.get(code as usize).copied().unwrap_or(false))
+            {
+                false
+            } else if all {
                 true
             } else if only {
                 handle.is_some_and(|h| code == h)

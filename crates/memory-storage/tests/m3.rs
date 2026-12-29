@@ -104,6 +104,10 @@ impl Fx {
         self.svc
             .set_grant(&self.owner, &self.ws, &c.principal.id, g)
             .unwrap();
+        // the whole workspace (ADR-0066), and still no destination: that is `bind`
+        self.svc
+            .set_binding(&self.owner, &self.ws, &c.principal.id, "none", Some(&["*"]))
+            .unwrap();
         self.svc.authenticate(&c.token).unwrap()
     }
     fn mem(&self, title: &str, content: &str) -> String {
@@ -171,7 +175,7 @@ impl Fx {
             .set_provider(&self.owner, &self.ws, provider, level)
             .unwrap();
         self.svc
-            .set_binding(&self.owner, &self.ws, &p.id, provider)
+            .set_binding(&self.owner, &self.ws, &p.id, provider, Some(&["*"]))
             .unwrap();
     }
     fn label(&self, id: &str, privacy: Privacy) {

@@ -271,11 +271,22 @@ pub struct CompileSpec {
     pub profile: Profile,
     pub project_id: Option<String>,
     pub destination: Destination,
+    /// The projects the reader may be given anything of (ADR-0066).
+    pub access: crate::scope::ProjectAccess,
     pub budget_tokens: usize,
     pub max_bytes: usize,
     /// Detailed profile only: also show non-current records, explicitly labelled.
     pub include_historical: bool,
     pub priorities: Priorities,
+}
+
+impl CompileSpec {
+    /// The firewall: the label, the reader's projects and the compilation's own project.
+    fn may_deliver(&self, snap: &Snapshot, r: &MemoryRecord) -> bool {
+        self.destination.permits(snap.policy.label(&r.id))
+            && self.access.reads(r.body.project_id.as_deref())
+            && in_scope(r, self.project_id.as_deref())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -582,11 +593,9 @@ fn relevance(spec: &CompileSpec, snap: &Snapshot) -> HashMap<String, f64> {
     }
     let mut scores = snap.scores.clone();
     let deliverable = |id: &String| {
-        snap.records.get(id).is_some_and(|r| {
-            spec.destination.permits(snap.policy.label(id))
-                && in_scope(r, spec.project_id.as_deref())
-                && is_current(r)
-        })
+        snap.records
+            .get(id)
+            .is_some_and(|r| spec.may_deliver(snap, r) && is_current(r))
     };
     for t in &snap.term_hits {
         if snap.expand_uncovered_only && t.exact.iter().any(deliverable) {
@@ -640,10 +649,7 @@ fn closure(
         }
         let r = snap.records.get(&cur)?;
         let historical_ok = spec.include_historical && cur == id;
-        if !(spec.destination.permits(snap.policy.label(&cur))
-            && in_scope(r, spec.project_id.as_deref())
-            && (is_current(r) || historical_ok))
-        {
+        if !(spec.may_deliver(snap, r) && (is_current(r) || historical_ok)) {
             return None;
         }
         stack.push((cur.clone(), true));
@@ -670,10 +676,7 @@ pub fn mandatory_records(spec: &CompileSpec, snap: &Snapshot) -> BTreeSet<String
     };
     let mut out = BTreeSet::new();
     for r in snap.records.values().filter(|r| r.body.pinned) {
-        if !spec.destination.permits(snap.policy.label(&r.id))
-            || !in_scope(r, spec.project_id.as_deref())
-            || (!is_current(r) && !historical)
-        {
+        if !spec.may_deliver(snap, r) || (!is_current(r) && !historical) {
             continue;
         }
         if let Some(g) = closure(&r.id, spec, snap, &deps) {
@@ -700,9 +703,7 @@ pub fn select(spec: &CompileSpec, snap: &Snapshot) -> Result<Selection, CompileE
     let mut cands: Vec<(u8, f64, &str, &'static str)> = Vec::new();
     for r in snap.records.values() {
         // the firewall comes first: records the destination may not see are never mentioned
-        if !spec.destination.permits(snap.policy.label(&r.id))
-            || !in_scope(r, spec.project_id.as_deref())
-        {
+        if !spec.may_deliver(snap, r) {
             continue;
         }
         let hit = scores.contains_key(&r.id) || snap.withheld_matches.contains(&r.id);

@@ -7,7 +7,7 @@ use crate::overlay;
 use crate::write::blocked;
 use memory_core::StoreError;
 use memory_core::branch::{Branch, BranchState};
-use memory_core::event::Privacy;
+use memory_core::event::{Privacy, SharingPolicy};
 use memory_core::model::*;
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -23,16 +23,7 @@ pub(crate) struct Caller {
 
 /// An enabled principal with read access to the workspace; anyone else learns nothing.
 pub(crate) fn caller(c: &Connection, ws: &str, principal: &str) -> Result<Caller, StoreError> {
-    let found: Option<(String, bool)> = c
-        .query_row(
-            "SELECT kind, is_admin FROM principals WHERE id = ?1 AND disabled_at_us IS NULL",
-            [principal],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()
-        .map_err(db_err)?;
-    let (kind, admin) = found.ok_or(StoreError::NotFound)?;
-    let kind = PrincipalKind::parse(&kind).ok_or_else(|| overlay::corrupt("principal kind"))?;
+    let (kind, admin) = caller_kind(c, principal)?.ok_or(StoreError::NotFound)?;
     let exists: bool = c
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
@@ -96,6 +87,41 @@ pub(crate) fn open(b: &Branch) -> Result<(), StoreError> {
     }
 }
 
+/// Kind of an enabled principal, and whether it is an administrator.
+pub(crate) fn caller_kind(
+    c: &Connection,
+    principal: &str,
+) -> Result<Option<(PrincipalKind, bool)>, StoreError> {
+    let found: Option<(String, bool)> = c
+        .prepare_cached(
+            "SELECT kind, is_admin FROM principals WHERE id = ?1 AND disabled_at_us IS NULL",
+        )
+        .map_err(db_err)?
+        .query_row([principal], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .map_err(db_err)?;
+    found
+        .map(|(kind, admin)| {
+            PrincipalKind::parse(&kind)
+                .map(|k| (k, admin))
+                .ok_or_else(|| overlay::corrupt("principal kind"))
+        })
+        .transpose()
+}
+
+/// The lowest privacy rank a principal's destination may receive; `None`: it does not resolve.
+pub(crate) fn destination_rank(policy: &SharingPolicy, principal: &str) -> Option<u8> {
+    let b = policy.bindings.get(principal)?;
+    if b == "local" {
+        return Some(0);
+    }
+    match policy.providers.get(b).map(String::as_str) {
+        Some("trusted") => Some(Privacy::TrustedAgents.rank()),
+        Some("external") => Some(Privacy::Shareable.rank()),
+        _ => None,
+    }
+}
+
 /// The lowest privacy rank this caller's destination may receive. A principal whose destination
 /// does not resolve can neither read nor write content.
 pub(crate) fn min_rank(c: &Connection, ws: &str, who: &Caller) -> Result<u8, StoreError> {
@@ -103,26 +129,13 @@ pub(crate) fn min_rank(c: &Connection, ws: &str, who: &Caller) -> Result<u8, Sto
         return Ok(0);
     }
     let policy = crate::inbox::routes(c, ws)?;
-    policy
-        .bindings
-        .get(&who.id)
-        .and_then(|b| {
-            if b == "local" {
-                return Some(0);
-            }
-            match policy.providers.get(b).map(String::as_str) {
-                Some("trusted") => Some(Privacy::TrustedAgents.rank()),
-                Some("external") => Some(Privacy::Shareable.rank()),
-                _ => None,
-            }
-        })
-        .ok_or_else(|| {
-            blocked(
-                "SHARING_POLICY_UNKNOWN",
-                "the destination of this principal does not resolve: nothing was written",
-                vec![],
-            )
-        })
+    destination_rank(&policy, &who.id).ok_or_else(|| {
+        blocked(
+            "SHARING_POLICY_UNKNOWN",
+            "the destination of this principal does not resolve: nothing was written",
+            vec![],
+        )
+    })
 }
 
 /// The label a record created by `principal` starts with: an agent's current default, a user's

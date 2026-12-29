@@ -126,8 +126,9 @@ pub struct BranchCommitEntry {
     pub changes: Vec<(String, Option<u64>, u64)>,
     pub relations_added: Vec<Relation>,
     pub relations_removed: Vec<String>,
-    /// Every record it touches, with its label: a reader must be allowed to see all of them.
-    pub touched: Vec<(String, Privacy)>,
+    /// Every record it touches, with its label and project: a reader must be allowed to see all of
+    /// them.
+    pub touched: Vec<(String, Privacy, Option<String>)>,
 }
 
 /// Permanent record of a commit of main that has two parents.

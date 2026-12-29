@@ -25,6 +25,7 @@ pub mod operation;
 pub mod redact;
 pub mod resources;
 pub mod review;
+pub mod scope;
 pub mod search;
 pub mod service;
 pub mod store;

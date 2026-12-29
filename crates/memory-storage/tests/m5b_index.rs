@@ -184,6 +184,7 @@ impl Vault {
 fn everything() -> Eligibility {
     Eligibility {
         project: ProjectScope::All,
+        access: memory_core::scope::ProjectAccess::All,
         min_privacy: 0,
         validity: None,
         deliverable_supports: false,
@@ -495,6 +496,7 @@ fn eligibility_is_applied_to_every_read_of_vectors() {
     assert_eq!(
         read(Eligibility {
             project: ProjectScope::Only(v.project.clone()),
+            access: memory_core::scope::ProjectAccess::All,
             min_privacy: 0,
             ..Default::default()
         }),
@@ -503,6 +505,7 @@ fn eligibility_is_applied_to_every_read_of_vectors() {
     // a destination that may only receive shareable records
     let shareable = read(Eligibility {
         project: ProjectScope::All,
+        access: memory_core::scope::ProjectAccess::All,
         min_privacy: Privacy::Shareable.rank(),
         ..Default::default()
     });
@@ -519,6 +522,7 @@ fn eligibility_is_applied_to_every_read_of_vectors() {
     assert_eq!(
         read(Eligibility {
             project: ProjectScope::Shared(Some(v.project.clone())),
+            access: memory_core::scope::ProjectAccess::All,
             min_privacy: Privacy::Shareable.rank(),
             ..Default::default()
         }),

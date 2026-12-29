@@ -151,7 +151,20 @@ pub(crate) fn commit(
     let before = Overlay::new(c, &b, b.head_seq);
     let after = Overlay::new(c, &b, seq);
     // a record the caller may not see is a record that does not exist
-    let sees = |id: &str| -> Result<bool, StoreError> { Ok(before.label(id)?.rank() >= rank) };
+    let access = crate::inbox::access_now(c, ws, &who.id)?;
+    let sees = |id: &str| -> Result<bool, StoreError> {
+        let project = |r: BranchRecord| r.record.body.project_id;
+        Ok(before.label(id)?.rank() >= rank
+            && (before.record(id)?.map(project)).is_some_and(|p| access.reads(p.as_deref())))
+    };
+    let may_write = |id: &str| -> Result<(), StoreError> {
+        let r = before.record(id)?.ok_or(StoreError::NotFound)?;
+        if access.writes(r.record.body.project_id.as_deref()) {
+            Ok(())
+        } else {
+            Err(changed())
+        }
+    };
     c.execute(
         "INSERT INTO branch_commits(workspace_id, branch_id, seq, commit_id, principal_id, message, created_at_us) VALUES (?1,?2,?3,?4,?5,?6,?7)",
         params![ws, b.id, seq as i64, new_id("bc"), who.id, m.message, m.now_us],
@@ -171,6 +184,9 @@ pub(crate) fn commit(
             memory_id: id,
             body,
         } => {
+            if !access.writes(body.project_id.as_deref()) {
+                return Err(changed());
+            }
             let label = narrower(creation_label(c, ws, &who.id)?, m.label_cap);
             c.execute(
                 "INSERT INTO branch_memories(workspace_id, memory_id, branch_id, created_seq) VALUES (?1,?2,?3,?4)",
@@ -189,6 +205,10 @@ pub(crate) fn commit(
         } => {
             if !sees(id)? {
                 return Err(StoreError::NotFound);
+            }
+            may_write(id)?;
+            if !access.writes(body.project_id.as_deref()) {
+                return Err(changed());
             }
             refuse_redacted(c, ws, id)?;
             let cur = before.record(id)?.ok_or(StoreError::NotFound)?;
@@ -212,6 +232,11 @@ pub(crate) fn commit(
                 }
                 refuse_redacted(c, ws, id)?;
             }
+            // a support is only cited
+            may_write(&r.src)?;
+            if !r.kind.is_dependency() {
+                may_write(&r.dst)?;
+            }
             add_relation(c, &before, &who.id, r, seq, &mut seeds)?;
             touched.extend([r.src.clone(), r.dst.clone()]);
             relation_id = Some(r.id.clone());
@@ -220,6 +245,10 @@ pub(crate) fn commit(
             let r = before.relation(id)?.ok_or(StoreError::NotFound)?;
             if !sees(&r.src)? || !sees(&r.dst)? {
                 return Err(StoreError::NotFound);
+            }
+            may_write(&r.src)?;
+            if !r.kind.is_dependency() {
+                may_write(&r.dst)?;
             }
             c.execute(
                 "INSERT INTO branch_relation_removals(workspace_id, branch_id, relation_id, removed_seq, removed_by) VALUES (?1,?2,?3,?4,?5)",

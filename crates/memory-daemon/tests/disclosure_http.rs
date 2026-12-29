@@ -379,7 +379,7 @@ fn a_provider_bound_agent_gets_nothing_withheld_from_any_operation() {
     w.f.ok(
         "PUT",
         &format!("{}/sharing/bindings", w.base),
-        Some(json!({"principal_id": w.agent_id, "destination": "cloud"})),
+        Some(json!({"principal_id": w.agent_id, "destination": "cloud", "projects": ["*"]})),
     );
     assert_nothing_leaks(&w);
     // what is permitted still works
@@ -424,7 +424,7 @@ fn an_unbound_agent_fails_closed_and_a_local_one_keeps_access() {
     w.f.ok(
         "PUT",
         &format!("{b}/sharing/bindings"),
-        Some(json!({"principal_id": w.agent_id, "destination": "local"})),
+        Some(json!({"principal_id": w.agent_id, "destination": "local", "projects": ["*"]})),
     );
     let (status, j) = call(&w.agent, "GET", &format!("{b}/memories/{}", w.hidden), None);
     assert_eq!(status, 200, "{j}");
@@ -437,7 +437,7 @@ fn reverting_a_visible_commit_never_names_a_withheld_dependent() {
     w.f.ok(
         "PUT",
         &format!("{b}/sharing/bindings"),
-        Some(json!({"principal_id": w.agent_id, "destination": "cloud"})),
+        Some(json!({"principal_id": w.agent_id, "destination": "cloud", "projects": ["*"]})),
     );
     // the agent's own record and change, so that it may revert them
     let (status, made) = call(
@@ -498,7 +498,7 @@ fn a_commit_that_touches_only_hidden_records_changes_nothing_a_restricted_agent_
     w.f.ok(
         "PUT",
         &format!("{}/sharing/bindings", w.base),
-        Some(json!({"principal_id": w.agent_id, "destination": "cloud"})),
+        Some(json!({"principal_id": w.agent_id, "destination": "cloud", "projects": ["*"]})),
     );
     let session = s(&{
         let (status, j) = call(
@@ -653,7 +653,7 @@ impl Dest {
         self.f.ok(
             "PUT",
             &format!("{}/sharing/bindings", self.base),
-            Some(json!({"principal_id": self.agent_id, "destination": destination})),
+            Some(json!({"principal_id": self.agent_id, "destination": destination, "projects": ["*"]})),
         );
     }
 }
@@ -718,7 +718,7 @@ impl World {
         w.f.ok(
             "PUT",
             &format!("{}/sharing/bindings", w.base),
-            Some(json!({"principal_id": w.agent_id, "destination": "cloud"})),
+            Some(json!({"principal_id": w.agent_id, "destination": "cloud", "projects": ["*"]})),
         );
         let session = w.session(&w.agent);
         (w, session)

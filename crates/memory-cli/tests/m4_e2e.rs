@@ -123,7 +123,13 @@ impl Vault {
             "--project-dir",
             project.to_str().unwrap(),
         ];
-        a.extend_from_slice(extra);
+        if !extra
+            .iter()
+            .any(|x| ["--project", "--no-choice"].contains(x))
+        {
+            a.push("--all-projects");
+        }
+        a.extend(extra.iter().filter(|x| **x != "--no-choice"));
         a.push("--json");
         run(&self.dir(), &a, None)
     }
@@ -2500,4 +2506,78 @@ fn a_direct_repeat_with_another_payload_is_a_conflict_even_when_the_result_is_hi
         assert!(!j.to_string().contains("MARK-F01"), "{j}");
     }
     assert_eq!(revisions(), before, "nothing was written");
+}
+
+/// ADR-0066: the owner names the projects of a tool; another folder neither adds one silently nor
+/// takes one away.
+#[test]
+fn a_second_folder_never_changes_the_projects_of_a_tool_silently() {
+    let v = Vault::new();
+    let (one, two) = (v.project("one"), v.project("two"));
+    let made = |name: &str| s(&v.w(&["project", "create", name])["id"]);
+    let (a, b) = (made("alpha"), made("beta"));
+    let scopes = || v.w(&["sharing", "show"])["project_scopes"].clone();
+    // no silent default: the owner has to say it
+    let o = v.connect("codex", &one, &["--no-choice"]);
+    assert!(
+        o.code != 0 && o.stderr.contains("--all-projects"),
+        "{}",
+        o.stderr
+    );
+    assert_eq!(scopes(), json!({}));
+    // a wrong project is refused before anything exists, so the right one still works after it
+    let wrong = format!("{}{}", &a[..a.len() - 32], "0".repeat(32));
+    for extra in [
+        vec!["--project", &wrong],
+        vec!["--project", &wrong, "--dry-run"],
+    ] {
+        let o = v.connect("codex", &one, &extra);
+        assert!(
+            o.code != 0 && o.stderr.contains("unknown project"),
+            "{}",
+            o.stderr
+        );
+    }
+    // a dry run says what the tool may use, and gives nothing
+    let o = v.connect("codex", &one, &["--project", &a, "--dry-run"]);
+    let plan: Value = serde_json::from_str(o.stdout.trim()).unwrap();
+    assert_eq!(plan["memory"]["projects_after"], json!(["general", a]));
+    assert_eq!(scopes(), json!({}));
+
+    assert_eq!(v.connect("codex", &one, &["--project", &a]).code, 0);
+    let profile = json_file(&v.dir().join("integrations").join("codex.json"));
+    let id = s(&profile["principal_id"]);
+    let set = |list: Value| assert_eq!(scopes()[&id], list);
+    set(json!(["general", a]));
+    // the second folder: refused with both lists, and nothing at all was changed
+    let before = (v.w(&["sharing", "show"]), profile);
+    let o = v.connect("codex", &two, &["--project", &b]);
+    assert!(o.code != 0, "{}", o.stdout);
+    for part in ["--extend-scope", &a, &b] {
+        assert!(o.stderr.contains(part), "{part}: {}", o.stderr);
+    }
+    let file = v.dir().join("integrations").join("codex.json");
+    assert_eq!((v.w(&["sharing", "show"]), json_file(&file)), before);
+    // said explicitly: the first project stays
+    let o = v.connect("codex", &two, &["--project", &b, "--extend-scope"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let mut both = [a.clone(), b.clone()];
+    both.sort();
+    set(json!(["general", both[0], both[1]]));
+    // connecting a folder again takes nothing away and needs no word
+    assert_eq!(v.connect("codex", &one, &["--project", &a]).code, 0);
+    set(json!(["general", both[0], both[1]]));
+    // nor does disconnecting one of them; it says so
+    let two = two.to_str().unwrap();
+    let r = v.ok(&["disconnect", "codex", "--project-dir", two]);
+    assert!(s(&r["credential"]).contains("--projects"), "{r}");
+    set(json!(["general", both[0], both[1]]));
+    // the owner narrows it by name
+    v.w(&["sharing", "bind", &id, "openai", "--projects", &a]);
+    set(json!([a]));
+    v.w(&["sharing", "bind", &id, "openai", "--projects", "none"]);
+    set(json!([]));
+    // an explicit nothing is a decision: connecting again does not undo it silently
+    assert!(v.connect("codex", &one, &["--project", &a]).code != 0);
+    set(json!([]));
 }

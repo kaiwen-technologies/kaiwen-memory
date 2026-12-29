@@ -55,7 +55,7 @@ fn vault(readers: usize) -> Vault {
     svc.set_grant(&owner, &ws, &made.principal.id, grant)
         .unwrap();
     svc.set_provider(&owner, &ws, "cloud", "external").unwrap();
-    svc.set_binding(&owner, &ws, &made.principal.id, "cloud")
+    svc.set_binding(&owner, &ws, &made.principal.id, "cloud", Some(&["*"]))
         .unwrap();
     let agent = svc.authenticate(&made.token).unwrap();
     Vault {
@@ -159,7 +159,9 @@ fn narrow_reads_equal_the_full_policy_at_every_revision() {
             1 => {
                 // refused when the target is not a registered provider
                 let target = ["cloud", "other", "none"][pick % 3];
-                let _ = v.svc.set_binding(&v.owner, &v.ws, &v.agent.id, target);
+                let _ = v
+                    .svc
+                    .set_binding(&v.owner, &v.ws, &v.agent.id, target, Some(&["*"]));
             }
             _ => {
                 let l = [
@@ -214,7 +216,7 @@ fn label_provider_and_binding_changes_apply_to_the_next_request() {
 
     // binding removed: nothing is shared
     v.svc
-        .set_binding(&v.owner, &v.ws, &v.agent.id, "none")
+        .set_binding(&v.owner, &v.ws, &v.agent.id, "none", Some(&["*"]))
         .unwrap();
     assert!(v.svc.get_memory(&v.agent, &v.ws, &b).is_err());
     assert!(
@@ -225,7 +227,7 @@ fn label_provider_and_binding_changes_apply_to_the_next_request() {
 
     // grant removed
     v.svc
-        .set_binding(&v.owner, &v.ws, &v.agent.id, "cloud")
+        .set_binding(&v.owner, &v.ws, &v.agent.id, "cloud", Some(&["*"]))
         .unwrap();
     assert!(v.svc.get_memory(&v.agent, &v.ws, &b).is_ok());
     let none = Grant {

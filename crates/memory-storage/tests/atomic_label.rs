@@ -58,7 +58,7 @@ fn vault(tune: &dyn Fn(&mut StoreOptions)) -> Vault {
         .unwrap();
     svc.set_provider(&owner, &ws, "external", "external")
         .unwrap();
-    svc.set_binding(&owner, &ws, &made.principal.id, "external")
+    svc.set_binding(&owner, &ws, &made.principal.id, "external", Some(&["*"]))
         .unwrap();
     svc.set_default_sharing(&owner, &ws, &made.principal.id, Privacy::Shareable)
         .unwrap();
@@ -371,7 +371,7 @@ fn a_binding_or_provider_change_after_the_decision_fails_closed() {
     let v = vault(&|_| {});
     let stale = gate(&v);
     v.svc
-        .set_binding(&v.owner, &v.ws, &v.agent.id, "local")
+        .set_binding(&v.owner, &v.ws, &v.agent.id, "local", Some(&["*"]))
         .unwrap();
     assert_eq!(
         blocked_code(direct(&v, Privacy::Shareable, stale, "k-binding")),
@@ -504,7 +504,13 @@ fn a_record_is_visible_to_another_agent_only_with_a_label_that_allows_it() {
         .set_grant(&v.owner, &v.ws, &made.principal.id, read)
         .unwrap();
     v.svc
-        .set_binding(&v.owner, &v.ws, &made.principal.id, "external")
+        .set_binding(
+            &v.owner,
+            &v.ws,
+            &made.principal.id,
+            "external",
+            Some(&["*"]),
+        )
         .unwrap();
     let reader = v.svc.authenticate(&made.token).unwrap();
     let seen = |label: &str| -> usize {
@@ -735,7 +741,7 @@ fn the_commit_names_why_it_refused() {
         )
         .unwrap();
     v.svc
-        .set_binding(&v.owner, &v.ws, &v.agent.id, "none")
+        .set_binding(&v.owner, &v.ws, &v.agent.id, "none", Some(&["*"]))
         .unwrap();
     assert_eq!(
         blocked_code(direct_read(&v, gate(&v), "k-unbound")),
@@ -747,7 +753,7 @@ fn the_commit_names_why_it_refused() {
 fn an_unbound_agent_cannot_create_and_nothing_is_written() {
     let v = vault(&|_| {});
     v.svc
-        .set_binding(&v.owner, &v.ws, &v.agent.id, "none")
+        .set_binding(&v.owner, &v.ws, &v.agent.id, "none", Some(&["*"]))
         .unwrap();
     let r = v.svc.create_memory(&v.agent, &v.ws, note("a"), None);
     assert!(
@@ -986,7 +992,7 @@ fn an_unbound_agents_durable_event_is_processed_but_only_local() {
         .submit_events(&v.agent, &v.ws, vec![batch(2)])
         .unwrap();
     v.svc
-        .set_binding(&v.owner, &v.ws, &v.agent.id, "none")
+        .set_binding(&v.owner, &v.ws, &v.agent.id, "none", Some(&["*"]))
         .unwrap();
     let r = v.svc.process_pending(Some(&v.ws), 10).unwrap();
     assert_eq!((r.committed, r.quarantined), (1, 0), "{r:?}");

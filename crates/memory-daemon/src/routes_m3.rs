@@ -409,7 +409,11 @@ pub(super) fn route(
             "sharing/bindings",
             Box::new(move || {
                 let r: SetBindingRequest = parse_json(body)?;
-                let revision = svc.set_binding(p, ws, &r.principal_id, &r.destination)?;
+                let projects = r.projects.as_deref();
+                let projects: Option<Vec<&str>> =
+                    projects.map(|l| l.iter().map(String::as_str).collect());
+                let revision =
+                    svc.set_binding(p, ws, &r.principal_id, &r.destination, projects.as_deref())?;
                 to_value(200, &PolicyRevisionDto { revision })
             }),
         ),

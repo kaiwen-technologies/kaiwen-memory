@@ -83,6 +83,9 @@ impl Vault {
             project.to_str().unwrap(),
         ];
         a.extend(["--trust", "trusted", "--share-new", "trusted_agents"]);
+        if !extra.contains(&"--project") {
+            a.push("--all-projects");
+        }
         a.extend_from_slice(extra);
         self.w(&a);
     }
@@ -284,7 +287,11 @@ fn extraction_is_per_project_unverified_and_never_shared_by_itself() {
     v.enable_extraction(&[&pr_on]);
     // other new records of these clients are labelled for trusted agents
     v.connect("claude-code", &on, &["--project", &pr_on]);
-    v.connect("claude-code", &off, &["--project", &pr_off]);
+    v.connect(
+        "claude-code",
+        &off,
+        &["--project", &pr_off, "--extend-scope"],
+    );
     v.connect("codex", &on, &["--project", &pr_on]);
 
     v.prompt(

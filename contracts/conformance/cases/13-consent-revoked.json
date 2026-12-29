@@ -63,7 +63,10 @@
       "path": "/v1/workspaces/{ws}/sharing/bindings",
       "body": {
         "principal_id": "{aid}",
-        "destination": "external"
+        "destination": "external",
+        "projects": [
+          "*"
+        ]
       },
       "expect": {
         "status": 200

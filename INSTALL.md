@@ -14,10 +14,10 @@ Windows-first user-level installation; Linux/macOS compatibility tested before t
 # Illustrative only; commands are not implemented.
 kaiwen-memory init
 kaiwen-memory start
-kaiwen-memory connect claude-code --dry-run
-kaiwen-memory connect codex --dry-run
-kaiwen-memory connect claude-code
-kaiwen-memory connect codex
+kaiwen-memory connect claude-code --project <id> --dry-run
+kaiwen-memory connect codex --project <id> --dry-run
+kaiwen-memory connect claude-code --project <id>
+kaiwen-memory connect codex --project <id>
 kaiwen-memory doctor
 kaiwen-memory status
 ```
