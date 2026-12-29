@@ -207,6 +207,7 @@ fn a_client_credential_is_never_put_over_another_one_and_can_be_renewed() {
             &ws,
             "--project-dir",
             project.to_str().unwrap(),
+            "--all-projects",
             "--plugin",
         ])
     };
@@ -266,6 +267,7 @@ fn a_failure_after_the_principal_was_made_ends_its_credential() {
         &ws,
         "--project-dir",
         project.to_str().unwrap(),
+        "--all-projects",
         "--plugin",
         "--share-new",
         "no-such-label",

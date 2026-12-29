@@ -39,7 +39,11 @@ fn restore(from: &Path, target: &Path, live: &Path) -> Result<Restored, StoreErr
         live_vault: live,
         ledger: None,
     };
-    restore_protected(&request, &InitOptions::default()).map(|r| r.0)
+    let made = restore_protected(&request, &InitOptions::default()).map(|r| r.0)?;
+    // the new credential is private like every other one (ADR-0059)
+    let rights = memory_storage::acl::check(&made.paths.owner_token());
+    assert!(rights.restricted, "{}", rights.detail);
+    Ok(made)
 }
 
 /// A restored vault opened by its owner, with the workspace and the agent of the vault it is of.
