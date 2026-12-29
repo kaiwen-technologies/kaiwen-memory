@@ -106,14 +106,22 @@ pub(crate) fn administrator(c: &Connection, live: &Revocations) -> Result<String
         params![known, memory_core::time::now_us()],
     )
     .map_err(db_err)?;
-    let mut unknown = None;
+    let mut other = None;
+    let mut taken = None;
     for a in &live.admins {
         match enabled_admin(c, &a.id)? {
             Some(true) => return Ok(a.id.clone()),
-            known => unknown = unknown.or(Some((a, known.is_some()))),
+            Some(false) => other = other.or(Some((a, true))),
+            None if name_taken(c, &a.name)? => taken = taken.or(Some(&a.name)),
+            None => other = other.or(Some((a, false))),
         }
     }
-    let Some((a, known)) = unknown else {
+    if let (None, Some(name)) = (other, taken) {
+        return Err(StoreError::Invalid(format!(
+            "somebody else in the backup is called {name:?}, like the administrator of the vault in use: nothing was changed. Make an administrator with another name in the vault in use and repeat the restore"
+        )));
+    }
+    let Some((a, known)) = other else {
         return Err(StoreError::Invalid(
             "the vault in use has no administrator who is not revoked, so nobody can be given the restored vault: nothing was changed. The owner's offline recovery of the vault in use (`token reset-owner`) comes first".into(),
         ));
@@ -125,19 +133,6 @@ pub(crate) fn administrator(c: &Connection, live: &Revocations) -> Result<String
         )
         .map_err(db_err)?;
         return Ok(a.id.clone());
-    }
-    let taken: bool = c
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM principals WHERE name = ?1)",
-            [&a.name],
-            |r| r.get(0),
-        )
-        .map_err(db_err)?;
-    if taken {
-        return Err(StoreError::Invalid(format!(
-            "somebody else in the backup is called {:?}, like the administrator of the vault in use: nothing was changed. Make an administrator with another name in the vault in use and repeat the restore",
-            a.name
-        )));
     }
     c.execute(
         "INSERT INTO principals(id, name, kind, is_admin, token_sha256, created_at_us) VALUES (?1, ?2, 'user', 1, ?3, ?4)",
@@ -176,8 +171,18 @@ pub(crate) fn adopting_administrator(
         }
     }
     Err(StoreError::Invalid(
-        "the administrator of the restored copy is not an administrator of the vault in use any more: nothing was changed. Repeat the restore into another directory; it goes to an administrator who is in use".into(),
+        "the administrator of the restored copy is not an administrator of the vault in use any more, or its token file no longer says who that is and an administrator was revoked: nothing was changed. Repeat the restore into another directory; it goes to an administrator who is in use".into(),
     ))
+}
+
+/// Whether somebody in `c` has this name (without regard to case, as the column compares).
+fn name_taken(c: &Connection, name: &str) -> Result<bool, StoreError> {
+    c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM principals WHERE name = ?1)",
+        [name],
+        |r| r.get(0),
+    )
+    .map_err(db_err)
 }
 
 /// `None`: `c` does not know this administrator. Otherwise whether they are not revoked there.

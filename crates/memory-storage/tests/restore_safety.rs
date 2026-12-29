@@ -715,13 +715,17 @@ fn without_the_token_file_a_revoked_administrator_still_stops_the_adoption() {
     let from = backup(&v, "b.kwbackup");
     let t = TempDir::new().unwrap();
     let r = restore(&from, &t.path().join("r"), v.dir.path()).unwrap();
-    let intact = restore(&from, &t.path().join("intact"), v.dir.path()).unwrap();
-    for x in [&r, &intact] {
-        std::fs::write(x.paths.owner_token(), "rotated to another file").unwrap();
-    }
+    std::fs::write(r.paths.owner_token(), "rotated to another file").unwrap();
     v.svc.revoke_principal(&other, &v.owner.id).unwrap();
     v.store.close();
-    assert!(lineage::adopt(&r.paths.dir, v.dir.path()).is_err());
+    let e = lineage::adopt(&r.paths.dir, v.dir.path()).err().unwrap();
+    assert!(e.to_string().contains("nothing was changed"), "{e}");
+    assert!(
+        anchor::status(v.dir.path())
+            .unwrap()
+            .refusal(true)
+            .is_none()
+    );
     // nobody revoked: a token that was rotated to another file does not stand in the way
     let v = Vault::new();
     let from = backup(&v, "b.kwbackup");
@@ -738,6 +742,7 @@ fn without_the_token_file_a_revoked_administrator_still_stops_the_adoption() {
 #[test]
 fn principals_the_vault_in_use_never_knew_stay_closed() {
     let v = Vault::new();
+    let memory = v.add(MARK, MARK);
     let first = backup(&v, "first.kwbackup");
     let unknown = person(&v.svc, &v.owner, "kerem", false).principal;
     let second = backup(&v, "second.kwbackup");
@@ -751,13 +756,23 @@ fn principals_the_vault_in_use_never_knew_stay_closed() {
     assert!(revoked(&again.paths.dir, &unknown.id));
     // the administrator in use now has the name of one of them
     let c = open(&live, &r.owner_token);
-    let same = person(&c.s, &c.owner, "Kerem", true).principal;
+    let same = person(&c.s, &c.owner, "Kerem", true);
+    let (same, same_token) = (same.principal, same.token);
     c.s.revoke_principal(&same, &c.owner.id).unwrap();
     c.store.close();
     let target = t.path().join("name");
     let e = restore(&second, &target, &live).err().unwrap();
     assert!(e.to_string().contains("another name"), "{e}");
     assert!(!target.exists());
+    // doing what the refusal says is enough
+    let c = open(&live, &same_token);
+    let free = person(&c.s, &c.owner, "free name", true).principal;
+    c.store.close();
+    let r = restore(&second, &target, &live).unwrap();
+    assert_eq!(r.administrator, "free name");
+    let c = open(&target, &r.owner_token);
+    assert_eq!(c.owner.id, free.id);
+    c.s.get_memory(&c.owner, &v.ws, &memory).unwrap();
 }
 
 /// What was given to people in the copy before the adoption was decided beside the vault in use.

@@ -37,7 +37,7 @@ The closing rows are **new** rows of the append-only ledger `sharing_policy`. Th
 
 **Who goes on with the copy.** The backup gives nobody this right. If every administrator of the backup was revoked since, the restore does not bring one back: it takes over the administrator of the vault in use, with the same identity and grants and a new token. If the vault in use has none either, the owner first recovers **that** vault with the explicit offline command `token reset-owner`. The restore names the administrator in its text output; the JSON output is unchanged and does not. If somebody else in the backup has the same name, the restore is refused and says what to do.
 
-The vault in use may itself go back to an older backup than the one that is restored now. Whom it never knew, person or agent, is revoked: nobody can tell whether they were revoked meanwhile.
+The vault in use may itself go back to an older backup than the one that is restored now. Whom it never knew, person or agent, is revoked: nobody can tell whether they were revoked meanwhile. This is final: they need a new principal under another name.
 
 The right to run a restore rests on access to the files of the vault in use, as `token reset-owner` does (ADR-0022). No password or second secret proves more than that.
 
