@@ -706,6 +706,60 @@ fn a_copy_of_a_revoked_administrator_is_not_adopted() {
     assert_eq!(open(&r.paths.dir, &r.owner_token).owner.id, later.id);
 }
 
+/// The same with a second administrator whom both vaults know, and a token file that does not tell
+/// whose copy it is: that administrator has no token for it, so nobody would.
+#[test]
+fn without_the_token_file_a_revoked_administrator_still_stops_the_adoption() {
+    let v = Vault::new();
+    let other = person(&v.svc, &v.owner, "other", true).principal;
+    let from = backup(&v, "b.kwbackup");
+    let t = TempDir::new().unwrap();
+    let r = restore(&from, &t.path().join("r"), v.dir.path()).unwrap();
+    let intact = restore(&from, &t.path().join("intact"), v.dir.path()).unwrap();
+    for x in [&r, &intact] {
+        std::fs::write(x.paths.owner_token(), "rotated to another file").unwrap();
+    }
+    v.svc.revoke_principal(&other, &v.owner.id).unwrap();
+    v.store.close();
+    assert!(lineage::adopt(&r.paths.dir, v.dir.path()).is_err());
+    // nobody revoked: a token that was rotated to another file does not stand in the way
+    let v = Vault::new();
+    let from = backup(&v, "b.kwbackup");
+    let r = restore(&from, &t.path().join("fine"), v.dir.path()).unwrap();
+    std::fs::remove_file(r.paths.owner_token()).unwrap();
+    v.store.close();
+    lineage::adopt(&r.paths.dir, v.dir.path()).unwrap();
+    assert_eq!(open(&r.paths.dir, &r.owner_token).owner.id, v.owner.id);
+}
+
+/// A backup of the earlier line may hold principals whom the vault in use never knew: it was
+/// restored from an older one. Their revocation is not known either, so they are closed; and a name
+/// they hold is not a reason for an unclear error.
+#[test]
+fn principals_the_vault_in_use_never_knew_stay_closed() {
+    let v = Vault::new();
+    let first = backup(&v, "first.kwbackup");
+    let unknown = person(&v.svc, &v.owner, "kerem", false).principal;
+    let second = backup(&v, "second.kwbackup");
+    v.svc.revoke_principal(&v.owner, &unknown.id).unwrap();
+    let t = TempDir::new().unwrap();
+    let r = restore(&first, &t.path().join("r"), v.dir.path()).unwrap();
+    v.store.close();
+    lineage::adopt(&r.paths.dir, v.dir.path()).unwrap();
+    let live = r.paths.dir.clone();
+    let again = restore(&second, &t.path().join("again"), &live).unwrap();
+    assert!(revoked(&again.paths.dir, &unknown.id));
+    // the administrator in use now has the name of one of them
+    let c = open(&live, &r.owner_token);
+    let same = person(&c.s, &c.owner, "Kerem", true).principal;
+    c.s.revoke_principal(&same, &c.owner.id).unwrap();
+    c.store.close();
+    let target = t.path().join("name");
+    let e = restore(&second, &target, &live).err().unwrap();
+    assert!(e.to_string().contains("another name"), "{e}");
+    assert!(!target.exists());
+}
+
 /// What was given to people in the copy before the adoption was decided beside the vault in use.
 #[test]
 fn an_administrator_made_in_the_copy_ends_with_the_adoption() {

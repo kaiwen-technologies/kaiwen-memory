@@ -145,6 +145,8 @@ Now the right comes from the vault in use only. Tests, all on made-up data. Six 
 | `a_revoked_person_stays_revoked_through_restore_and_adoption` (person, administrator, agent, tokens, sessions) | passed |
 | `only_an_administrator_of_the_vault_in_use_goes_on_with_the_copy` | passed |
 
+A separate agent then checked this fix alone (advisory, read only). It found no way back for an old token and no administrator from the backup. Three gaps at the edge were reproduced and closed: an adoption with a changed token file (`without_the_token_file_…`), and principals or a name that the vault in use never knew because it goes back to an older backup itself (`principals_the_vault_in_use_never_knew_…`). The fourth remark was a sentence of the ADR.
+
 `token reset-owner` is unchanged. It enables the principal `owner` of the vault it is run on, also a revoked one. It is an explicit command of whoever has the files, not a part of a restore.
 
 ## The five light findings that stay

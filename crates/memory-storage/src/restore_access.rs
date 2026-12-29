@@ -22,6 +22,8 @@ struct Admin {
 /// What the vault in use took away from anybody, read in one snapshot of it.
 pub(crate) struct Revocations {
     disabled: Vec<(String, i64)>,
+    /// Everybody it knows, revoked or not.
+    principals: Vec<String>,
     /// Its administrators who are not revoked, `owner` first.
     admins: Vec<Admin>,
     grants: Vec<GrantRow>,
@@ -48,6 +50,7 @@ pub(crate) fn revocations(live: &Connection) -> Result<Revocations, StoreError> 
             "SELECT id, disabled_at_us FROM principals WHERE disabled_at_us IS NOT NULL",
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?,
+        principals: all(live, "SELECT id FROM principals", |r| r.get(0))?,
         admins: all(
             live,
             "SELECT id, name, created_at_us FROM principals
@@ -92,7 +95,17 @@ pub(crate) fn revocations(live: &Connection) -> Result<Revocations, StoreError> 
 /// in use NOW. The backup gives nobody that right, so one whom it knows and who was revoked since
 /// never comes back. One whom it does not know yet, or knows as revoked before the owner enabled
 /// them again, is taken over from the vault in use. Without any the restore is refused.
+///
+/// Whom the vault in use never knew is revoked: it goes back to an older backup than this one, so it
+/// cannot tell whether they were revoked meanwhile.
 pub(crate) fn administrator(c: &Connection, live: &Revocations) -> Result<String, StoreError> {
+    let known = serde_json::json!(live.principals).to_string();
+    c.execute(
+        "UPDATE principals SET disabled_at_us = ?2
+         WHERE disabled_at_us IS NULL AND id NOT IN (SELECT value FROM json_each(?1))",
+        params![known, memory_core::time::now_us()],
+    )
+    .map_err(db_err)?;
     let mut unknown = None;
     for a in &live.admins {
         match enabled_admin(c, &a.id)? {
@@ -113,6 +126,19 @@ pub(crate) fn administrator(c: &Connection, live: &Revocations) -> Result<String
         .map_err(db_err)?;
         return Ok(a.id.clone());
     }
+    let taken: bool = c
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM principals WHERE name = ?1)",
+            [&a.name],
+            |r| r.get(0),
+        )
+        .map_err(db_err)?;
+    if taken {
+        return Err(StoreError::Invalid(format!(
+            "somebody else in the backup is called {:?}, like the administrator of the vault in use: nothing was changed. Make an administrator with another name in the vault in use and repeat the restore",
+            a.name
+        )));
+    }
     c.execute(
         "INSERT INTO principals(id, name, kind, is_admin, token_sha256, created_at_us) VALUES (?1, ?2, 'user', 1, ?3, ?4)",
         params![a.id, a.name, token_hash(&new_token()), a.created_at_us],
@@ -130,15 +156,21 @@ pub(crate) fn administrator(c: &Connection, live: &Revocations) -> Result<String
 }
 
 /// The administrator who goes on when `c` becomes the vault in use: whoever holds the token that the
-/// restore gave out (`holder`, read from its file), or, if the file does not tell, the first one of
-/// both vaults. Revoked in the vault in use: refused, because no other administrator has a token
-/// for this copy.
+/// restore gave out (`holder`, read from its file). Revoked in the vault in use: refused, because no
+/// other administrator has a token for this copy. If the file does not tell, any administrator of
+/// the copy who was revoked may be the holder, so that is refused too.
 pub(crate) fn adopting_administrator(
     c: &Connection,
     live: &Revocations,
     holder: Option<&str>,
 ) -> Result<String, StoreError> {
-    for a in &live.admins {
+    let mut may_hold = true;
+    if holder.is_none() {
+        for (id, _) in &live.disabled {
+            may_hold &= enabled_admin(c, id)? != Some(true);
+        }
+    }
+    for a in live.admins.iter().filter(|_| may_hold) {
         if holder.is_none_or(|h| h == a.id) && enabled_admin(c, &a.id)? == Some(true) {
             return Ok(a.id.clone());
         }
