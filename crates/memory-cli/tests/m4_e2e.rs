@@ -2615,6 +2615,12 @@ fn a_tool_is_connected_again_after_a_restore_and_finds_nothing_open() {
     );
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
     assert!(o.stdout.contains("closed to every agent"), "{}", o.stdout);
+    assert!(
+        o.stdout
+            .contains("Administrator of the restored vault: owner"),
+        "{}",
+        o.stdout
+    );
     v.ok(&["stop"]);
 
     let r = Vault {

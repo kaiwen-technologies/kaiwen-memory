@@ -7,14 +7,23 @@
 
 use crate::migrate::db_err;
 use memory_core::StoreError;
-use rusqlite::{Connection, params};
+use memory_core::ids::{new_token, token_hash};
+use rusqlite::{Connection, OptionalExtension, params};
 
 /// (workspace, principal, read, write, verify, admin)
 type GrantRow = (String, String, i64, i64, i64, i64);
 
+struct Admin {
+    id: String,
+    name: String,
+    created_at_us: i64,
+}
+
 /// What the vault in use took away from anybody, read in one snapshot of it.
 pub(crate) struct Revocations {
     disabled: Vec<(String, i64)>,
+    /// Its administrators who are not revoked, `owner` first.
+    admins: Vec<Admin>,
     grants: Vec<GrantRow>,
     branches: Vec<(String, String)>,
     branch_grants: std::collections::BTreeSet<(String, String, String)>,
@@ -38,6 +47,19 @@ pub(crate) fn revocations(live: &Connection) -> Result<Revocations, StoreError> 
             live,
             "SELECT id, disabled_at_us FROM principals WHERE disabled_at_us IS NOT NULL",
             |r| Ok((r.get(0)?, r.get(1)?)),
+        )?,
+        admins: all(
+            live,
+            "SELECT id, name, created_at_us FROM principals
+             WHERE is_admin = 1 AND kind = 'user' AND disabled_at_us IS NULL
+             ORDER BY (name = 'owner') DESC, created_at_us, id",
+            |r| {
+                Ok(Admin {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    created_at_us: r.get(2)?,
+                })
+            },
         )?,
         grants: all(
             live,
@@ -66,33 +88,79 @@ pub(crate) fn revocations(live: &Connection) -> Result<Revocations, StoreError> 
     })
 }
 
-/// The administrator who goes on with the copy `c`: one whom nobody revoked, neither before the
-/// backup nor in the vault in use since; the first one, `owner`, if there is a choice. Only if every
-/// administrator of the copy was revoked it is one of those, because the data must stay reachable for
-/// whoever owns the files (as with `reset_owner_token`).
+/// The administrator who goes on with a restored copy `c`: one who is an administrator of the vault
+/// in use NOW. The backup gives nobody that right, so one whom it knows and who was revoked since
+/// never comes back. One whom it does not know yet, or knows as revoked before the owner enabled
+/// them again, is taken over from the vault in use. Without any the restore is refused.
 pub(crate) fn administrator(c: &Connection, live: &Revocations) -> Result<String, StoreError> {
-    let admins: Vec<(String, bool)> = c
-        .prepare(
-            "SELECT id, disabled_at_us IS NULL FROM principals WHERE is_admin = 1
-             ORDER BY (name = 'owner') DESC, created_at_us, id",
+    let mut unknown = None;
+    for a in &live.admins {
+        match enabled_admin(c, &a.id)? {
+            Some(true) => return Ok(a.id.clone()),
+            known => unknown = unknown.or(Some((a, known.is_some()))),
+        }
+    }
+    let Some((a, known)) = unknown else {
+        return Err(StoreError::Invalid(
+            "the vault in use has no administrator who is not revoked, so nobody can be given the restored vault: nothing was changed. The owner's offline recovery of the vault in use (`token reset-owner`) comes first".into(),
+        ));
+    };
+    if known {
+        c.execute(
+            "UPDATE principals SET disabled_at_us = NULL WHERE id = ?1",
+            [&a.id],
         )
-        .map_err(db_err)?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-        .map_err(db_err)?
-        .collect::<Result<_, _>>()
         .map_err(db_err)?;
-    let revoked = |id: &str| live.disabled.iter().any(|(x, _)| x == id);
-    admins
-        .iter()
-        .find(|(id, enabled)| *enabled && !revoked(id))
-        .or_else(|| admins.iter().find(|(_, enabled)| *enabled))
-        .or_else(|| admins.first())
-        .map(|(id, _)| id.clone())
-        .ok_or_else(|| StoreError::Invalid("the backup contains no administrator principal".into()))
+        return Ok(a.id.clone());
+    }
+    c.execute(
+        "INSERT INTO principals(id, name, kind, is_admin, token_sha256, created_at_us) VALUES (?1, ?2, 'user', 1, ?3, ?4)",
+        params![a.id, a.name, token_hash(&new_token()), a.created_at_us],
+    )
+    .map_err(db_err)?;
+    for (ws, id, r, w, v, x) in live.grants.iter().filter(|g| g.1 == a.id) {
+        c.execute(
+            "INSERT INTO grants(workspace_id, principal_id, can_read, can_write, can_verify, can_admin)
+             SELECT id, ?2, ?3, ?4, ?5, ?6 FROM workspaces WHERE id = ?1",
+            params![ws, id, r, w, v, x],
+        )
+        .map_err(db_err)?;
+    }
+    Ok(a.id.clone())
+}
+
+/// The administrator who goes on when `c` becomes the vault in use: whoever holds the token that the
+/// restore gave out (`holder`, read from its file), or, if the file does not tell, the first one of
+/// both vaults. Revoked in the vault in use: refused, because no other administrator has a token
+/// for this copy.
+pub(crate) fn adopting_administrator(
+    c: &Connection,
+    live: &Revocations,
+    holder: Option<&str>,
+) -> Result<String, StoreError> {
+    for a in &live.admins {
+        if holder.is_none_or(|h| h == a.id) && enabled_admin(c, &a.id)? == Some(true) {
+            return Ok(a.id.clone());
+        }
+    }
+    Err(StoreError::Invalid(
+        "the administrator of the restored copy is not an administrator of the vault in use any more: nothing was changed. Repeat the restore into another directory; it goes to an administrator who is in use".into(),
+    ))
+}
+
+/// `None`: `c` does not know this administrator. Otherwise whether they are not revoked there.
+fn enabled_admin(c: &Connection, id: &str) -> Result<Option<bool>, StoreError> {
+    c.query_row(
+        "SELECT disabled_at_us IS NULL FROM principals WHERE id = ?1 AND is_admin = 1",
+        [id],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(db_err)
 }
 
 /// Close `c` to every agent, and take over what the vault in use took away from people. `owner` is
-/// the [`administrator`] who goes on with it: it is never locked out. Runs in the transaction of the restore or
+/// the administrator who goes on with it, one of the vault in use: it is never locked out. Runs in the transaction of the restore or
 /// of the adoption, before the copy can be opened or used; a repeat adds nothing.
 pub(crate) fn close(
     c: &Connection,
@@ -101,23 +169,47 @@ pub(crate) fn close(
     now_us: i64,
 ) -> Result<(), StoreError> {
     let run = |sql: &str, p: &[&dyn rusqlite::ToSql]| c.execute(sql, p).map(drop).map_err(db_err);
-    // 1. whoever was revoked stays revoked, except the one administrator who is left
-    run(
-        "UPDATE principals SET disabled_at_us = NULL WHERE id = ?1",
-        &[&owner],
-    )?;
+    // 1. whoever was revoked stays revoked, and an administrator is one of the vault in use
     for (id, at) in &live.disabled {
         run(
-            "UPDATE principals SET disabled_at_us = ?2 WHERE id = ?1 AND id <> ?3 AND disabled_at_us IS NULL",
-            params![id, at, owner],
+            "UPDATE principals SET disabled_at_us = ?2 WHERE id = ?1 AND disabled_at_us IS NULL",
+            params![id, at],
         )?;
     }
+    let in_use: Vec<&str> = live.admins.iter().map(|a| a.id.as_str()).collect();
+    let in_use = serde_json::json!(in_use).to_string();
+    run(
+        "UPDATE principals SET disabled_at_us = ?2
+         WHERE is_admin = 1 AND disabled_at_us IS NULL AND id NOT IN (SELECT value FROM json_each(?1))",
+        params![in_use, now_us],
+    )?;
     // 2. agents have no grant; a person has no more than in the vault in use
     run(
         "UPDATE grants SET can_read = 0, can_write = 0, can_verify = 0, can_admin = 0
          WHERE principal_id IN (SELECT id FROM principals WHERE kind = 'agent')",
         &[],
     )?;
+    let known: std::collections::BTreeSet<(&str, &str)> = live
+        .grants
+        .iter()
+        .map(|g| (g.0.as_str(), g.1.as_str()))
+        .collect();
+    let given: Vec<(String, String)> = c
+        .prepare("SELECT workspace_id, principal_id FROM grants WHERE principal_id <> ?1")
+        .map_err(db_err)?
+        .query_map([owner], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(db_err)?
+        .collect::<Result<_, _>>()
+        .map_err(db_err)?;
+    for (ws, id) in &given {
+        if !known.contains(&(ws, id)) {
+            run(
+                "UPDATE grants SET can_read = 0, can_write = 0, can_verify = 0, can_admin = 0
+                 WHERE workspace_id = ?1 AND principal_id = ?2",
+                params![ws, id],
+            )?;
+        }
+    }
     for (ws, id, r, w, v, a) in &live.grants {
         run(
             "UPDATE grants SET can_read = MIN(can_read, ?3), can_write = MIN(can_write, ?4),

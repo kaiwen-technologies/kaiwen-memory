@@ -591,6 +591,17 @@ pub fn adopt(candidate: &Path, current: &Path) -> Result<Adoption, StoreError> {
             "the candidate is not a restore of the lineage in use at a position on its ledger chain: only a direct, verified child can be adopted; diverged histories are never merged",
         ));
     }
+    // whoever goes on with the copy has to be an administrator of the vault in use now. Both
+    // daemons are stopped: nothing is given or taken away while this is read
+    let live = crate::restore_access::revocations(&cur.conn)?;
+    let holder: Option<String> = std::fs::read_to_string(c.paths.owner_token())
+        .ok()
+        .and_then(|t| {
+            let hash = memory_core::ids::token_hash(t.trim());
+            let q = "SELECT id FROM principals WHERE token_sha256 = ?1";
+            c.conn.query_row(q, [hash], |r| r.get(0)).ok()
+        });
+    let owner = crate::restore_access::adopting_administrator(&c.conn, &live, holder.as_deref())?;
     let theirs = cur_ledger.obligations()?;
     let ours = l.obligations()?;
     if let Some(x) = theirs
@@ -633,9 +644,6 @@ pub fn adopt(candidate: &Path, current: &Path) -> Result<Adoption, StoreError> {
     let (mut applied, mut retired) = (0u64, 0u64);
     {
         let tx = c.conn.unchecked_transaction().map_err(db_err)?;
-        // both daemons are stopped: nothing is given or taken away while this is read
-        let live = crate::restore_access::revocations(&cur.conn)?;
-        let owner = crate::restore_access::administrator(&tx, &live)?;
         for e in l.obligations()?.values() {
             let skip: bool = tx
                 .query_row(

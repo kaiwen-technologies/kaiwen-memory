@@ -30,9 +30,16 @@ After a restore no agent has any access. It does not matter what the backup allo
 | Active sessions of agents | `interrupted` |
 | Records, history, checkpoints, sessions, events | kept |
 | Access of people | kept, but never more than in the vault in use |
-| The administrator who goes on with the copy | full access: the first one whom nobody revoked, `owner` if there is a choice. Only if every administrator in the backup was revoked, one of them is enabled again, so that the data stays reachable |
+| Administrators | only one of the vault in use **now** goes on with the copy and gets the new token (`owner` if there is a choice). Every other administrator of the backup who is not one now is revoked |
+| No administrator in use | the restore is refused, nothing is made |
 
 The closing rows are **new** rows of the append-only ledger `sharing_policy`. The earlier decisions stay readable as history and give nothing. Everything is written in the one transaction that rewrites the copy, before it can be opened.
+
+**Who goes on with the copy.** The backup gives nobody this right. If every administrator of the backup was revoked since, the restore does not bring one back: it takes over the administrator of the vault in use, with the same identity and grants and a new token. If the vault in use has none either, the owner first recovers **that** vault with the explicit offline command `token reset-owner`. The restore names the administrator in its output.
+
+The right to run a restore rests on access to the files of the vault in use, as `token reset-owner` does (ADR-0022). No password or second secret proves more than that.
+
+At the adoption the holder of the token that the restore gave out has to be an administrator of the vault in use still. Otherwise the adoption is refused before anything is written, and the restore is repeated. An administrator who was made in the copy only is revoked, and people get no more than the vault in use gives them.
 
 **Adoption closes again.** `lineage adopt` makes the copy the vault in use. Between the restore and the adoption the owner may have revoked something in the other vault, or opened something in the copy. The same rules run again in the transaction of the adoption. So tools are connected **after** the adoption.
 

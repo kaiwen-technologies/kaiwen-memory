@@ -514,23 +514,43 @@ fn a_checkpoint_from_before_the_adoption_is_shared_with_nobody_after_it() {
     }
 }
 
-/// Of the administrators the one goes on whom nobody revoked. Only if none is left it is a revoked
-/// one, so that the data stays reachable.
+// ------------------------------------------------------------------------ administrators
+
+fn revoked(dir: &Path, id: &str) -> bool {
+    let q = "SELECT disabled_at_us IS NOT NULL FROM principals WHERE id = ";
+    sql(dir, &format!("{q}'{id}'")) == 1
+}
+
+fn person(
+    s: &MemoryService<SqliteStore>,
+    by: &Principal,
+    name: &str,
+    admin: bool,
+) -> PrincipalCreated {
+    s.create_principal(by, name, PrincipalKind::User, admin)
+        .unwrap()
+}
+
+/// A vault whose only administrator of the backup, `owner`, was revoked since by a later one.
+fn owner_replaced() -> (Open, PrincipalCreated, String) {
+    let o = all_open();
+    let old = o.v.svc.rotate_token(&o.v.owner, &o.v.owner.id).unwrap();
+    let later = person(&o.v.svc, &o.v.owner, "later", true);
+    let s = &o.v.svc;
+    s.set_grant(&later.principal, &o.v.ws, &later.principal.id, Grant::FULL)
+        .unwrap();
+    s.revoke_principal(&later.principal, &o.v.owner.id).unwrap();
+    (o, later, old.token)
+}
+
+/// Whoever is an administrator of the vault in use now goes on with the copy, and nobody else. The
+/// backup is no source of that right.
 #[test]
-fn a_revoked_administrator_does_not_come_back_as_the_owner() {
-    let disabled = |dir: &Path, id: &str| {
-        sql(
-            dir,
-            &format!("SELECT disabled_at_us IS NOT NULL FROM principals WHERE id = '{id}'"),
-        ) == 1
-    };
+fn only_an_administrator_of_the_vault_in_use_goes_on_with_the_copy() {
     let t = TempDir::new().unwrap();
     for before_the_backup in [false, true] {
         let v = Vault::new();
-        let made = v
-            .svc
-            .create_principal(&v.owner, "other", PrincipalKind::User, true);
-        let other = made.unwrap().principal;
+        let other = person(&v.svc, &v.owner, "other", true).principal;
         if before_the_backup {
             v.svc.revoke_principal(&other, &v.owner.id).unwrap();
         }
@@ -541,20 +561,215 @@ fn a_revoked_administrator_does_not_come_back_as_the_owner() {
         let target = t.path().join(format!("a{before_the_backup}"));
         let r = restore(&from, &target, v.dir.path()).unwrap();
         assert_eq!(open(&target, &r.owner_token).owner.id, other.id);
-        assert!(disabled(&target, &v.owner.id));
+        assert!(revoked(&target, &v.owner.id));
     }
-    // the only administrator of the backup was revoked since
+}
+
+/// Every administrator of the backup was revoked: none of them comes back. The one of the vault in
+/// use, whom the backup does not know, goes on and reaches the data.
+#[test]
+fn a_backup_with_revoked_administrators_only_goes_to_the_one_in_use() {
+    let (o, later, old_token) = owner_replaced();
+    let ws = o.v.ws.as_str();
+    let t = TempDir::new().unwrap();
+    let r = restore(&o.backup, &t.path().join("r"), o.v.dir.path()).unwrap();
+    let c = open(&r.paths.dir, &r.owner_token);
+    assert_eq!(c.owner.id, later.principal.id);
+    assert!(c.owner.is_admin && c.owner.kind == PrincipalKind::User);
+    // the revoked one: no token, no new token, no way to write
+    assert!(revoked(&c.dir, &o.v.owner.id));
+    assert!(c.s.authenticate(&old_token).is_err());
+    assert!(c.s.rotate_token(&c.owner, &o.v.owner.id).is_err());
+    assert!(
+        c.s.create_memory(&o.v.owner, ws, new("t", "x"), None)
+            .is_err()
+    );
+    // nor does an old token of the one who goes on work
+    assert!(c.s.authenticate(&later.token).is_err());
+    // the data is reachable, also for writing
+    let found = c.s.get_memory(&c.owner, ws, &o.memory).unwrap();
+    assert_eq!(found.body.content, MARK);
+    c.s.create_memory(&c.owner, ws, new("t", "x"), None)
+        .unwrap();
+    assert!(c.s.authenticate(&o.token).is_err());
+    // the adoption keeps it so
+    o.v.store.close();
+    c.store.close();
+    lineage::adopt(&c.dir, o.v.dir.path()).unwrap();
+    assert!(revoked(&c.dir, &o.v.owner.id));
+    assert_eq!(open(&c.dir, &r.owner_token).owner.id, later.principal.id);
+}
+
+/// No administrator in use: nobody is chosen, nothing is made.
+#[test]
+fn without_an_administrator_in_use_a_restore_is_refused() {
     let v = Vault::new();
     let from = backup(&v, "b.kwbackup");
-    let made = v
-        .svc
-        .create_principal(&v.owner, "later", PrincipalKind::User, true);
-    v.svc
-        .revoke_principal(&made.unwrap().principal, &v.owner.id)
-        .unwrap();
-    let target = t.path().join("only");
+    v.store.close();
+    let db = VaultPaths::new(v.dir.path()).db();
+    let c = rusqlite::Connection::open(db).unwrap();
+    c.execute(
+        "UPDATE principals SET disabled_at_us = 1 WHERE is_admin = 1",
+        [],
+    )
+    .unwrap();
+    drop(c);
+    let t = TempDir::new().unwrap();
+    let target = t.path().join("r");
+    let e = restore(&from, &target, v.dir.path()).err().unwrap();
+    assert!(e.to_string().contains("no administrator"), "{e}");
+    assert!(!target.exists());
+    assert!(revoked(v.dir.path(), &v.owner.id));
+    // the owner's explicit, offline recovery of the vault in use is the way out
+    memory_storage::reset_owner_token(&VaultPaths::new(v.dir.path())).unwrap();
     let r = restore(&from, &target, v.dir.path()).unwrap();
     assert_eq!(open(&target, &r.owner_token).owner.id, v.owner.id);
+}
+
+/// People, an agent and an administrator who were revoked stay revoked, with their sessions.
+#[test]
+fn a_revoked_person_stays_revoked_through_restore_and_adoption() {
+    let v = Vault::new();
+    let ws = v.ws.as_str();
+    let made: Vec<_> = [("person", false), ("admin", true)]
+        .into_iter()
+        .map(|(name, admin)| person(&v.svc, &v.owner, name, admin))
+        .collect();
+    for p in &made {
+        v.svc
+            .set_grant(&v.owner, ws, &p.principal.id, Grant::FULL)
+            .unwrap();
+        v.svc
+            .create_session(&p.principal, ws, None, "test")
+            .unwrap();
+    }
+    let agent_token = v.svc.rotate_token(&v.owner, &v.agent.id).unwrap().token;
+    let from = backup(&v, "b.kwbackup");
+    let mut all: Vec<_> = made
+        .iter()
+        .map(|p| (p.principal.id.clone(), p.token.clone()))
+        .collect();
+    all.push((v.agent.id.clone(), agent_token));
+    for (id, _) in &all {
+        v.svc.revoke_principal(&v.owner, id).unwrap();
+    }
+    let t = TempDir::new().unwrap();
+    let r = restore(&from, &t.path().join("r"), v.dir.path()).unwrap();
+    v.store.close();
+    for adopted in [false, true] {
+        if adopted {
+            lineage::adopt(&r.paths.dir, v.dir.path()).unwrap();
+        }
+        let c = open(&r.paths.dir, &r.owner_token);
+        for (id, token) in &all {
+            assert!(revoked(&c.dir, id));
+            assert!(c.s.authenticate(token).is_err());
+            assert!(c.s.rotate_token(&c.owner, id).is_err());
+        }
+        for p in &made {
+            let write = c.s.create_memory(&p.principal, ws, new("t", "x"), None);
+            assert!(write.is_err(), "{}", p.principal.name);
+        }
+        c.store.close();
+    }
+}
+
+/// The administrator who restored was revoked before the adoption: the copy does not become the
+/// vault in use. A repeated restore goes to the administrator who is left.
+#[test]
+fn a_copy_of_a_revoked_administrator_is_not_adopted() {
+    let o = all_open();
+    let t = TempDir::new().unwrap();
+    let r = restore(&o.backup, &t.path().join("r"), o.v.dir.path()).unwrap();
+    // the copy knows another administrator, made there and nowhere else
+    let c = open(&r.paths.dir, &r.owner_token);
+    person(&c.s, &c.owner, "made in the copy", true);
+    c.store.close();
+    let later = person(&o.v.svc, &o.v.owner, "later", true).principal;
+    o.v.svc.revoke_principal(&later, &o.v.owner.id).unwrap();
+    o.v.store.close();
+    for _ in 0..2 {
+        let e = lineage::adopt(&r.paths.dir, o.v.dir.path()).unwrap_err();
+        assert!(e.to_string().contains("administrator"), "{e}");
+        assert!(
+            anchor::status(o.v.dir.path())
+                .unwrap()
+                .refusal(true)
+                .is_none()
+        );
+    }
+    // a lost or replaced token file does not help the copy either
+    std::fs::remove_file(r.paths.owner_token()).unwrap();
+    assert!(lineage::adopt(&r.paths.dir, o.v.dir.path()).is_err());
+    let r = restore(&o.backup, &t.path().join("again"), o.v.dir.path()).unwrap();
+    lineage::adopt(&r.paths.dir, o.v.dir.path()).unwrap();
+    assert_eq!(open(&r.paths.dir, &r.owner_token).owner.id, later.id);
+}
+
+/// What was given to people in the copy before the adoption was decided beside the vault in use.
+#[test]
+fn an_administrator_made_in_the_copy_ends_with_the_adoption() {
+    let o = all_open();
+    let ws = o.v.ws.as_str();
+    let t = TempDir::new().unwrap();
+    let r = restore(&o.backup, &t.path().join("r"), o.v.dir.path()).unwrap();
+    let c = open(&r.paths.dir, &r.owner_token);
+    let admin = person(&c.s, &c.owner, "admin of the copy", true);
+    let reader = person(&c.s, &c.owner, "reader of the copy", false);
+    c.s.set_grant(&c.owner, ws, &reader.principal.id, Grant::FULL)
+        .unwrap();
+    c.s.get_memory(&reader.principal, ws, &o.memory).unwrap();
+    c.store.close();
+    o.v.store.close();
+    lineage::adopt(&c.dir, o.v.dir.path()).unwrap();
+    let c = open(&c.dir, &r.owner_token);
+    assert!(c.s.authenticate(&admin.token).is_err());
+    let p = c.s.authenticate(&reader.token).unwrap();
+    assert!(c.s.get_memory(&p, ws, &o.memory).is_err());
+    c.s.create_memory(&c.owner, ws, new("t", "x"), None)
+        .unwrap();
+}
+
+/// The recovery through the administrator in use fails or is interrupted: nobody has come back, and
+/// the repeat gives the same result.
+#[test]
+fn an_interrupted_recovery_brings_no_revoked_administrator_back() {
+    let (o, later, _) = owner_replaced();
+    let t = TempDir::new().unwrap();
+    for (n, step) in STEPS.into_iter().enumerate() {
+        let target = t.path().join(format!("r{n}"));
+        let fail = move || Err(StoreError::Internal("stopped here".into()));
+        inject_restore_hook(&target, step, Box::new(fail));
+        assert!(restore(&o.backup, &target, o.v.dir.path()).is_err());
+        assert!(revoked(o.v.dir.path(), &o.v.owner.id));
+        assert!(!target.join("vault.db").exists());
+        // killed at the same step
+        kill_at(&o, &target, n);
+        assert!(refuse_interrupted_restore(&VaultPaths::new(&target)).is_err());
+        let r = restore(&o.backup, &target, o.v.dir.path()).unwrap();
+        assert!(revoked(&target, &o.v.owner.id), "{step:?}");
+        let c = open(&target, &r.owner_token);
+        assert_eq!(c.owner.id, later.principal.id, "{step:?}");
+    }
+}
+
+/// A new token is not dead because the one before it had expired.
+#[test]
+fn an_expired_token_of_the_owner_does_not_lock_the_restored_vault() {
+    let v = Vault::new();
+    let from = backup(&v, "b.kwbackup");
+    let edit = |db: PathBuf| {
+        let c = rusqlite::Connection::open(db).unwrap();
+        let q = "UPDATE principals SET token_expires_at_us = 1 WHERE name = 'owner'";
+        c.execute(q, []).unwrap();
+    };
+    edit(VaultPaths::new(v.dir.path()).db());
+    let expired = backup(&v, "expired.kwbackup");
+    let t = TempDir::new().unwrap();
+    for (n, b) in [from, expired].iter().enumerate() {
+        let r = restore(b, &t.path().join(format!("r{n}")), v.dir.path()).unwrap();
+        assert_eq!(open(&r.paths.dir, &r.owner_token).owner.id, v.owner.id);
+    }
 }
 
 // ------------------------------------------------------------------------ failure and recovery
@@ -938,4 +1153,54 @@ fn limitation_a_copy_deleted_after_its_adoption_leaves_no_vault_to_restore_again
         "{e:?}"
     );
     assert!(lineage::select(o.v.dir.path(), None).is_err());
+}
+
+/// Not properties to keep, but what a user has to be told: neither the vault that was replaced nor a
+/// plain copy of the directory is a restore, and both still hold the permissions of their time.
+#[test]
+fn limitation_a_replaced_vault_and_a_plain_copy_keep_their_permissions() {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().flatten() {
+            let to = to.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                copy(&e.path(), &to);
+            } else if e.file_name() != "daemon.lock" {
+                std::fs::copy(e.path(), to).unwrap();
+            }
+        }
+    }
+    let o = all_open();
+    let t = TempDir::new().unwrap();
+    let owner =
+        o.v.svc
+            .rotate_token(&o.v.owner, &o.v.owner.id)
+            .unwrap()
+            .token;
+    let works = |dir: &Path| {
+        let c = open(dir, &owner);
+        let agent = c.s.authenticate(&o.token);
+        let reads = agent.is_ok_and(|a| c.s.get_memory(&a, &o.v.ws, &o.memory).is_ok());
+        c.store.close();
+        reads
+    };
+    // a plain copy: a revocation after it leaves no trace that the copy could be compared with
+    o.v.store.close();
+    let plain = t.path().join("plain");
+    copy(o.v.dir.path(), &plain);
+    let c = open(o.v.dir.path(), &owner);
+    c.s.revoke_principal(&c.owner, &o.v.agent.id).unwrap();
+    c.store.close();
+    assert!(!works(o.v.dir.path()));
+    assert!(works(&plain));
+    // the replaced vault opens as before; it only cannot be the base of a restore
+    let r = restore(&o.backup, &t.path().join("r"), &plain).unwrap();
+    lineage::adopt(&r.paths.dir, &plain).unwrap();
+    assert!(works(&plain));
+    let state = anchor::status(&plain).unwrap();
+    assert!(matches!(
+        state.authority,
+        anchor::AuthorityState::NotAuthoritative(_)
+    ));
+    assert!(restore(&o.backup, &t.path().join("again"), &plain).is_err());
 }

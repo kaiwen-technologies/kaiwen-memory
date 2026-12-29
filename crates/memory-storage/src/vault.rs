@@ -596,6 +596,8 @@ pub struct Restored {
     pub vault_id: String,
     pub schema_version: u32,
     pub owner_token: String,
+    /// Name of the administrator who goes on with the copy and whom the token belongs to.
+    pub administrator: String,
     pub token_path: PathBuf,
     pub paths: VaultPaths,
 }
@@ -1318,6 +1320,7 @@ fn restore_reserved(
     std::fs::copy(backup, paths.db())
         .map_err(|e| StoreError::Internal(format!("copy failed: {e}")))?;
     at(&paths.dir, RestoreStep::Copied)?;
+    let administrator: String;
     let mut conn = Connection::open(paths.db()).map_err(db_err)?;
     apply_pragmas(&conn, Duration::from_secs(5), false)?;
     migrate::apply(&mut conn)?;
@@ -1343,10 +1346,18 @@ fn restore_reserved(
         }
         let owner = crate::restore_access::administrator(&tx, &snap.revocations)?;
         tx.execute(
-            "UPDATE principals SET token_sha256 = ?2 WHERE id = ?1",
-            params![owner, token_hash(&token)],
+            // a new token: that the one before it had expired says nothing about it
+            "UPDATE principals SET token_sha256 = ?2,
+                 token_expires_at_us = CASE WHEN token_expires_at_us > ?3 THEN token_expires_at_us END
+             WHERE id = ?1",
+            params![owner, token_hash(&token), now_us()],
         )
         .map_err(db_err)?;
+        administrator = tx
+            .query_row("SELECT name FROM principals WHERE id = ?1", [&owner], |r| {
+                r.get(0)
+            })
+            .map_err(db_err)?;
         // nor is anything an agent was allowed: what was revoked since the backup was made would be
         // current again (ADR-0067)
         crate::restore_access::close(&tx, &owner, &snap.revocations, now_us())?;
@@ -1534,6 +1545,7 @@ fn restore_reserved(
             vault_id,
             schema_version: schema,
             owner_token: token,
+            administrator,
             token_path: paths.owner_token(),
             paths: paths.clone(),
         },

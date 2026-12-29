@@ -67,7 +67,8 @@ A future transfer of the notes has to add these in the same change:
 | Waiting event of an agent | processed | held for the owner |
 | Active session of an agent | active | interrupted |
 | Grant of a person | as in the backup | never more than in the vault in use |
-| Data, history, owner | kept | kept |
+| Administrator who gets the new token | the one named `owner` in the backup, revoked or not | an administrator of the vault in use now |
+| Data and history | kept | kept |
 
 ## Life cycle of a restore
 
@@ -114,13 +115,72 @@ A separate agent read the change and ran nothing. It found no way in for an agen
 |---|---|---|
 | A checkpoint that a tool wrote in the copy **before** the adoption stayed shared after it | the time of the adoption counts too, also after an interrupted one | `a_checkpoint_from_before_the_adoption_…` |
 | A repeat could delete a foreign file whose name starts like one of ours (`vault.db-….kwbackup`), or the ledger given to it | exact names only; a given ledger inside the target is refused | `a_repeat_deletes_only_…`, `neither_the_vault_…` |
-| A revoked administrator `owner` came back, or the restore gave a token that did not work | an administrator whom nobody revoked goes on | `a_revoked_administrator_…` |
+| A revoked administrator `owner` came back, or the restore gave a token that did not work | only an administrator of the vault in use goes on (see the next section) | `only_an_administrator_…` |
 
 Of the seven light findings two were fixed: a file system without locks no longer leaves a marker behind (not tested: no such file system here), and `connect` says when an earlier principal holds the name. The other five are limits and are written in the ADR.
 
+## Administrators after a restore (2026-12-29)
+
+The first version enabled a revoked administrator again if the backup had no other. The maintainer did not accept that. What it was:
+
+| Question | Answer from the code of `f854dad` (`restore_access::administrator`) |
+|---|---|
+| Which principal | a person with administration (`kind = 'user'`, `is_admin = 1`), by preference the one named `owner`. Never an agent: the schema forbids an agent with administration |
+| What it got back | everything an administrator may do, in every workspace |
+| Old token or session | stayed dead; it got a new token, written to `credentials/owner.token` of the copy |
+| Proof that it is the owner | none, beyond access to the files |
+| Could a revoked or hostile one use it | not from outside: it needs the files. But the identity the owner had revoked was an administrator again |
+| Is there an owner recovery | yes: `token reset-owner`, explicit, offline, with the exclusive lock |
+
+Now the right comes from the vault in use only. Tests, all on made-up data. Six of the eight failed on `f854dad`:
+
+| Test | On `f854dad` |
+|---|---|
+| `a_backup_with_revoked_administrators_only_goes_to_the_one_in_use` | failed: the revoked owner came back |
+| `without_an_administrator_in_use_a_restore_is_refused` | failed: the restore went through |
+| `a_copy_of_a_revoked_administrator_is_not_adopted` | failed: it was adopted |
+| `an_administrator_made_in_the_copy_ends_with_the_adoption` | failed: it stayed |
+| `an_interrupted_recovery_brings_no_revoked_administrator_back` (fails and is killed at each of eight steps) | failed |
+| `an_expired_token_of_the_owner_does_not_lock_the_restored_vault` | failed: the new token was dead |
+| `a_revoked_person_stays_revoked_through_restore_and_adoption` (person, administrator, agent, tokens, sessions) | passed |
+| `only_an_administrator_of_the_vault_in_use_goes_on_with_the_copy` | passed |
+
+`token reset-owner` is unchanged. It enables the principal `owner` of the vault it is run on, also a revoked one. It is an explicit command of whoever has the files, not a part of a restore.
+
+## The five light findings that stay
+
+| No. | Where | When | Effect | Data loss or more rights | Blocks a first version |
+|---|---|---|---|---|---|
+| L1 | `anchor.rs` `create_identity`, `inbox.rs` `checkpoint_privacy!` | a checkpoint was made while the clock was far ahead | later checkpoints count as `local_only` until that time; a handoff to another tool fails | no; closes too much | no |
+| L2 | `overlay.rs` `Overlay::label` | the owner shares a record of `main` again **and** opens a branch to an agent | the text of that record on the branch follows its earlier label there | no loss. The agent may read a second wording of a record it was given, on a branch it was given. Two decisions of the owner are needed | no: no operation of the API or CLI reaches branches. **To be settled before branches are exposed** |
+| L3 | `service_m3.rs` `set_sharing` | a record exists on a branch only | it cannot be shared again before a merge | no; closes too much | no, same reason |
+| L4 | `service_m3.rs` `may_see`, `branch_access.rs` `visible` | the owner opens the **earlier** principal again, with grant, destination and project | it reads its own checkpoints and the branches it made | no loss. Only its own text, only in projects it was given. A revoked principal cannot be opened again | no: `connect` always makes a new principal |
+| L5 | `vault.rs` `restore_reserved`, `Reservation::release` | killed or stuck between the anchor and the marker | one unused anchor file. If the authority reference is lost too, `lineage select` refuses instead of guessing | no | no |
+
+The weight was judged again with the question whether rights come back. L2 and L4 are the only ones that touch reading. Neither opens anything without a new decision of the owner, so they stay light.
+
+## Old vaults, plain copies and older programs
+
+| Case | What stops it | What does not |
+|---|---|---|
+| **Older program**, before schema 20 | refuses the vault: "newer than this build supports" (`migrate.rs`) | |
+| **Older program** with schema 20 (`main` before R2) | the closed grants, destinations and labels hold there too, because they are ordinary rows | it does not know project scopes: a tool that was connected again sees every project. It reads the stored label of a checkpoint and not the cut-off. A restore with it follows the old rules |
+| **The replaced vault** | it cannot be the base of a restore or an adoption (`LINEAGE_NOT_AUTHORITATIVE`); `lineage status` says that it is not in use | it opens. Its own tokens and permissions work on its own data. Nothing new gets into it. Test: `limitation_a_replaced_vault_and_a_plain_copy_…` |
+| **Plain copy or disk image of the directory** | if the ledger moved since (a redaction, an adoption), the anchor outside the directory shows it and the start is refused (`LEDGER_ROLLED_BACK`) | a revocation is not in the ledger. A copy from before a revocation opens with the revoked permission. Same test |
+| **Whole disk or user profile set back** | nothing on this computer can tell | outside the security model of ADR-0053; its test `limitation_a_joint_rollback_…` shows it. **Not solved** |
+
+What a first version has to tell its users:
+
+1. Go back with `restore` and never by copying the folder.
+2. After the adoption keep the replaced folder closed, or delete it yourself when you no longer need it. It may hold text that was redacted later.
+3. After a folder or disk was set back: check the connected tools and revoke them again.
+4. Do not open a vault with an older program after the update.
+
+A small addition with existing means is possible later: the service could refuse agents while `lineage status` says that the vault is not in use. It is not built, because it changes what the start does.
+
 ## Existing tests that changed
 
-Two tests expected that the permissions of the backup count after a restore. They now expect the new rule, because the maintainer chose it: `a_restored_vault_answers_from_its_own_ledger` (labels and destinations) and `a_restored_vault_never_writes_an_identity_its_reference_completed` (the agent gets its grant again before the check of its consent). No other existing test was changed.
+Two older tests expected that the permissions of the backup count after a restore. They now expect the new rule, because the maintainer chose it: `a_restored_vault_answers_from_its_own_ledger` (labels and destinations) and `a_restored_vault_never_writes_an_identity_its_reference_completed` (the agent gets its grant again before the check of its consent). No other existing test was changed.
 
 ## Open points
 

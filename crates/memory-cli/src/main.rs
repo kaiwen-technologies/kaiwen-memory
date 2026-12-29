@@ -778,6 +778,7 @@ fn cmd_restore(ctx: &Ctx, a: &[String]) -> R {
                 "Purge ledger verified against the live vault (lineage {}, the one in use) through ledger record {} ({} redaction(s) in the vault at the snapshot); {} redaction(s) applied to the restore. Redactions made after that ledger position are NOT included.{} Ledger durability: {}.
 The restored directory is a NEW lineage {} and is NOT the vault in use until you adopt it: kaiwen-memory lineage adopt --dir <restored dir> --from <vault in use>
 Restored into {}
+Administrator of the restored vault: {} (an administrator of the vault in use now; a revoked one does not come back)
 New owner token file: {} (credentials are never restored; all old tokens are invalid)
 Agent access: closed to every agent (ADR-0067). What the backup allowed is history only; connect each tool again after the adoption.
 Next: kaiwen-memory start --dir {}",
@@ -793,6 +794,7 @@ Next: kaiwen-memory start --dir {}",
                 protection.ledger_durability,
                 protection.lineage_id,
                 target.display(),
+                r.administrator,
                 r.token_path.display(),
                 target.display()
             )
