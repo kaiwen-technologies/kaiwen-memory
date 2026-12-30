@@ -343,12 +343,16 @@ fn a_restored_vault_answers_from_its_own_ledger() {
     let cfg = VaultConfig::default();
     let restored = SqliteStore::open(StoreOptions::new(&dest, &cfg).unwrap()).unwrap();
     let routes = restored.sharing_routes(&v.ws).unwrap();
-    assert_eq!(routes.revision, full.revision);
-    assert_eq!(routes.bindings, full.bindings);
+    // nor does what the backup shared come back (ADR-0067): its rows stay, closing ones follow
+    assert_eq!(full.label(&a), Privacy::Shareable);
+    assert!(routes.revision > full.revision);
+    assert!(!full.bindings.is_empty());
+    assert!(full.bindings.keys().eq(routes.bindings.keys()));
+    assert!(routes.bindings.values().all(|b| b == "none"));
     for id in [&a, &b] {
         assert_eq!(
             restored.sharing_label(&v.ws, id, routes.revision).unwrap(),
-            full.label(id)
+            Privacy::LocalOnly
         );
     }
 }

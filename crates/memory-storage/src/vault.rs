@@ -337,7 +337,7 @@ pub fn init_vault(dir: &Path, opts: &InitOptions) -> Result<Initialized, StoreEr
 pub fn refuse_interrupted_restore(paths: &VaultPaths) -> Result<(), StoreError> {
     if paths.dir.join(RESTORE_MARKER).exists() {
         return Err(StoreError::Invalid(format!(
-            "{} holds a restore that was interrupted or is still running: it is not a vault. Remove the directory and restore again",
+            "{} holds a restore that was interrupted or is still running: it is not a vault. Repeat the restore into it (what the interrupted one left is cleared), or remove the directory",
             paths.dir.display()
         )));
     }
@@ -596,6 +596,8 @@ pub struct Restored {
     pub vault_id: String,
     pub schema_version: u32,
     pub owner_token: String,
+    /// Name of the administrator who goes on with the copy and whom the token belongs to.
+    pub administrator: String,
     pub token_path: PathBuf,
     pub paths: VaultPaths,
 }
@@ -658,6 +660,48 @@ pub struct RestoreRequest<'a> {
     pub ledger: Option<&'a Path>,
 }
 
+/// Where a restore can stop.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RestoreStep {
+    /// The directory is reserved, the backup is not looked at yet.
+    Reserved,
+    /// Backup, vault in use and ledger are verified; nothing is copied.
+    Verified,
+    /// The database is copied as it was in the backup, open permissions included.
+    Copied,
+    /// Everything is rewritten, not committed.
+    Rewritten,
+    Committed,
+    /// The ledger is written.
+    Recorded,
+    /// Every file is there, the anchor is not.
+    Complete,
+    /// Only the marker is left.
+    Anchored,
+}
+
+type RestoreHook = Box<dyn FnOnce() -> Result<(), StoreError> + Send>;
+static RESTORE_HOOKS: std::sync::Mutex<Vec<(PathBuf, RestoreStep, RestoreHook)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Test seam: run `f` once when the restore into `target` reaches `step`: to fail there, to end the
+/// process there, or to change something at that moment.
+#[doc(hidden)]
+pub fn inject_restore_hook(target: &Path, step: RestoreStep, f: RestoreHook) {
+    let mut hooks = RESTORE_HOOKS.lock().unwrap_or_else(|e| e.into_inner());
+    hooks.push((target.to_path_buf(), step, f));
+}
+
+fn at(target: &Path, step: RestoreStep) -> Result<(), StoreError> {
+    let hook = {
+        let mut hooks = RESTORE_HOOKS.lock().unwrap_or_else(|e| e.into_inner());
+        let found = hooks.iter().position(|h| h.0 == target && h.1 == step);
+        found.map(|i| hooks.swap_remove(i).2)
+    };
+    hook.map_or(Ok(()), |f| f())
+}
+
 fn refuse(code: &'static str, message: &str) -> StoreError {
     StoreError::Blocked {
         code,
@@ -672,7 +716,82 @@ fn refuse(code: &'static str, message: &str) -> StoreError {
 struct Reservation {
     dir: PathBuf,
     created_dir: bool,
-    armed: bool,
+    /// The open marker, locked for as long as the restore runs: the lock ends with the process, so
+    /// a marker nobody holds is one of an interrupted restore. `None` once released.
+    marker: Option<File>,
+}
+
+/// First line of the marker of a restore that holds its lock. A marker without it was written by an
+/// earlier version, which held none: nobody can tell whether that restore still runs.
+const MARKER_LINE: &str = "kaiwen-restore/2";
+
+/// The marker at `path` with its lock. Only the holder of the lock deletes a marker, so the name
+/// stays this file for as long as the result is held. `None`: another restore holds it.
+fn lock_marker(path: &Path) -> std::io::Result<Option<File>> {
+    // Windows: while this handle is open nobody can delete the file, so the next one is the same
+    #[cfg(windows)]
+    let _pinned = {
+        use std::os::windows::fs::OpenOptionsExt;
+        const READ_WRITE: u32 = 3; // FILE_SHARE_READ | FILE_SHARE_WRITE, without FILE_SHARE_DELETE
+        OpenOptions::new()
+            .read(true)
+            .share_mode(READ_WRITE)
+            .open(path)?
+    };
+    let f = OpenOptions::new().read(true).write(true).open(path)?;
+    match f.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => return Err(e),
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let (a, b) = (f.metadata()?, std::fs::metadata(path)?);
+        if (a.dev(), a.ino()) != (b.dev(), b.ino()) {
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
+    }
+    Ok(Some(f))
+}
+
+/// The first entry of an interrupted restore's directory that a restore does not make. Nothing is
+/// followed and nothing unknown is ever deleted.
+fn foreign_entry(paths: &VaultPaths) -> std::io::Result<Option<PathBuf>> {
+    for e in std::fs::read_dir(&paths.dir)? {
+        let e = e?;
+        let (path, kind, name) = (e.path(), e.file_type()?, e.file_name());
+        let name = name.to_string_lossy();
+        if kind.is_file() {
+            // exact names: somebody may have put a backup here since, whatever it is called
+            let ours = path == paths.config()
+                || name == RESTORE_MARKER
+                || [
+                    "vault.db",
+                    "vault.db-wal",
+                    "vault.db-shm",
+                    "vault.db-journal",
+                ]
+                .contains(&&*name)
+                || ["purge-ledger.jsonl", "purge-ledger.lock"].contains(&&*name)
+                || (name.starts_with("purge-ledger.w") && name.ends_with(".tmp"));
+            if !ours {
+                return Ok(Some(path));
+            }
+        } else if kind.is_dir()
+            && [paths.credentials(), paths.logs(), paths.backups()].contains(&path)
+        {
+            for inner in std::fs::read_dir(&path)? {
+                let inner = inner?;
+                if inner.path() != paths.owner_token() || !inner.file_type()?.is_file() {
+                    return Ok(Some(inner.path()));
+                }
+            }
+        } else {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
 }
 
 impl Reservation {
@@ -684,6 +803,9 @@ impl Reservation {
             )
         };
         let internal = |e: std::io::Error| StoreError::Internal(e.to_string());
+        if target.join(RESTORE_MARKER).exists() {
+            return Self::take_over(target);
+        }
         let created_dir = if target.exists() {
             if !target.is_dir()
                 || std::fs::read_dir(target)
@@ -704,15 +826,34 @@ impl Reservation {
                 Err(e) => return Err(internal(e)),
             }
         };
-        match OpenOptions::new()
+        let marker = match OpenOptions::new()
+            .read(true)
             .write(true)
             .create_new(true)
             .open(target.join(RESTORE_MARKER))
         {
             Ok(mut f) => {
-                let _ = f.write_all(
-                    b"a restore is in progress or was interrupted: this is not a vault\n",
-                );
+                // whoever looked at the empty marker first has either let go of it or taken it over
+                let mine = f.lock().and_then(|()| {
+                    let mine = f.metadata()?.len() == 0;
+                    if mine {
+                        write_marker(&mut f)?;
+                    }
+                    Ok(mine)
+                });
+                match mine {
+                    Ok(true) => f,
+                    Ok(false) => return Err(busy()),
+                    // no lock or no space here: a marker left behind would refuse every repeat
+                    Err(e) => {
+                        drop(f);
+                        let _ = std::fs::remove_file(target.join(RESTORE_MARKER));
+                        if created_dir {
+                            let _ = std::fs::remove_dir(target);
+                        }
+                        return Err(internal(e));
+                    }
+                }
             }
             Err(e) => {
                 if created_dir {
@@ -724,7 +865,7 @@ impl Reservation {
                     internal(e)
                 });
             }
-        }
+        };
         // an existing empty directory was claimed in two steps: another writer (an `init`, a
         // tool) may have added files in between, and a failed restore must never delete those
         let others = std::fs::read_dir(target)
@@ -741,51 +882,122 @@ impl Reservation {
         Ok(Reservation {
             dir: target.to_path_buf(),
             created_dir,
-            armed: true,
+            marker: Some(marker),
+        })
+    }
+
+    /// Repeat an interrupted restore in its own directory: with the lock of its marker, and only
+    /// when everything in the directory is what a restore makes. The leftovers were never a vault
+    /// anybody could open. They are deleted and not kept aside: they may hold text that was
+    /// redacted since the backup.
+    fn take_over(target: &Path) -> Result<Reservation, StoreError> {
+        use std::io::{Read as _, Seek as _};
+        let refused = |why: String| {
+            StoreError::AlreadyExists(format!(
+                "{} holds the marker of a restore, and {why}: nothing was changed",
+                target.display()
+            ))
+        };
+        let io = |e: std::io::Error| StoreError::Internal(e.to_string());
+        let mut f = lock_marker(&target.join(RESTORE_MARKER))
+            .map_err(|e| refused(format!("its marker cannot be opened ({e})")))?
+            .ok_or_else(|| refused("that restore is still running".into()))?;
+        let mut text = String::new();
+        f.read_to_string(&mut text).map_err(io)?;
+        let paths = VaultPaths::new(target);
+        // killed between making the marker and writing it: nothing else can be there yet
+        let bare = text.is_empty() && std::fs::read_dir(target).map_err(io)?.count() == 1;
+        if !bare && text.lines().next() != Some(MARKER_LINE) {
+            return Err(refused(
+                "it was made by an earlier version: make sure that no restore is running and remove the directory"
+                    .into(),
+            ));
+        }
+        if let Some(p) = foreign_entry(&paths).map_err(io)? {
+            return Err(refused(format!(
+                "{} is not part of a restore: move it away, or restore into another directory",
+                p.display()
+            )));
+        }
+        if !clear(target) {
+            return Err(refused(
+                "what it left cannot be deleted now (another program uses a file): try again"
+                    .into(),
+            ));
+        }
+        f.set_len(0).and_then(|()| f.rewind()).map_err(io)?;
+        write_marker(&mut f).map_err(io)?;
+        Ok(Reservation {
+            dir: target.to_path_buf(),
+            created_dir: false,
+            marker: Some(f),
         })
     }
 
     /// The last step: the marker goes, the directory is a vault.
     fn release(mut self) -> Result<(), StoreError> {
-        std::fs::remove_file(self.dir.join(RESTORE_MARKER))
-            .map_err(|e| StoreError::Internal(e.to_string()))?;
-        self.armed = false;
+        let path = self.dir.join(RESTORE_MARKER);
+        // another restore that looks whether this one still runs holds the marker for a moment
+        let mut tries = 0;
+        while let Err(e) = std::fs::remove_file(&path) {
+            tries += 1;
+            if tries > 40 {
+                return Err(StoreError::Internal(e.to_string()));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        self.marker = None;
         Ok(())
     }
 }
 
+fn write_marker(f: &mut File) -> std::io::Result<()> {
+    writeln!(
+        f,
+        "{MARKER_LINE}\na restore is in progress or was interrupted: this is not a vault"
+    )?;
+    f.sync_all()
+}
+
+/// Delete everything in the directory except the marker. `false`: something is still there.
+fn clear(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let mut clean = true;
+    for e in entries {
+        let Ok(e) = e else { return false };
+        if e.file_name() == RESTORE_MARKER {
+            continue;
+        }
+        let p = e.path();
+        let r = if e.file_type().is_ok_and(|t| t.is_dir()) {
+            std::fs::remove_dir_all(&p)
+        } else {
+            std::fs::remove_file(&p)
+        };
+        clean &= r.is_ok();
+    }
+    clean
+}
+
 impl Drop for Reservation {
     fn drop(&mut self) {
-        if !self.armed {
+        if self.marker.is_none() {
             return;
         }
         // Everything except the marker first; the marker goes only if all of it did, so a
         // directory that still holds a database (a sharing violation, a scanner, a permission) is
         // never left looking like a vault. A leftover marker is the safe state: it blocks opening
-        // and the owner removes the directory.
-        let mut clean = true;
-        match std::fs::read_dir(&self.dir) {
-            Ok(rd) => {
-                for e in rd.flatten() {
-                    let p = e.path();
-                    if p.file_name().is_some_and(|n| n == RESTORE_MARKER) {
-                        continue;
-                    }
-                    let r = if p.is_dir() {
-                        std::fs::remove_dir_all(&p)
-                    } else {
-                        std::fs::remove_file(&p)
-                    };
-                    clean &= r.is_ok();
-                }
-            }
-            Err(_) => clean = false,
-        }
+        // and the restore can be repeated.
+        let clean = clear(&self.dir);
         if clean {
+            // with the lock still held: afterwards the marker may be another restore's
             let _ = std::fs::remove_file(self.dir.join(RESTORE_MARKER));
-            if self.created_dir {
-                let _ = std::fs::remove_dir(&self.dir);
-            }
+        }
+        self.marker = None;
+        if clean && self.created_dir {
+            let _ = std::fs::remove_dir(&self.dir);
         }
     }
 }
@@ -829,6 +1041,7 @@ struct Snapshot {
     lineage_rows: Vec<LineageRow>,
     /// Every logical operation identity the reference knows: (workspace, principal, id).
     operations: Vec<(String, String, String)>,
+    revocations: crate::restore_access::Revocations,
     backup_relation: &'static str,
 }
 
@@ -882,10 +1095,11 @@ fn snapshot(
             .map_err(db_err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_err)?;
-        Ok((r, reference, lineage_rows, operations))
+        let revocations = crate::restore_access::revocations(&reader)?;
+        Ok((r, reference, lineage_rows, operations, revocations))
     });
     let _ = reader.execute_batch("COMMIT");
-    let (refreshed, reference, lineage_rows, operations) = refreshed?;
+    let (refreshed, reference, lineage_rows, operations, revocations) = refreshed?;
     drop(lock);
     // The backup's OWN database says which lineage it was taken from (the manifest's optional
     // fields are not covered by its checksum, so their absence proves nothing): a backup made at
@@ -986,6 +1200,7 @@ fn snapshot(
         reference,
         lineage_rows,
         operations,
+        revocations,
         backup_relation,
     })
 }
@@ -999,12 +1214,25 @@ fn restore_core(
 ) -> Result<(Restored, Protection), StoreError> {
     check_location(target, opts.allow_synced_dir, opts.allow_in_repository)?;
     let paths = VaultPaths::new(target);
-    if paths.db().exists()
-        || paths.config().exists()
-        || paths.lock().exists()
-        || paths.runtime().exists()
+    // the marker decides below whether a directory holds an interrupted restore
+    if !paths.dir.join(RESTORE_MARKER).exists()
+        && (paths.db().exists()
+            || paths.config().exists()
+            || paths.lock().exists()
+            || paths.runtime().exists())
     {
         return Err(StoreError::AlreadyExists("the target already contains a vault: restore only into a new directory (an existing vault is never overwritten)".into()));
+    }
+    let real = |p: &Path| std::fs::canonicalize(p).ok();
+    if let Some(t) = real(target)
+        && (real(live).is_some_and(|l| l.starts_with(&t))
+            || real(backup).is_some_and(|b| b.starts_with(&t))
+            || explicit.and_then(real).is_some_and(|l| l.starts_with(&t)))
+    {
+        return Err(StoreError::Invalid(
+            "the target holds the vault in use, the backup or the ledger that was given: choose another directory"
+                .into(),
+        ));
     }
     let manifest: BackupManifest = serde_json::from_str(
         &std::fs::read_to_string(manifest_path(backup))
@@ -1019,7 +1247,8 @@ fn restore_core(
     }
     // P0: atomic reservation; from here a failure removes what this restore created
     let reservation = Reservation::new(target)?;
-    let out = restore_reserved(backup, &paths, opts, live, explicit, &manifest);
+    let out = at(target, RestoreStep::Reserved)
+        .and_then(|()| restore_reserved(backup, &paths, opts, live, explicit, &manifest));
     match out {
         Ok(v) => {
             reservation.release()?;
@@ -1078,6 +1307,7 @@ fn restore_reserved(
     }
     // P2/P3, before anything of the vault is created
     let snap = snapshot(manifest, backup, live, explicit)?;
+    at(&paths.dir, RestoreStep::Verified)?;
     for d in [
         paths.dir.clone(),
         paths.credentials(),
@@ -1089,6 +1319,8 @@ fn restore_reserved(
     crate::acl::protect(&paths.credentials(), true)?;
     std::fs::copy(backup, paths.db())
         .map_err(|e| StoreError::Internal(format!("copy failed: {e}")))?;
+    at(&paths.dir, RestoreStep::Copied)?;
+    let administrator: String;
     let mut conn = Connection::open(paths.db()).map_err(db_err)?;
     apply_pragmas(&conn, Duration::from_secs(5), false)?;
     migrate::apply(&mut conn)?;
@@ -1112,18 +1344,23 @@ fn restore_reserved(
             )
             .map_err(db_err)?;
         }
-        let owner: String = tx
-            .query_row("SELECT id FROM principals WHERE is_admin = 1 ORDER BY (name = 'owner') DESC, created_at_us LIMIT 1", [], |r| r.get(0))
-            .optional()
-            .map_err(db_err)?
-            .ok_or_else(|| StoreError::Invalid("the backup contains no administrator principal".into()))?;
+        let owner = crate::restore_access::administrator(&tx, &snap.revocations)?;
         tx.execute(
-            "UPDATE principals SET token_sha256 = ?2 WHERE id = ?1",
-            params![owner, token_hash(&token)],
+            // a new token: that the one before it had expired says nothing about it
+            "UPDATE principals SET token_sha256 = ?2,
+                 token_expires_at_us = CASE WHEN token_expires_at_us > ?3 THEN token_expires_at_us END
+             WHERE id = ?1",
+            params![owner, token_hash(&token), now_us()],
         )
         .map_err(db_err)?;
-        // nor is consent: a generation revoked since the backup was made would be current again
-        crate::operations::revoke_all(&tx, memory_core::time::now_us())?;
+        administrator = tx
+            .query_row("SELECT name FROM principals WHERE id = ?1", [&owner], |r| {
+                r.get(0)
+            })
+            .map_err(db_err)?;
+        // nor is anything an agent was allowed: what was revoked since the backup was made would be
+        // current again (ADR-0067)
+        crate::restore_access::close(&tx, &owner, &snap.revocations, now_us())?;
         // before the redactions are replayed, which rebuild it themselves
         reindex(&tx, search)?;
         {
@@ -1204,11 +1441,13 @@ fn restore_reserved(
             [],
         )
         .map_err(db_err)?;
+        at(&paths.dir, RestoreStep::Rewritten)?;
         tx.commit().map_err(db_err)?;
         (child, retired)
     };
+    at(&paths.dir, RestoreStep::Committed)?;
     crate::segment::wipe_derived_dir(&paths.dir)?;
-    let protection = {
+    let (protection, child, anchor_id, ledger) = {
         let s = snap;
         // the restored vault's ledger: the verified chain, what only an explicit ledger knew,
         // and a record of where this vault came from
@@ -1244,13 +1483,7 @@ fn restore_reserved(
             at_us: now_us(),
         }));
         let durability = ledger::write_ledger(&paths.dir, &l)?;
-        crate::anchor::write_fresh(
-            &paths.dir,
-            crate::anchor::DEFAULT_LOCATION,
-            &child,
-            &anchor_id,
-            &l,
-        )?;
+        at(&paths.dir, RestoreStep::Recorded)?;
         {
             let c2 = Connection::open(paths.db()).map_err(db_err)?;
             c2.execute(
@@ -1259,7 +1492,7 @@ fn restore_reserved(
             )
             .map_err(db_err)?;
         }
-        Protection {
+        let protection = Protection {
             purge_safety: "verified_against_live_vault",
             ledger_seq: s.ledger.seq(),
             ledger_head: s.ledger.head(),
@@ -1280,18 +1513,39 @@ fn restore_reserved(
             parent_lineage_id: s.reference.lineage_id.clone(),
             authority: "unchanged: the restored lineage is not the one in use until an owner adopts it",
             retired_operations: retired,
-        }
+        };
+        (protection, child, anchor_id, l)
     };
     let vault_id = meta_get(&conn, "vault_id")?.unwrap_or_default();
     let schema = migrate::current_version(&conn)?;
     drop(conn);
+    // the copy itself was not flushed by SQLite
+    OpenOptions::new()
+        .write(true)
+        .open(paths.db())
+        .and_then(|f| f.sync_all())
+        .map_err(|e| {
+            StoreError::Internal(format!("the restored database cannot be flushed: {e}"))
+        })?;
     opts.config.save_new(&paths.config())?;
     write_secret_file(&paths.owner_token(), &token)?;
+    at(&paths.dir, RestoreStep::Complete)?;
+    // Last, because it is outside the directory and stays when the restore fails: the anchor of a
+    // lineage that never became a vault would stand in the way of `lineage select` later.
+    crate::anchor::write_fresh(
+        &paths.dir,
+        crate::anchor::DEFAULT_LOCATION,
+        &child,
+        &anchor_id,
+        &ledger,
+    )?;
+    at(&paths.dir, RestoreStep::Anchored)?;
     Ok((
         Restored {
             vault_id,
             schema_version: schema,
             owner_token: token,
+            administrator,
             token_path: paths.owner_token(),
             paths: paths.clone(),
         },

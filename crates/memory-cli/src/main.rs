@@ -778,7 +778,9 @@ fn cmd_restore(ctx: &Ctx, a: &[String]) -> R {
                 "Purge ledger verified against the live vault (lineage {}, the one in use) through ledger record {} ({} redaction(s) in the vault at the snapshot); {} redaction(s) applied to the restore. Redactions made after that ledger position are NOT included.{} Ledger durability: {}.
 The restored directory is a NEW lineage {} and is NOT the vault in use until you adopt it: kaiwen-memory lineage adopt --dir <restored dir> --from <vault in use>
 Restored into {}
+Administrator of the restored vault: {} (an administrator of the vault in use now; a revoked one does not come back)
 New owner token file: {} (credentials are never restored; all old tokens are invalid)
+Agent access: closed to every agent (ADR-0067). What the backup allowed is history only; connect each tool again after the adoption.
 Next: kaiwen-memory start --dir {}",
                 protection.reference_lineage_id,
                 protection.ledger_seq,
@@ -792,6 +794,7 @@ Next: kaiwen-memory start --dir {}",
                 protection.ledger_durability,
                 protection.lineage_id,
                 target.display(),
+                r.administrator,
                 r.token_path.display(),
                 target.display()
             )
@@ -870,7 +873,7 @@ ledger record {} ; anchored record {}",
                     format!("lineage {} is already the one in use", r.lineage_id)
                 } else {
                     format!(
-                        "lineage {} is now the one in use (it replaced {}). {} redaction(s) only the previous lineage knew were recorded, {} applied here; {} operation identities retired.",
+                        "lineage {} is now the one in use (it replaced {}). {} redaction(s) only the previous lineage knew were recorded, {} applied here; {} operation identities retired. It is closed to every agent: connect each tool again.",
                         r.lineage_id, r.from_lineage_id, r.imported, r.applied, r.retired_operations
                     )
                 }

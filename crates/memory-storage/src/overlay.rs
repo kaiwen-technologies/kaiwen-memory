@@ -120,7 +120,8 @@ impl<'a> Overlay<'a> {
     }
 
     /// The label the branch shows a record under: never wider than main's current one, nor than
-    /// the one its branch text was written under.
+    /// the one its branch text was written under. A record that is not on main has a row in the
+    /// ledger only when a restore closed it (ADR-0067).
     pub(crate) fn label(&self, id: &str) -> Result<Privacy, StoreError> {
         let mut st = self
             .c
@@ -136,7 +137,10 @@ impl<'a> Overlay<'a> {
             .collect::<Result<_, _>>()
             .map_err(db_err)?;
         let mut label = None;
-        if on_main(self.c, self.ws, id)? || own.is_empty() {
+        if own.is_empty()
+            || on_main(self.c, self.ws, id)?
+            || crate::inbox::labelled(self.c, self.ws, id)?
+        {
             label = Some(main_label(self.c, self.ws, id)?);
         }
         for l in own {

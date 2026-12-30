@@ -1222,6 +1222,31 @@ fn a_restored_vault_never_writes_an_identity_its_reference_completed() {
             })
             .unwrap()
     };
+    // the agent has no grant in the restored vault (ADR-0067)
+    let e = svc
+        .create_memory_operation(
+            &v.agent,
+            &v.ws,
+            new("t", "x"),
+            Some(&c.session),
+            &c.op("memory_remember", 9, &g),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(e, ServiceError::Forbidden(_) | ServiceError::NotFound),
+        "{e:?}"
+    );
+    let grant = Grant {
+        read: true,
+        write: true,
+        verify: false,
+        admin: false,
+    };
+    svc.set_grant(&owner, &v.ws, &v.agent.id, grant).unwrap();
+    svc.set_provider(&owner, &v.ws, "external", "trusted")
+        .unwrap();
+    svc.set_binding(&owner, &v.ws, &v.agent.id, "external", Some(&["*"]))
+        .unwrap();
     // the restored consent is not current: the earlier generation authorizes nothing
     let e = svc
         .create_memory_operation(

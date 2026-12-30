@@ -151,7 +151,10 @@ fn mirror(c: &Connection, l: &Ledger, lineage: &str) -> Result<(), StoreError> {
             _ => continue,
         };
         c.execute(
-            "INSERT OR IGNORE INTO anchor_events(lineage_id, kind, anchor_id, location, ledger_seq, ledger_head, at_us) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            "INSERT OR IGNORE INTO anchor_events(lineage_id, kind, anchor_id, location, ledger_seq, ledger_head, at_us)
+             SELECT ?1,?2,?3,?4,?5,?6, MAX(?7, COALESCE(MAX(created_at_us), 0)) FROM checkpoints",
+            // never before a checkpoint that is already there, also when the clock was set back:
+            // what was written before an adoption is told by this time (ADR-0067)
             params![lineage, kind, anchor, location, r.seq as i64, r.hash, now_us()],
         )
         .map_err(db_err)?;
@@ -498,6 +501,10 @@ pub struct Adoption {
 /// the adoption; interrupted after it (before the `selected` audit record), a repeat completes the
 /// record and reports the adoption as already done. The candidate's own start-up completes any
 /// recorded obligation either way.
+///
+/// The candidate is closed to every agent again (ADR-0067), in the transaction of the obligations:
+/// permissions given in it before the adoption were decided beside the vault in use, and one that
+/// was taken away there since the restore must not count here.
 pub fn adopt(candidate: &Path, current: &Path) -> Result<Adoption, StoreError> {
     if std::path::absolute(candidate).ok() == std::path::absolute(current).ok() {
         return Err(StoreError::Invalid(
@@ -584,6 +591,17 @@ pub fn adopt(candidate: &Path, current: &Path) -> Result<Adoption, StoreError> {
             "the candidate is not a restore of the lineage in use at a position on its ledger chain: only a direct, verified child can be adopted; diverged histories are never merged",
         ));
     }
+    // whoever goes on with the copy has to be an administrator of the vault in use now. Both
+    // daemons are stopped: nothing is given or taken away while this is read
+    let live = crate::restore_access::revocations(&cur.conn)?;
+    let holder: Option<String> = std::fs::read_to_string(c.paths.owner_token())
+        .ok()
+        .and_then(|t| {
+            let hash = memory_core::ids::token_hash(t.trim());
+            let q = "SELECT id FROM principals WHERE token_sha256 = ?1";
+            c.conn.query_row(q, [hash], |r| r.get(0)).ok()
+        });
+    let owner = crate::restore_access::adopting_administrator(&c.conn, &live, holder.as_deref())?;
     let theirs = cur_ledger.obligations()?;
     let ours = l.obligations()?;
     if let Some(x) = theirs
@@ -626,13 +644,6 @@ pub fn adopt(candidate: &Path, current: &Path) -> Result<Adoption, StoreError> {
     let (mut applied, mut retired) = (0u64, 0u64);
     {
         let tx = c.conn.unchecked_transaction().map_err(db_err)?;
-        let owner: String = tx
-            .query_row(
-                "SELECT id FROM principals WHERE is_admin = 1 ORDER BY (name = 'owner') DESC, created_at_us LIMIT 1",
-                [],
-                |r| r.get(0),
-            )
-            .map_err(db_err)?;
         for e in l.obligations()?.values() {
             let skip: bool = tx
                 .query_row(
@@ -663,6 +674,7 @@ pub fn adopt(candidate: &Path, current: &Path) -> Result<Adoption, StoreError> {
             )?;
             applied += 1;
         }
+        crate::restore_access::close(&tx, &owner, &live, now_us())?;
         let ops: Vec<(String, String, String)> = cur
             .conn
             .prepare("SELECT workspace_id, principal_id, operation_id FROM logical_operations UNION SELECT workspace_id, principal_id, operation_id FROM operation_tombstones")

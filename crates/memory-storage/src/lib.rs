@@ -37,6 +37,7 @@ mod overlay;
 pub mod rank;
 mod read;
 mod redact;
+mod restore_access;
 mod segment;
 mod segment_map;
 pub mod vault;
