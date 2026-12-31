@@ -4,6 +4,7 @@
 
 use crate::config::VaultConfig;
 use crate::migrate::{self, db_err};
+use crate::secret::SecretFile;
 use memory_core::ids::{new_id, new_token, random_hex, sha256_hex, token_hash};
 use memory_core::search::{Normalization, SearchConfig, normalize, scope_token};
 use memory_core::time::now_us;
@@ -237,46 +238,14 @@ pub struct InitOptions {
     pub config: VaultConfig,
 }
 
-fn write_secret_file(path: &Path, secret: &str) -> Result<(), StoreError> {
-    let mut o = OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600);
-    }
-    let mut f = o
-        .open(path)
-        .map_err(|e| StoreError::Internal(format!("cannot create {}: {e}", path.display())))?;
-    let written = f
-        .write_all(secret.as_bytes())
-        .and_then(|_| f.sync_all())
-        .map_err(|e| StoreError::Internal(e.to_string()));
-    drop(f);
-    // fail closed: a credential file whose permissions cannot be restricted is removed again
-    if let Err(e) = written.and_then(|()| crate::acl::protect(path, false)) {
-        let _ = std::fs::remove_file(path);
-        return Err(e);
-    }
-    Ok(())
-}
-
-/// Create a secret file exclusively (never overwrites) with restricted permissions.
+/// Create a secret file exclusively (never overwrites), private from its first moment.
 pub fn write_new_secret(path: &Path, secret: &str) -> Result<(), StoreError> {
-    write_secret_file(path, secret)
+    SecretFile::create(path)?.store(secret)
 }
 
-/// Replace an existing secret file atomically (write a sibling, restrict it, rename over).
+/// Replace an existing secret file atomically (a private sibling renamed over it).
 pub fn replace_secret(path: &Path, secret: &str) -> Result<(), StoreError> {
-    let mut tmp = path.as_os_str().to_os_string();
-    tmp.push(".new");
-    let tmp = PathBuf::from(tmp);
-    let _ = std::fs::remove_file(&tmp);
-    write_secret_file(&tmp, secret)?;
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        StoreError::Internal(format!("cannot replace {}: {e}", path.display()))
-    })
+    SecretFile::replacing(path)?.store(secret)
 }
 
 /// Create a new vault: directories, database, migrations, owner principal and credential file.
@@ -324,7 +293,7 @@ pub fn init_vault(dir: &Path, opts: &InitOptions) -> Result<Initialized, StoreEr
     crate::anchor::establish_new(&conn, dir)?;
     drop(conn);
     opts.config.save_new(&paths.config())?;
-    write_secret_file(&paths.owner_token(), &token)?;
+    write_new_secret(&paths.owner_token(), &token)?;
     Ok(Initialized {
         vault_id,
         owner_token: token,
@@ -1528,7 +1497,7 @@ fn restore_reserved(
             StoreError::Internal(format!("the restored database cannot be flushed: {e}"))
         })?;
     opts.config.save_new(&paths.config())?;
-    write_secret_file(&paths.owner_token(), &token)?;
+    write_new_secret(&paths.owner_token(), &token)?;
     at(&paths.dir, RestoreStep::Complete)?;
     // Last, because it is outside the directory and stays when the restore fails: the anchor of a
     // lineage that never became a vault would stand in the way of `lineage select` later.
@@ -2259,6 +2228,14 @@ pub fn reset_owner_token(paths: &VaultPaths) -> Result<PathBuf, StoreError> {
         .map_err(db_err)?;
     apply_pragmas(&conn, Duration::from_secs(5), false)?;
     let token = new_token();
+    let path = paths.owner_token();
+    // the new token is safe on the disk before the old one stops working
+    let mut file = if path.exists() {
+        SecretFile::replacing(&path)?
+    } else {
+        SecretFile::create(&path)?
+    };
+    file.write(&token)?;
     let n = conn
         .execute(
             "UPDATE principals SET token_sha256 = ?1, token_rotated_at_us = ?2, disabled_at_us = NULL WHERE name = 'owner' AND is_admin = 1",
@@ -2268,18 +2245,38 @@ pub fn reset_owner_token(paths: &VaultPaths) -> Result<PathBuf, StoreError> {
     if n != 1 {
         return Err(StoreError::NotFound);
     }
-    let path = paths.owner_token();
-    if path.exists() {
-        replace_secret(&path, &token)?;
-    } else {
-        write_new_secret(&path, &token)?;
-    }
+    file.publish()?;
     Ok(path)
 }
 
 #[cfg(test)]
 mod reservation_tests {
     use super::*;
+
+    #[test]
+    fn a_reset_that_cannot_save_the_new_token_keeps_the_old_one() {
+        use crate::secret::fault::{Fault, set};
+        let d = tempfile::TempDir::new().unwrap();
+        let dir = d.path().join("v");
+        let made = init_vault(&dir, &InitOptions::default()).unwrap();
+        for fault in [Fault::Rights, Fault::PartialWrite] {
+            set(fault);
+            assert!(reset_owner_token(&made.paths).is_err());
+            let c = Connection::open(made.paths.db()).unwrap();
+            let hash: String = c
+                .query_row(
+                    "SELECT token_sha256 FROM principals WHERE name = 'owner'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(hash, token_hash(&made.owner_token));
+            assert_eq!(
+                std::fs::read_to_string(&made.token_path).unwrap(),
+                made.owner_token
+            );
+        }
+    }
 
     /// A failed restore whose cleanup cannot remove everything must keep the marker: a directory
     /// that still holds a database must never look like a vault.

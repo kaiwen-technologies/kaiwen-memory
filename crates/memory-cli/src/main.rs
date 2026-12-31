@@ -106,6 +106,15 @@ impl Ctx {
         }
     }
 
+    /// Whose token this is, if the daemon still accepts it.
+    fn principal_of(&self, token: &str) -> Option<String> {
+        let (addr, _) = self.runtime()?;
+        let r = Client::new(addr, Some(token.into()))
+            .send("GET", "/v1/me", None, &[])
+            .ok()?;
+        (r.status == 200).then(|| s(&r.json()["id"]).to_string())
+    }
+
     fn runtime(&self) -> Option<(SocketAddr, u32)> {
         let v: Value =
             serde_json::from_str(&std::fs::read_to_string(self.paths().runtime()).ok()?).ok()?;
@@ -947,26 +956,18 @@ fn cmd_principal(ctx: &Ctx, a: &[String]) -> R {
         &spec(&[("kind", true), ("admin", false), ("token-out", true)]),
     )?;
     let name = p.exactly(1, "a principal name")?[0].clone();
-    let r = ctx.api(
-        "POST",
-        "/v1/principals",
-        Some(json!({"name": name, "kind": p.require("kind")?, "is_admin": p.flag("admin")})),
-        None,
-    )?;
+    let body = json!({"name": name, "kind": p.require("kind")?, "is_admin": p.flag("admin")});
+    let out = p.get("token-out");
+    // the file exists, empty and private, before there is a token to lose
+    let file = out
+        .map(|f| memory_storage::secret::SecretFile::create(std::path::Path::new(f)))
+        .transpose()
+        .map_err(|e| err1(format!("the token file cannot be used: {e}")))?;
+    let r = ctx.api("POST", "/v1/principals", Some(body), None)?;
     let token = s(&r["token"]).to_string();
     let id = s(&r["principal"]["id"]).to_string();
-    if let Some(out) = p.get("token-out") {
-        let mut f = std::fs::OpenOptions::new();
-        f.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            f.mode(0o600);
-        }
-        use std::io::Write;
-        f.open(out)
-            .and_then(|mut f| f.write_all(token.as_bytes()))
-            .map_err(|e| err1(format!("cannot write the token file {out}: {e}")))?;
+    if let (Some(out), Some(file)) = (out, file) {
+        deliver(&id, file.store(&token), || revoke(ctx, &id))?;
         ctx.print(&json!({"principal_id": id, "token_file": out}), || {
             format!("Created principal {id}; token written to {out}")
         });
@@ -976,6 +977,30 @@ fn cmd_principal(ctx: &Ctx, a: &[String]) -> R {
         });
     }
     Ok(())
+}
+
+fn revoke(ctx: &Ctx, id: &str) -> R {
+    ctx.api(
+        "POST",
+        &format!("/v1/principals/{id}/revoke"),
+        Some(json!({})),
+        None,
+    )
+    .map(|_| ())
+}
+
+/// A new principal whose token could not be saved is ended again: nobody holds its token.
+fn deliver(id: &str, stored: Result<(), memory_core::StoreError>, undo: impl FnOnce() -> R) -> R {
+    let Err(e) = stored else { return Ok(()) };
+    fail(match undo() {
+        Ok(()) => format!(
+            "the token could not be saved ({e}). The new principal {id} was revoked; its name stays taken"
+        ),
+        Err(u) => format!(
+            "the token could not be saved ({e}), and the new principal {id} could not be revoked ({}). Run `kaiwen-memory principal revoke {id}`",
+            u.message
+        ),
+    })
 }
 
 fn cmd_grant(ctx: &Ctx, a: &[String]) -> R {
@@ -1581,5 +1606,28 @@ fn main() -> ExitCode {
             eprintln!("error: {}", safe(&e.message));
             ExitCode::from(e.exit)
         }
+    }
+}
+
+#[cfg(test)]
+mod deliver_tests {
+    use super::*;
+
+    #[test]
+    fn a_principal_without_a_saved_token_is_revoked_or_named() {
+        let broken = || Err(memory_core::StoreError::Internal("disk full".into()));
+        let mut revoked = false;
+        deliver("pr_1", Ok(()), || unreachable!()).unwrap_or_else(|e| panic!("{}", e.message));
+        let e = deliver("pr_1", broken(), || {
+            revoked = true;
+            Ok(())
+        })
+        .err()
+        .unwrap();
+        assert!(revoked && e.exit == 1 && e.message.contains("was revoked"));
+        let e = deliver("pr_1", broken(), || fail("no answer"))
+            .err()
+            .unwrap();
+        assert!(e.message.contains("principal revoke pr_1"), "{}", e.message);
     }
 }

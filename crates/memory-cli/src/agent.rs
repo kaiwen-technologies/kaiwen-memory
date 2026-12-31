@@ -8,6 +8,7 @@ use memory_agent::install::{self, Change, Scope, Target};
 use memory_agent::{
     Api, ClientKind, Layout, Profile, Root, consent, hooks, journal, mcp, resolve_root, spool,
 };
+use memory_storage::secret::SecretFile;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -328,9 +329,12 @@ pub fn cmd_connect(ctx: &Ctx, a: &[String]) -> R {
         return Ok(());
     }
 
+    let is_new = profile.is_none();
     let principal_id = match &profile {
         Some(existing) => existing.principal_id.clone(),
         None => {
+            // the file exists, empty and private, before there is a token to lose
+            let file = reserve_first_token(ctx, &layout)?;
             let (created, earlier) = first_principal(ctx, client)?;
             if let Some(todo) = report["manual"].as_array_mut().filter(|_| earlier) {
                 todo.push(json!(format!(
@@ -339,81 +343,101 @@ pub fn cmd_connect(ctx: &Ctx, a: &[String]) -> R {
                 )));
             }
             let id = crate::s(&created["principal"]["id"]).to_string();
-            let token = crate::s(&created["token"]);
-            let path = layout.token();
-            memory_agent::write_atomic(&path, token.as_bytes()).map_err(err1)?;
-            memory_storage::acl::protect(&path, false).map_err(err1)?;
+            let stored = file.store(crate::s(&created["token"]));
+            crate::deliver(&id, stored, || crate::revoke(ctx, &id))?;
             id
         }
     };
-    ctx.api(
-        "POST",
-        &format!("/v1/principals/{principal_id}/expiry"),
-        Some(json!({"expires_in_seconds": days * 86_400})),
-        None,
-    )?;
-    let w = format!("/v1/workspaces/{ws}");
-    ctx.api(
-        "PUT",
-        &format!("{w}/grants/{principal_id}"),
-        Some(json!({"read": true, "write": true, "verify": false, "admin": false})),
-        None,
-    )?;
-    ctx.api(
-        "PUT",
-        &format!("{w}/sharing/providers"),
-        Some(json!({"name": client.provider(), "level": trust})),
-        None,
-    )?;
-    ctx.api(
-        "PUT",
-        &format!("{w}/sharing/bindings"),
-        Some(json!({"principal_id": principal_id, "destination": client.provider(), "projects": access.after})),
-        None,
-    )?;
-    if let Some(label) = p.get("share-new") {
+    let configured = (|| -> R {
         ctx.api(
-            "PUT",
-            &format!("{w}/sharing/defaults"),
-            Some(json!({"principal_id": principal_id, "privacy": label})),
+            "POST",
+            &format!("/v1/principals/{principal_id}/expiry"),
+            Some(json!({"expires_in_seconds": days * 86_400})),
             None,
         )?;
-    }
-
-    let root = Root {
-        dir: dir.clone(),
-        workspace_id: ws,
-        project_id: project,
-        transcripts_since: transcript_root
-            .is_some()
-            .then(|| memory_core::time::rfc3339_from_us(memory_core::time::now_us())),
-    };
-    let profile = match profile.take() {
-        Some(mut existing) => {
-            existing.roots.retain(|r| r.dir != root.dir);
-            existing.roots.push(root);
-            existing
+        let w = format!("/v1/workspaces/{ws}");
+        ctx.api(
+            "PUT",
+            &format!("{w}/grants/{principal_id}"),
+            Some(json!({"read": true, "write": true, "verify": false, "admin": false})),
+            None,
+        )?;
+        ctx.api(
+            "PUT",
+            &format!("{w}/sharing/providers"),
+            Some(json!({"name": client.provider(), "level": trust})),
+            None,
+        )?;
+        ctx.api(
+            "PUT",
+            &format!("{w}/sharing/bindings"),
+            Some(json!({"principal_id": principal_id, "destination": client.provider(), "projects": access.after})),
+            None,
+        )?;
+        if let Some(label) = p.get("share-new") {
+            ctx.api(
+                "PUT",
+                &format!("{w}/sharing/defaults"),
+                Some(json!({"principal_id": principal_id, "privacy": label})),
+                None,
+            )?;
         }
-        None => Profile {
-            principal_id,
-            roots: vec![root],
-            capture_prompts: true,
-            capture_assistant: true,
-            capture_tools: true,
-            tool_content: Vec::new(),
-            external_tools: Vec::new(),
-            context_budget_tokens: 800,
-            transcript_root: None,
-        },
-    };
-    let mut profile = profile;
-    if transcript_root.is_some() {
-        profile.transcript_root = transcript_root;
+
+        let root = Root {
+            dir: dir.clone(),
+            workspace_id: ws,
+            project_id: project,
+            transcripts_since: transcript_root
+                .is_some()
+                .then(|| memory_core::time::rfc3339_from_us(memory_core::time::now_us())),
+        };
+        let profile = match profile.take() {
+            Some(mut existing) => {
+                existing.roots.retain(|r| r.dir != root.dir);
+                existing.roots.push(root);
+                existing
+            }
+            None => Profile {
+                principal_id: principal_id.clone(),
+                roots: vec![root],
+                capture_prompts: true,
+                capture_assistant: true,
+                capture_tools: true,
+                tool_content: Vec::new(),
+                external_tools: Vec::new(),
+                context_budget_tokens: 800,
+                transcript_root: None,
+            },
+        };
+        let mut profile = profile;
+        if transcript_root.is_some() {
+            profile.transcript_root = transcript_root;
+        }
+        // exactly what this command names: leaving the option out turns content capture off again
+        profile.tool_content = p.all("capture-tool-content");
+        let text = serde_json::to_string_pretty(&profile).map_err(err1)?;
+        memory_agent::write_atomic(&layout.profile(), text.as_bytes()).map_err(err1)?;
+        Ok(())
+    })();
+    if let Err(e) = configured {
+        // without a profile no later command knows this principal: do not leave its token usable
+        if is_new {
+            return match crate::revoke(ctx, &principal_id) {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(layout.token());
+                    fail(format!(
+                        "{}. Nothing was connected; the new principal {principal_id} was revoked",
+                        e.message
+                    ))
+                }
+                Err(u) => fail(format!(
+                    "{}. The new principal {principal_id} could not be revoked ({}): run `kaiwen-memory principal revoke {principal_id}`",
+                    e.message, u.message
+                )),
+            };
+        }
+        return Err(e);
     }
-    // exactly what this command names: leaving the option out turns content capture off again
-    profile.tool_content = p.all("capture-tool-content");
-    let text = serde_json::to_string_pretty(&profile).map_err(err1)?;
-    memory_agent::write_atomic(&layout.profile(), text.as_bytes()).map_err(err1)?;
     let backups = install::apply(&plan.changes, &ctx.dir.join("integrations").join("backups"))
         .map_err(err1)?;
     let mut report = report;
@@ -523,15 +547,18 @@ pub fn cmd_integration(ctx: &Ctx, a: &[String]) -> R {
                 None => DEFAULT_TOKEN_DAYS,
             };
             let id = &profile.principal_id;
+            let file = reserve_token(&layout)?;
             let r = ctx.api(
                 "POST",
                 &format!("/v1/principals/{id}/rotate-token"),
                 Some(json!({})),
                 None,
             )?;
-            memory_agent::write_atomic(&layout.token(), crate::s(&r["token"]).as_bytes())
-                .map_err(err1)?;
-            memory_storage::acl::protect(&layout.token(), false).map_err(err1)?;
+            file.store(crate::s(&r["token"])).map_err(|e| {
+                err1(format!(
+                    "the credential was rotated, but the new one could not be saved: {e}. The old one no longer works; run this command again, and delete the copy if one is named here"
+                ))
+            })?;
             ctx.api(
                 "POST",
                 &format!("/v1/principals/{id}/expiry"),
@@ -547,6 +574,41 @@ pub fn cmd_integration(ctx: &Ctx, a: &[String]) -> R {
         _ => return Err(UsageError(U.into()).into()),
     }
     Ok(())
+}
+
+/// The place of the token of a client that is connected for the first time. Only one command gets
+/// it, and nothing is made for the others: two at the same time would mix profile and token.
+fn reserve_first_token(ctx: &Ctx, layout: &Layout) -> Result<SecretFile, crate::CliError> {
+    let path = token_place(layout)?;
+    SecretFile::create(&path).map_err(|e| {
+        if std::fs::symlink_metadata(&path).is_err() {
+            return err1(format!("the credential file cannot be used: {e}"));
+        }
+        // an interrupted command: say whose credential it is, there is no other way to find out
+        let owner = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| ctx.principal_of(t.trim()))
+            .map(|id| format!("run `kaiwen-memory principal revoke {id}` and "))
+            .unwrap_or_default();
+        err1(format!(
+            "{} already exists, but the client is not connected: another `connect` is running or was interrupted. If none is running, {owner}delete the file and try again",
+            path.display()
+        ))
+    })
+}
+
+fn token_place(layout: &Layout) -> R<PathBuf> {
+    let path = layout.token();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(err1)?;
+    }
+    Ok(path)
+}
+
+/// The place of the client's token, replaced only when a new token is complete.
+fn reserve_token(layout: &Layout) -> Result<SecretFile, crate::CliError> {
+    SecretFile::replacing(&token_place(layout)?)
+        .map_err(|e| err1(format!("the credential file cannot be used: {e}")))
 }
 
 fn doctor(ctx: &Ctx, client: ClientKind, scope: Option<&str>, home_dir: Option<&str>) -> R {

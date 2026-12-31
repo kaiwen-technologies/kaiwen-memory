@@ -2,9 +2,9 @@
 
 use crate::args::{UsageError, parse};
 use crate::{
-    CliError, Ctx, R, err1, fail, id_arg, idem_key, lines, one_line, s, safe, spec, urlenc,
-    write_human,
+    Ctx, R, err1, fail, id_arg, idem_key, lines, one_line, s, safe, spec, urlenc, write_human,
 };
+use memory_storage::secret::SecretFile;
 use serde_json::{Value, json};
 
 fn pretty_op(c: &Value) -> String {
@@ -732,40 +732,25 @@ pub fn cmd_token(ctx: &Ctx, a: &[String]) -> R {
             dest.display()
         ));
     }
-    {
-        // fail BEFORE rotating if the destination cannot be written: the old token dies at rotation
-        let mut probe = dest.as_os_str().to_os_string();
-        probe.push(".probe");
-        let probe = std::path::PathBuf::from(probe);
-        let _ = std::fs::remove_file(&probe);
-        memory_storage::write_new_secret(&probe, "probe")
-            .map_err(|e| err1(format!("cannot write next to {}: {e}", dest.display())))?;
-        let _ = std::fs::remove_file(&probe);
+    // the destination is made BEFORE rotating, empty and private: the old token dies at rotation
+    let file = if replace {
+        SecretFile::replacing(&dest)
+    } else {
+        SecretFile::create(&dest)
     }
+    .map_err(|e| err1(format!("nothing was rotated: {e}")))?;
     let r = ctx.api(
         "POST",
         &format!("/v1/principals/{target}/rotate-token"),
         None,
         None,
     )?;
-    let token = s(&r["token"]).to_string();
-    let written = if replace {
-        memory_storage::replace_secret(&dest, &token)
-    } else {
-        memory_storage::write_new_secret(&dest, &token)
-    };
-    if let Err(e) = written {
-        // the old token is already dead: surface the new one rather than lose access
-        eprintln!(
-            "error: the token was rotated but could not be written to {}: {e}",
-            dest.display()
-        );
-        eprintln!("The new token (shown once): {token}");
-        return Err(CliError {
-            message: "token written to the terminal because the file could not be written".into(),
-            exit: 1,
-        });
-    }
+    // the old token is already dead. The new one is never printed: say how to get another
+    file.store(s(&r["token"])).map_err(|e| {
+        err1(format!(
+            "the token of {target} was rotated, but the new one could not be saved: {e}. If no file with it is named here, an administrator can run `kaiwen-memory token rotate --principal {target} --token-out FILE`; for the owner, stop the daemon and run `kaiwen-memory token reset-owner`"
+        ))
+    })?;
     ctx.print(&json!({"principal_id": target, "token_file": dest}), || {
         format!(
             "Token rotated for {target}; the new token is in {} (the old one no longer works)",
