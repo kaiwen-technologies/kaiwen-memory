@@ -172,7 +172,9 @@ kaiwen-memory revert $CODEC --workspace $W --to 1 --expected-revision 2   # a ne
 ### Operating notes
 
 * Upgrading an existing vault: the first start of a newer build backs the vault up into `backups/` (verified), then migrates in one transaction; on failure nothing changes and the error names the backup (`kaiwen-memory restore <backup> --to <new dir>`). Backups hold memory content: keep `backups/` private; they are never deleted automatically.
-* Lost tokens: `kaiwen-memory stop`, then `kaiwen-memory token reset-owner`.
+* Lost owner token: `kaiwen-memory stop`, then `kaiwen-memory token reset-owner`. `stop` needs a token as well; if it is refused, end the process it names (Task Manager, or `kill`). What was acknowledged is already on the disk.
+* **An interrupted token rotation:** if a rotation stops half way (crash, power loss) and the old token is refused afterwards, no data is lost, only the token. A file `NAME.….new` next to the token file that is not empty holds the new one and can take its place. Otherwise get another: `integration rotate CLIENT` for an AI tool, `token rotate --principal ID --token-out FILE` by an administrator, or the line above for the owner. Delete a `.new` file that is empty or no longer needed.
+* macOS: a token is not written where the directory hands an access list down that lets others in. `ls -led DIR` shows the list, `chmod -N DIR` removes it.
 * Limits: 500 affected memories / depth 16 per change (larger changes are refused, previews report it); ids, evidence references (500 characters) and digests are validated; evidence content for an integrity check is capped at the memory content limit and is never stored.
 
 ## 10. M3 additions: events, sessions, context
