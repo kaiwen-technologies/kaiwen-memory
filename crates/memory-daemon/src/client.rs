@@ -115,9 +115,29 @@ fn parse_response(buf: &[u8]) -> Result<HttpResponse, String> {
         .filter_map(|l| l.split_once(':'))
         .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
         .collect();
-    Ok(HttpResponse {
+    let response = HttpResponse {
         status,
         headers,
         body: buf[split + 4..].to_vec(),
-    })
+    };
+    // the daemon ended while it answered: what the status says cannot be relied on
+    let length = response.header("content-length").map(str::parse::<usize>);
+    if length.is_some_and(|n| n.is_ok_and(|n| response.body.len() < n)) {
+        return Err("incomplete HTTP response".into());
+    }
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_response;
+
+    #[test]
+    fn an_answer_that_was_cut_off_is_not_an_answer() {
+        let whole = b"HTTP/1.1 201 Created\r\nContent-Length: 8\r\n\r\n{\"a\":1}\n";
+        assert_eq!(parse_response(whole).unwrap().status, 201);
+        for end in 0..whole.len() {
+            assert!(parse_response(&whole[..end]).is_err(), "{end}");
+        }
+    }
 }

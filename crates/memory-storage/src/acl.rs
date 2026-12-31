@@ -50,6 +50,40 @@ pub fn check(path: &Path) -> AclStatus {
     }
 }
 
+/// [`check`] for a place that holds credentials: on macOS also the access list, which the mode
+/// does not show.
+pub fn check_secret(path: &Path) -> AclStatus {
+    let status = check(path);
+    #[cfg(target_os = "macos")]
+    if status.restricted
+        && let Err(e) = std::fs::File::open(path).and_then(|f| crate::mac_acl::refuse_allow(&f))
+    {
+        return AclStatus {
+            restricted: false,
+            detail: format!("{}, but {e}", status.detail),
+        };
+    }
+    status
+}
+
+/// Restrict the directory for credentials, and stop here if that is not enough: every file in it
+/// would be refused later, when the vault around it is already made.
+pub(crate) fn protect_secrets_dir(path: &Path) -> Result<(), StoreError> {
+    protect(path, true)?;
+    #[cfg(target_os = "macos")]
+    {
+        let status = check_secret(path);
+        if !status.restricted {
+            return Err(StoreError::Internal(format!(
+                "cannot restrict {}: {}",
+                path.display(),
+                status.detail
+            )));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(windows)]
 fn icacls() -> std::path::PathBuf {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());

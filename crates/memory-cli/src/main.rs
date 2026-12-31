@@ -150,20 +150,33 @@ impl Ctx {
             if r.status < 400 {
                 return Ok(j);
             }
-            let code = j["error"]["code"].as_str().unwrap_or("ERROR").to_string();
-            let retryable = matches!(code.as_str(), "QUEUE_FULL" | "TIMEOUT") && idem.is_some();
+            let retryable = matches!(error_code(&j), "QUEUE_FULL" | "TIMEOUT") && idem.is_some();
             if retryable && attempt < 3 {
                 std::thread::sleep(delay);
                 delay *= 2;
                 continue;
             }
-            let msg = j["error"]["message"].as_str().unwrap_or("request failed");
-            return Err(CliError {
-                message: format!("{code}: {msg}"),
-                exit: if code == "CONFLICT" { 3 } else { 1 },
-            });
+            return Err(refused(&j));
         }
         fail("request failed")
+    }
+
+    /// Call an operation that makes a token. Only its answer holds the token, so a lost answer is
+    /// not the same as a refusal: the operation may have happened. `lost` says what to do then.
+    fn issue(&self, path: &str, body: Option<Value>, lost: &str) -> R<Value> {
+        let unsure = |why: &str| err1(format!("no usable answer from the daemon ({why}). {lost}"));
+        let r = match self.client()?.send("POST", path, body.as_ref(), &[]) {
+            Ok(r) => r,
+            // nothing was sent
+            Err(e) if e.starts_with(memory_daemon::client::NOT_CONNECTED) => return Err(err1(e)),
+            Err(e) => return Err(unsure(&e)),
+        };
+        let j = r.json();
+        match error_code(&j) {
+            "ERROR" if r.status < 400 && !s(&j["token"]).is_empty() => Ok(j),
+            code @ ("ERROR" | "TIMEOUT" | "INTERNAL") => Err(unsure(code)),
+            _ => Err(refused(&j)),
+        }
     }
 
     fn print(&self, json: &Value, human: impl FnOnce() -> String) {
@@ -179,6 +192,38 @@ impl Ctx {
 }
 
 // ----------------------------------------------------------------------------- helpers
+
+fn error_code(j: &Value) -> &str {
+    j["error"]["code"].as_str().unwrap_or("ERROR")
+}
+
+fn refused(j: &Value) -> CliError {
+    let code = error_code(j);
+    let msg = j["error"]["message"].as_str().unwrap_or("request failed");
+    // the usual sign of a rotation that was cut off after the daemon took the new token
+    let hint = if code == "UNAUTHENTICATED" {
+        format!(
+            ". If this token was being rotated when something was interrupted, a new one is needed: {}",
+            lost_rotation("ID")
+        )
+    } else {
+        String::new()
+    };
+    CliError {
+        message: format!("{code}: {msg}{hint}"),
+        exit: if code == "CONFLICT" { 3 } else { 1 },
+    }
+}
+
+/// What may be left when the answer to a new principal is lost.
+const LOST_PRINCIPAL: &str = "The principal may have been made; nobody has its token, and its name may be taken. Try again with another name";
+
+/// How to get a token again after a rotation whose result was lost.
+fn lost_rotation(id: &str) -> String {
+    format!(
+        "an administrator can run `kaiwen-memory token rotate --principal {id} --token-out FILE`; for the owner, stop the daemon and run `kaiwen-memory token reset-owner` (if `stop` is refused too, end the process that `kaiwen-memory status` names)"
+    )
+}
 
 /// Terminal-safe text: control characters (including ANSI escapes) from stored content are
 /// neutralised so a memory cannot rewrite the user's terminal.
@@ -487,7 +532,16 @@ fn cmd_stop(ctx: &Ctx, a: &[String]) -> R {
         });
         return Ok(());
     }
-    ctx.api("POST", "/v1/admin/shutdown", None, None)?;
+    ctx.api("POST", "/v1/admin/shutdown", None, None)
+        .map_err(|e| {
+            // without a working owner token this is the only way to `token reset-owner`
+            match ctx.runtime() {
+                Some((_, pid)) if e.message.starts_with("UNAUTHENTICATED") => err1(format!(
+                    "the daemon does not accept this token, so it was not stopped. If the owner's token is lost, end the process {pid} (Task Manager, or `kill {pid}`): what was acknowledged is already on the disk. Then run `kaiwen-memory token reset-owner`"
+                )),
+                _ => e,
+            }
+        })?;
     let deadline = Instant::now() + Duration::from_secs(20);
     while lock_is_held(&paths) {
         if Instant::now() > deadline {
@@ -963,7 +1017,7 @@ fn cmd_principal(ctx: &Ctx, a: &[String]) -> R {
         .map(|f| memory_storage::secret::SecretFile::create(std::path::Path::new(f)))
         .transpose()
         .map_err(|e| err1(format!("the token file cannot be used: {e}")))?;
-    let r = ctx.api("POST", "/v1/principals", Some(body), None)?;
+    let r = ctx.issue("/v1/principals", Some(body), LOST_PRINCIPAL)?;
     let token = s(&r["token"]).to_string();
     let id = s(&r["principal"]["id"]).to_string();
     if let (Some(out), Some(file)) = (out, file) {

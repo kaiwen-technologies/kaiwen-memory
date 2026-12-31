@@ -26,6 +26,8 @@ mod inbox;
 mod index;
 pub mod ledger;
 pub mod lineage;
+#[cfg(target_os = "macos")]
+mod mac_acl;
 mod merge;
 pub mod migrate;
 mod probe;

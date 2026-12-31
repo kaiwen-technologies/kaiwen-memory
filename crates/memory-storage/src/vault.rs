@@ -270,7 +270,7 @@ pub fn init_vault(dir: &Path, opts: &InitOptions) -> Result<Initialized, StoreEr
             .map_err(|e| StoreError::Internal(format!("cannot create {}: {e}", d.display())))?;
     }
     // the credentials directory is restricted BEFORE any secret is written into it
-    crate::acl::protect(&paths.credentials(), true)?;
+    crate::acl::protect_secrets_dir(&paths.credentials())?;
     let mut conn = Connection::open(paths.db()).map_err(db_err)?;
     apply_pragmas(&conn, Duration::from_secs(5), false)?;
     migrate::apply(&mut conn)?;
@@ -1285,7 +1285,7 @@ fn restore_reserved(
     ] {
         std::fs::create_dir_all(&d).map_err(|e| StoreError::Internal(e.to_string()))?;
     }
-    crate::acl::protect(&paths.credentials(), true)?;
+    crate::acl::protect_secrets_dir(&paths.credentials())?;
     std::fs::copy(backup, paths.db())
         .map_err(|e| StoreError::Internal(format!("copy failed: {e}")))?;
     at(&paths.dir, RestoreStep::Copied)?;
@@ -2036,9 +2036,9 @@ pub fn diagnose(dir: &Path) -> Vec<Check> {
         )
     });
     if paths.credentials().is_dir() {
-        let a = crate::acl::check(&paths.credentials());
+        let a = crate::acl::check_secret(&paths.credentials());
         let t = if paths.owner_token().is_file() {
-            Some(crate::acl::check(&paths.owner_token()))
+            Some(crate::acl::check_secret(&paths.owner_token()))
         } else {
             None
         };
