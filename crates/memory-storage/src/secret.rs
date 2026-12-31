@@ -929,10 +929,15 @@ mod tests {
         let p = d.path().join("t.token");
         SecretFile::create(&p).unwrap().store(SECRET).unwrap();
         assert!(acl::check_secret(&p).restricted);
-        assert!(acl::check_secret(d.path()).restricted);
+        // the mode of a new directory depends on the umask; the program makes it 0700
+        acl::protect_secrets_dir(d.path()).unwrap();
         // entries that deny come first in a list
-        chmod(&["+a", "everyone allow read"], &p);
-        assert!(!acl::check_secret(&p).restricted);
+        for place in [p.as_path(), d.path()] {
+            chmod(&["+a", "everyone allow read"], place);
+            let status = acl::check_secret(place);
+            assert!(!status.restricted && status.detail.contains("chmod -N"));
+        }
+        assert!(acl::protect_secrets_dir(d.path()).is_err());
         chmod(&["-N"], d.path());
     }
 
