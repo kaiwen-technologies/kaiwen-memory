@@ -128,7 +128,11 @@ fn first_principal(ctx: &Ctx, client: ClientKind) -> R<(Value, bool)> {
     let name = format!("{}-integration", client.as_str());
     let create = |name: String| {
         let body = json!({"name": name, "kind": "agent"});
-        ctx.api("POST", "/v1/principals", Some(body), None)
+        ctx.issue(
+            "/v1/principals",
+            Some(body),
+            "A principal may have been made; nobody has its token and it was given no rights. Run this command again: it makes another one",
+        )
     };
     match create(name.clone()) {
         Err(e) if e.message.starts_with("ALREADY_EXISTS") => {
@@ -548,11 +552,10 @@ pub fn cmd_integration(ctx: &Ctx, a: &[String]) -> R {
             };
             let id = &profile.principal_id;
             let file = reserve_token(&layout)?;
-            let r = ctx.api(
-                "POST",
+            let r = ctx.issue(
                 &format!("/v1/principals/{id}/rotate-token"),
                 Some(json!({})),
-                None,
+                "The credential may have been rotated; the file with the old one was not touched. Run this command again",
             )?;
             file.store(crate::s(&r["token"])).map_err(|e| {
                 err1(format!(

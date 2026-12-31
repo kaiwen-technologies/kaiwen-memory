@@ -6,7 +6,8 @@
 //!
 //! * Windows: `CreateFileW(CREATE_NEW)` with an explicit security descriptor (this user only, no
 //!   inheritance) and no sharing, so nobody can open, rename or delete the file while it is written.
-//! * Unix: `O_CREAT | O_EXCL` with mode 0600.
+//! * Unix: `O_CREAT | O_EXCL` with mode 0600. macOS: also no access list that lets others in, see
+//!   `mac_acl`; an account that opened the file while it was empty never sees a secret in it.
 //! * Neither follows a link at the destination, and neither overwrites anything.
 //! * A file system that ignores rights (FAT, some network shares) is refused, not trusted.
 //!
@@ -77,6 +78,10 @@ impl SecretFile {
 
     /// Write the secret and flush it to the disk. Errors never contain the secret.
     pub fn write(&mut self, secret: &str) -> Result<(), StoreError> {
+        // an answer without a token must not take the place of a file that holds one
+        if secret.is_empty() {
+            return Err(fail("cannot write", &self.path, "there is no secret"));
+        }
         let Some(f) = self.file.as_mut().filter(|_| !self.written) else {
             return Err(fail("cannot write", &self.path, "already written"));
         };
@@ -175,6 +180,8 @@ mod sys {
                 "the file system does not keep the rights of a file (mode {mode:o})"
             )));
         }
+        #[cfg(target_os = "macos")]
+        crate::mac_acl::refuse_allow(f)?;
         Ok(())
     }
 
@@ -205,8 +212,8 @@ mod sys {
 }
 
 /// The Win32 calls that `std` does not offer: create a file with a security descriptor, read the
-/// descriptor back, delete through the handle. One of three modules of the workspace with `unsafe`
-/// (with `segment_map.rs` here and `memory-cli/src/detach.rs`).
+/// descriptor back, delete through the handle. One of four modules of the workspace with `unsafe`
+/// (with `segment_map.rs` and `mac_acl.rs` here and `memory-cli/src/detach.rs`).
 ///
 /// Review notes:
 /// * Every string passed in is a NUL-terminated `Vec<u16>` that lives across the call; a path with
@@ -699,6 +706,11 @@ mod tests {
         assert!(s.write("again").is_err());
         drop(s);
         assert!(names(d.path()).is_empty());
+        // nothing to write: the file that is there stays
+        std::fs::write(&p, "old").unwrap();
+        assert!(SecretFile::replacing(&p).unwrap().store("").is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "old");
+        assert_eq!(names(d.path()), ["t.token"]);
     }
 
     #[test]
@@ -856,6 +868,77 @@ mod tests {
         let p = dir.join("t.token");
         SecretFile::create(&p).unwrap().store(SECRET).unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), SECRET);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn chmod(how: &[&str], path: &Path) {
+        let o = std::process::Command::new("/bin/chmod")
+            .args(how)
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_a_list_that_the_directory_hands_down_is_refused_before_the_secret_is_written() {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        for entry in [
+            "everyone allow read,file_inherit",
+            "everyone allow readattr,file_inherit",
+            "everyone allow writesecurity,file_inherit,only_inherit",
+            "user:nobody allow read,file_inherit",
+        ] {
+            let d = TempDir::new().unwrap();
+            let p = d.path().join("t.token");
+            std::fs::write(&p, "old").unwrap();
+            chmod(&["+a", entry], d.path());
+            // the danger is real: such a file has mode 0600 and still lets others in
+            let plain = d.path().join("plain");
+            let f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&plain)
+                .unwrap();
+            assert_eq!(f.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+            assert!(crate::mac_acl::refuse_allow(&f).is_err(), "{entry}");
+            assert!(acl::check(&plain).restricted && !acl::check_secret(&plain).restricted);
+            std::fs::remove_file(&plain).unwrap();
+
+            let e = SecretFile::create(&d.path().join("new")).unwrap_err();
+            assert!(e.to_string().contains("chmod -N"), "{e}");
+            assert!(SecretFile::replacing(&p).is_err());
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), "old");
+            assert_eq!(names(d.path()), ["t.token"]);
+
+            chmod(&["-N"], d.path());
+            SecretFile::replacing(&p).unwrap().store(SECRET).unwrap();
+            assert!(acl::check_secret(&p).restricted);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_an_allowing_entry_is_found_behind_a_denying_one_and_denials_alone_are_fine() {
+        let d = TempDir::new().unwrap();
+        // not handed down, as on the folders of a home directory
+        chmod(&["+a", "everyone deny delete"], d.path());
+        chmod(&["+a", "everyone deny writeextattr,file_inherit"], d.path());
+        let p = d.path().join("t.token");
+        SecretFile::create(&p).unwrap().store(SECRET).unwrap();
+        assert!(acl::check_secret(&p).restricted);
+        // the mode of a new directory depends on the umask; the program makes it 0700
+        acl::protect_secrets_dir(d.path()).unwrap();
+        // entries that deny come first in a list
+        for place in [p.as_path(), d.path()] {
+            chmod(&["+a", "everyone allow read"], place);
+            let status = acl::check_secret(place);
+            assert!(!status.restricted && status.detail.contains("chmod -N"));
+        }
+        assert!(acl::protect_secrets_dir(d.path()).is_err());
+        chmod(&["-N"], d.path());
     }
 
     #[cfg(unix)]

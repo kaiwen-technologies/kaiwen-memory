@@ -2,7 +2,8 @@
 
 use crate::args::{UsageError, parse};
 use crate::{
-    Ctx, R, err1, fail, id_arg, idem_key, lines, one_line, s, safe, spec, urlenc, write_human,
+    Ctx, R, err1, fail, id_arg, idem_key, lines, lost_rotation, one_line, s, safe, spec, urlenc,
+    write_human,
 };
 use memory_storage::secret::SecretFile;
 use serde_json::{Value, json};
@@ -739,16 +740,19 @@ pub fn cmd_token(ctx: &Ctx, a: &[String]) -> R {
         SecretFile::create(&dest)
     }
     .map_err(|e| err1(format!("nothing was rotated: {e}")))?;
-    let r = ctx.api(
-        "POST",
+    let r = ctx.issue(
         &format!("/v1/principals/{target}/rotate-token"),
         None,
-        None,
+        &format!(
+            "The token of {target} may have been rotated; the file with the old one was not touched. If the old token no longer works, {}",
+            lost_rotation(&target)
+        ),
     )?;
     // the old token is already dead. The new one is never printed: say how to get another
     file.store(s(&r["token"])).map_err(|e| {
         err1(format!(
-            "the token of {target} was rotated, but the new one could not be saved: {e}. If no file with it is named here, an administrator can run `kaiwen-memory token rotate --principal {target} --token-out FILE`; for the owner, stop the daemon and run `kaiwen-memory token reset-owner`"
+            "the token of {target} was rotated, but the new one could not be saved: {e}. If no file with it is named here, {}",
+            lost_rotation(&target)
         ))
     })?;
     ctx.print(&json!({"principal_id": target, "token_file": dest}), || {
